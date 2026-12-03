@@ -5,60 +5,83 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
+	"net/http"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/ui"
 )
 
-// RunDoctor checks Google's `colab` CLI, sign-in status, ssh, and local port availability.
-func RunDoctor(ctx context.Context, port int) []ui.CheckItem {
+// RunDoctor checks login, quota project, Google Colab API reachability, and local port availability.
+func RunDoctor(ctx context.Context, cfg auth.Config, port int) []ui.CheckItem {
 	if port <= 0 {
 		port = 18100
 	}
-	cliCheck, c := checkColabCLI()
+	loginCheck, creds, ok := checkAuth(ctx, cfg)
 	return []ui.CheckItem{
-		cliCheck,
-		checkAccount(ctx, c),
-		checkBinary("SSH", "ssh", "install OpenSSH to connect to Colab GPUs"),
+		loginCheck,
+		checkQuotaProject(creds, ok),
+		checkColabAPI(ctx, cfg.HTTPClient),
 		checkPort(port),
 	}
 }
 
-func checkColabCLI() (ui.CheckItem, *colab.Client) {
-	c, err := colab.NewClient()
+func checkAuth(ctx context.Context, cfg auth.Config) (ui.CheckItem, auth.Credentials, bool) {
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	creds, err := auth.GetCredentials(cctx, cfg)
 	if err != nil {
-		fix := "uv tool install google-colab-cli"
-		if runtime.GOOS == "windows" {
-			fix = "install in WSL: uv tool install google-colab-cli (macOS/Linux/WSL)"
-		}
-		return ui.CheckItem{Name: "COLAB CLI", Status: "FAIL", Detail: "not installed", Fix: fix}, nil
+		return ui.CheckItem{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"}, auth.Credentials{}, false
 	}
-	return ui.CheckItem{Name: "COLAB CLI", Status: "OK", Detail: c.Bin}, c
+	return ui.CheckItem{Name: "LOGIN", Status: "OK", Detail: "signed in"}, creds, true
 }
 
-func checkAccount(ctx context.Context, c *colab.Client) ui.CheckItem {
-	if c == nil {
-		return ui.CheckItem{Name: "ACCOUNT", Status: "INFO", Detail: "install colab CLI first"}
+func checkQuotaProject(creds auth.Credentials, signedIn bool) ui.CheckItem {
+	if creds.QuotaProject != "" {
+		return ui.CheckItem{Name: "QUOTA PROJ", Status: "OK", Detail: creds.QuotaProject}
+	}
+	if !signedIn {
+		return ui.CheckItem{Name: "QUOTA PROJ", Status: "INFO", Detail: "checked after sign-in"}
+	}
+	return ui.CheckItem{Name: "QUOTA PROJ", Status: "WARN", Detail: "not set", Fix: "set COLAB_QUOTA_PROJECT=<id> or pass --project"}
+}
+
+func checkColabAPI(ctx context.Context, client *http.Client) ui.CheckItem {
+	if client == nil {
+		client = &http.Client{Timeout: 4 * time.Second}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	st, err := c.FetchUsage(cctx)
+	req, err := http.NewRequestWithContext(cctx, http.MethodHead, colab.DefaultBaseURL, nil)
 	if err != nil {
-		return ui.CheckItem{Name: "ACCOUNT", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"}
+		return ui.CheckItem{Name: "COLAB API", Status: "FAIL", Detail: err.Error()}
 	}
-	return ui.CheckItem{Name: "ACCOUNT", Status: "OK", Detail: fmt.Sprintf("%.1f CU remaining", st.Balance)}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ui.CheckItem{Name: "COLAB API", Status: "FAIL", Detail: shortNetErr(err), Fix: "check your internet connection or proxy"}
+	}
+	resp.Body.Close()
+	return ui.CheckItem{Name: "COLAB API", Status: "OK", Detail: "connected (" + colab.DefaultBaseURL + ")"}
 }
 
-func checkBinary(label, bin, fix string) ui.CheckItem {
-	path, err := exec.LookPath(bin)
-	if err != nil {
-		return ui.CheckItem{Name: label, Status: "WARN", Detail: "not installed", Fix: fix}
+func shortNetErr(err error) string {
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "x509"), strings.Contains(msg, "tls"):
+		return "TLS check failed (check system certs or proxy)"
+	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
+		return "connection timed out"
+	case strings.Contains(msg, "no such host"):
+		return "cannot reach host (check internet connection)"
 	}
-	return ui.CheckItem{Name: label, Status: "OK", Detail: path}
+	r := []rune(err.Error())
+	if len(r) > 55 {
+		return string(r[:52]) + "..."
+	}
+	return err.Error()
 }
 
 func checkPort(port int) ui.CheckItem {
@@ -124,18 +147,9 @@ func envLine(shell, key, val string) string {
 }
 
 func claudeLines(shell, base, modelID string) []string {
-	return []string{
-		envLine(shell, "ANTHROPIC_BASE_URL", base),
-		envLine(shell, "ANTHROPIC_AUTH_TOKEN", "colabllm"),
-		envLine(shell, "ANTHROPIC_MODEL", modelID),
-		"claude",
-	}
+	return []string{envLine(shell, "ANTHROPIC_BASE_URL", base), envLine(shell, "ANTHROPIC_AUTH_TOKEN", "colabllm"), envLine(shell, "ANTHROPIC_MODEL", modelID), "claude"}
 }
 
 func openaiLines(shell, base, modelID, cmdPrefix string) []string {
-	return []string{
-		envLine(shell, "OPENAI_BASE_URL", base+"/v1"),
-		envLine(shell, "OPENAI_API_KEY", "colabllm"),
-		cmdPrefix + modelID,
-	}
+	return []string{envLine(shell, "OPENAI_BASE_URL", base+"/v1"), envLine(shell, "OPENAI_API_KEY", "colabllm"), cmdPrefix + modelID}
 }

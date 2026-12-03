@@ -1,18 +1,23 @@
-// serve.go builds loopback-only Colab GPU launch and SSH forwarding plans (zero I/O).
+// serve.go builds loopback-only Colab GPU launch plans and a local proxy (zero 0.0.0.0 binds).
 package colab
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
 
-// LaunchPlan holds the resolved GPU, remote serve command, local tunnel port, and CLI steps.
+// LaunchPlan holds the resolved GPU, runner, remote serve command, local port, and API steps.
 type LaunchPlan struct {
 	ModelID    string
 	GPU        string
-	Session    string
 	Runner     string
 	RemoteCmd  string
 	LocalPort  int
@@ -21,13 +26,10 @@ type LaunchPlan struct {
 }
 
 // BuildLaunchPlan resolves a built-in preset or Hugging Face repo ID into a LaunchPlan.
-func BuildLaunchPlan(modelID, gpuOverride, session string, localPort int) (LaunchPlan, error) {
+func BuildLaunchPlan(modelID, gpuOverride string, localPort int) (LaunchPlan, error) {
 	id := strings.TrimSpace(modelID)
 	if id == "" {
 		return LaunchPlan{}, fmt.Errorf("model ID is required")
-	}
-	if strings.TrimSpace(session) == "" {
-		session = "colabllm"
 	}
 	if localPort <= 0 {
 		localPort = 18100
@@ -40,27 +42,50 @@ func BuildLaunchPlan(modelID, gpuOverride, session string, localPort int) (Launc
 		}
 		gpu = g.Code
 	}
-
 	runner, remoteCmd, resolvedGPU := resolveRunnerAndGPU(id, gpu)
-	tunnel := fmt.Sprintf(
-		"ssh -N -L 127.0.0.1:%d:127.0.0.1:8000 -o \"ProxyCommand=colab ssh --proxy-mode -s %s\" root@colab",
-		localPort, session,
-	)
 	return LaunchPlan{
-		ModelID:    id,
-		GPU:        resolvedGPU,
-		Session:    session,
-		Runner:     runner,
-		RemoteCmd:  remoteCmd,
-		LocalPort:  localPort,
-		RemotePort: 8000,
+		ModelID: id, GPU: resolvedGPU, Runner: runner, RemoteCmd: remoteCmd,
+		LocalPort: localPort, RemotePort: 8000,
 		Steps: []string{
-			fmt.Sprintf("colab new -s %s --gpu %s", session, resolvedGPU),
-			fmt.Sprintf("colab ssh -s %s -- %s", session, remoteCmd),
-			tunnel,
-			fmt.Sprintf("colab stop -s %s", session),
+			fmt.Sprintf("POST /v1beta/runtimes (VARIANT_GPU, %s)", resolvedGPU),
+			fmt.Sprintf("Remote runner (%s): %s", runner, remoteCmd),
+			fmt.Sprintf("Local loopback proxy: http://127.0.0.1:%d (X-Colab-Runtime-Proxy-Token)", localPort),
+			"Cleanup on exit: DELETE /v1beta/runtimes/<id>?allowMissing=true",
 		},
 	}, nil
+}
+
+// StartLocalProxy binds strictly on 127.0.0.1 and injects X-Colab-Runtime-Proxy-Token upstream.
+func StartLocalProxy(ctx context.Context, conn ConnectionInfo, localPort int) (*http.Server, string, error) {
+	target, err := url.Parse(strings.TrimSpace(conn.URL))
+	if err != nil || target.Scheme == "" || target.Host == "" {
+		return nil, "", fmt.Errorf("invalid runtime connection URL %q", conn.URL)
+	}
+	if localPort < 0 {
+		localPort = 18100
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", localPort))
+	if err != nil {
+		return nil, "", fmt.Errorf("listen loopback proxy: %w", err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	orig := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		orig(req)
+		req.Host = target.Host
+		if conn.Token != "" {
+			req.Header.Set("X-Colab-Runtime-Proxy-Token", conn.Token)
+		}
+	}
+	srv := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	return srv, ln.Addr().String(), nil
 }
 
 func resolveRunnerAndGPU(id, gpuOverride string) (runner, remoteCmd, gpu string) {

@@ -63,8 +63,13 @@ func RenderPicker(w io.Writer, tier string, balance float64, gpus []string, item
 	left := p.Orange + "∿ " + p.White + p.Bold + "COLABLLM" + p.Reset
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "  "+padRight(left, contentWidth-visibleLen(badge))+badge)
-	fmt.Fprintf(w, "  %sPlan:%s %s  ·  %s%.1f CU%s  ·  %sGPUs:%s %s\n",
-		p.Slate, p.Reset, plan.Name, p.Amber, balance, p.Reset, p.Cyan, p.Reset, strings.Join(gpus, ", "))
+	if tier != "SIMULATED" && balance <= 0 {
+		fmt.Fprintf(w, "  %sPlan:%s %s  ·  %sGPUs:%s %s\n",
+			p.Slate, p.Reset, plan.Name, p.Cyan, p.Reset, strings.Join(gpus, ", "))
+	} else {
+		fmt.Fprintf(w, "  %sPlan:%s %s  ·  %s%.1f CU%s  ·  %sGPUs:%s %s\n",
+			p.Slate, p.Reset, plan.Name, p.Amber, balance, p.Reset, p.Cyan, p.Reset, strings.Join(gpus, ", "))
+	}
 	fmt.Fprintln(w, rule(p))
 	fmt.Fprintln(w, "  "+p.Orange+"PICK A MODEL (BEST -> WORST FOR YOUR GPUS)"+p.Reset)
 	if len(items) == 0 {

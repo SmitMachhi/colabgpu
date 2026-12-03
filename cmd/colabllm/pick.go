@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/hf"
@@ -25,19 +25,20 @@ func runPick(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
 	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
 	query := fs.String("query", "", "Filter Hugging Face search")
-	port := fs.Int("port", 18100, "Local loopback port for forwarding")
-	session := fs.String("session", "colabllm", "Colab session name")
-	refresh := fs.Bool("refresh", false, "Re-probe eligible GPUs instead of reading cache")
-	dryRun := fs.Bool("dry-run", false, "Print resolved launch plan instead of starting VM")
+	port := fs.Int("port", 18100, "Local loopback proxy port")
+	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
+	project := fs.String("project", "", "Google Cloud quota project ID")
+	dryRun := fs.Bool("dry-run", false, "Print resolved launch plan instead of creating runtime")
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	tier, balance, gpus, forceDry, err := resolvePickHardware(ctx, *gpuFlag, *cuFlag, *refresh, *plain, in, out, errOut)
+	cfg := authCfg(*oauthPath, *project, 15*time.Second)
+	tier, balance, gpus, forceDry, err := resolvePickHardware(ctx, cfg, *gpuFlag, *cuFlag, *plain, in, out, errOut)
 	if err != nil {
 		return err
 	}
-	items, note := buildPickItems(ctx, gpus, *query, balance)
+	items, note := buildPickItems(ctx, tier, gpus, *query, balance)
 	color := ui.UseColor(out, *plain)
 	ui.RenderPicker(out, tier, balance, gpus, items, note, color)
 	if len(items) == 0 {
@@ -47,48 +48,48 @@ func runPick(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 	if err != nil || idx < 0 {
 		return err
 	}
-	chosen := items[idx]
-	plan, err := colab.BuildLaunchPlan(chosen.ID, chosen.GPU, *session, *port)
+	plan, err := colab.BuildLaunchPlan(items[idx].ID, items[idx].GPU, *port)
 	if err != nil {
 		return err
 	}
 	if *dryRun || forceDry {
-		ui.RenderRunPlan(out, plan.ModelID, plan.GPU, plan.Session, plan.Runner, plan.LocalPort, plan.Steps, true, color)
+		ui.RenderRunPlan(out, plan.ModelID, plan.GPU, plan.Runner, plan.LocalPort, plan.Steps, true, color)
 		return nil
 	}
-	return launchLive(ctx, out, errOut, plan, gpus, false, *plain, color)
+	return launchLive(ctx, cfg, out, errOut, plan, gpus, false, *plain, color)
 }
 
-func resolvePickHardware(ctx context.Context, gpuFlag string, cu float64, refresh, plain bool, in io.Reader, out, errOut io.Writer) (string, float64, []string, bool, error) {
+func resolvePickHardware(ctx context.Context, cfg auth.Config, gpuFlag string, cu float64, plain bool, in io.Reader, out, errOut io.Writer) (string, float64, []string, bool, error) {
 	if strings.TrimSpace(gpuFlag) != "" {
 		if cu < 0 {
 			cu = 0
 		}
 		return "SIMULATED", cu, catalog.ParseGPUList(gpuFlag), true, nil
 	}
-	c, err := colab.NewClient()
-	if err != nil {
-		if errors.Is(err, colab.ErrCLINotFound) {
-			ui.RenderColabSetup(errOut, runtime.GOOS == "windows", ui.UseColor(errOut, plain))
-			return "", 0, nil, false, errAuthHandled
-		}
-		return "", 0, nil, false, err
-	}
-	st, err := c.FetchUsage(ctx)
-	if errors.Is(err, colab.ErrNotSignedIn) {
-		if lerr := c.Login(ctx, in, out, errOut); lerr != nil {
+	creds, err := auth.GetCredentials(ctx, cfg)
+	if errors.Is(err, auth.ErrNotAuthenticated) {
+		if lerr := auth.Login(ctx, cfg, in, out, errOut); lerr != nil {
+			var noCfg *auth.NoOAuthConfigError
+			if errors.As(lerr, &noCfg) {
+				ui.RenderLoginSetup(errOut, noCfg.Path, ui.UseColor(errOut, plain))
+				return "", 0, nil, false, errAuthHandled
+			}
 			return "", 0, nil, false, lerr
 		}
-		st, err = c.FetchUsage(ctx)
+		creds, err = auth.GetCredentials(ctx, cfg)
 	}
 	if err != nil {
 		return "", 0, nil, false, err
 	}
-	gpus, _ := c.DiscoverGPUs(ctx, st, colab.DefaultGPUCachePath(), refresh)
-	return st.Tier, st.Balance, gpus, false, nil
+	client := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	st, err := client.FetchAccountStatus(ctx)
+	if err != nil {
+		return "", 0, nil, false, err
+	}
+	return st.Tier, 0, st.EligibleGPUs, false, nil
 }
 
-func buildPickItems(ctx context.Context, gpus []string, query string, balance float64) ([]ui.PickerItem, string) {
+func buildPickItems(ctx context.Context, tier string, gpus []string, query string, balance float64) ([]ui.PickerItem, string) {
 	client := &http.Client{Timeout: 15 * time.Second}
 	models, err := hf.FetchModels(ctx, client, hf.DefaultAPIURL, query, hf.DefaultCachePath(), 40)
 	if err == nil {
@@ -98,7 +99,7 @@ func buildPickItems(ctx context.Context, gpus []string, query string, balance fl
 				items = append(items, ui.PickerItem{
 					ID: m.ID, GPU: m.BestGPU.Code, Size: fmt.Sprintf("%.1f GB", m.SizeGB),
 					Format: m.Format, Fit: m.FitKind, EstTPS: m.EstTPS,
-					Hours: fmt.Sprintf("%.1f hrs", catalog.HoursRemaining(balance, m.BestGPU.CUPerHour)),
+					Hours: formatHoursCell(tier, balance, m.BestGPU.CUPerHour),
 				})
 			}
 			return items, ""
@@ -110,13 +111,23 @@ func buildPickItems(ctx context.Context, gpus []string, query string, balance fl
 		items = append(items, ui.PickerItem{
 			ID: m.Model.ID, GPU: m.BestGPU.Code, Size: fmt.Sprintf("%d GB", m.Model.MinVRAMGB),
 			Format: m.Model.Quant, Fit: "GPU", EstTPS: m.Model.EstTokPerSec,
-			Hours: fmt.Sprintf("%.1f hrs", catalog.HoursRemaining(balance, m.BestGPU.CUPerHour)),
+			Hours: formatHoursCell(tier, balance, m.BestGPU.CUPerHour),
 		})
 	}
 	if err != nil {
 		return items, "Showing built-in models (Hugging Face unavailable)."
 	}
 	return items, ""
+}
+
+func formatHoursCell(tier string, balance, cuPerHour float64) string {
+	if tier != "SIMULATED" && balance <= 0 {
+		if tier == "FREE" {
+			return "free"
+		}
+		return "included"
+	}
+	return fmt.Sprintf("%.1f hrs", catalog.HoursRemaining(balance, cuPerHour))
 }
 
 func promptChoice(in io.Reader, out io.Writer, maxN int) (int, error) {

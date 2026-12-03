@@ -1,4 +1,4 @@
-// run.go implements `colabllm run` and `colabllm stop` via Google's official `colab` CLI.
+// run.go implements `colabllm run` and `colabllm stop` via Google's official Colab REST API.
 package main
 
 import (
@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/tools"
@@ -24,79 +23,79 @@ import (
 func runModel(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	gpu := fs.String("gpu", "", "Override Colab GPU code (T4, L4, A100, H100, G4)")
-	port := fs.Int("port", 18100, "Local loopback port for forwarding")
-	session := fs.String("session", "colabllm", "Colab session name")
-	dryRun := fs.Bool("dry-run", false, "Print resolved GPU, runner, and launch commands only")
+	port := fs.Int("port", 18100, "Local loopback proxy port")
+	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
+	project := fs.String("project", "", "Google Cloud quota project ID")
+	dryRun := fs.Bool("dry-run", false, "Print resolved GPU, runner, and API plan only")
 	plain := fs.Bool("plain", false, "Plain text output without colors")
-	ordered := reorderFlags(args, map[string]bool{"gpu": true, "port": true, "session": true})
+	ordered := reorderFlags(args, map[string]bool{"gpu": true, "port": true, "oauth-config": true, "project": true})
 	if err := fs.Parse(ordered); err != nil {
 		return err
 	}
 	if fs.NArg() == 0 {
 		return errors.New("usage: colabllm run <model> [--gpu G4] [--port 18100] [--dry-run]")
 	}
-	plan, err := colab.BuildLaunchPlan(fs.Arg(0), *gpu, *session, *port)
+	plan, err := colab.BuildLaunchPlan(fs.Arg(0), *gpu, *port)
 	if err != nil {
 		return err
 	}
 	color := ui.UseColor(out, *plain)
 	if *dryRun {
-		ui.RenderRunPlan(out, plan.ModelID, plan.GPU, plan.Session, plan.Runner, plan.LocalPort, plan.Steps, true, color)
+		ui.RenderRunPlan(out, plan.ModelID, plan.GPU, plan.Runner, plan.LocalPort, plan.Steps, true, color)
 		return nil
 	}
-	return launchLive(ctx, out, errOut, plan, nil, strings.TrimSpace(*gpu) != "", *plain, color)
+	cfg := authCfg(*oauthPath, *project, 2*time.Minute)
+	return launchLive(ctx, cfg, out, errOut, plan, nil, strings.TrimSpace(*gpu) != "", *plain, color)
 }
 
-func launchLive(ctx context.Context, out, errOut io.Writer, plan colab.LaunchPlan, eligible []string, forcedGPU, plain, color bool) error {
-	c, err := colab.NewClient()
+func launchLive(ctx context.Context, cfg auth.Config, out, errOut io.Writer, plan colab.LaunchPlan, eligible []string, forcedGPU, plain, color bool) error {
+	creds, err := auth.GetCredentials(ctx, cfg)
 	if err != nil {
-		if errors.Is(err, colab.ErrCLINotFound) {
-			ui.RenderColabSetup(errOut, runtime.GOOS == "windows", ui.UseColor(errOut, plain))
-			return errAuthHandled
-		}
-		return err
-	}
-	st, err := c.FetchUsage(ctx)
-	if err != nil {
-		if errors.Is(err, colab.ErrNotSignedIn) {
+		if errors.Is(err, auth.ErrNotAuthenticated) {
 			ui.RenderAuthHint(errOut, ui.UseColor(errOut, plain))
 			return errAuthHandled
 		}
 		return err
 	}
-	if st.Balance <= 0 {
-		return errors.New("paid Colab Compute Units required for remote SSH sessions (free tier disallows remote servers)")
+	client := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	st, err := client.FetchAccountStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if st.Tier == "FREE" {
+		return errors.New("paid Google AI Pro / Colab Pro subscription required for remote runtimes")
 	}
 	if len(eligible) == 0 && !forcedGPU {
-		eligible, _ = c.DiscoverGPUs(ctx, st, colab.DefaultGPUCachePath(), false)
+		eligible = st.EligibleGPUs
 	}
 
 	runCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 
-	plan, err = startSessionWithFallback(runCtx, c, plan, eligible, forcedGPU)
+	rt, finalPlan, err := createRuntimeWithFallback(runCtx, client, plan, eligible, forcedGPU)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_ = c.StopSession(stopCtx, plan.Session)
+		_ = client.DeleteRuntime(stopCtx, rt.Name)
 	}()
 
-	ui.RenderRunPlan(out, plan.ModelID, plan.GPU, plan.Session, plan.Runner, plan.LocalPort, plan.Steps, false, color)
-	if _, err := c.ExecSSH(runCtx, plan.Session, fmt.Sprintf("nohup %s >/tmp/colabllm.log 2>&1 &", plan.RemoteCmd)); err != nil {
+	ui.RenderRunPlan(out, finalPlan.ModelID, finalPlan.GPU, finalPlan.Runner, finalPlan.LocalPort, finalPlan.Steps, false, color)
+	_, addr, err := colab.StartLocalProxy(runCtx, rt.ConnectionInfo, finalPlan.LocalPort)
+	if err != nil {
 		return err
 	}
-	tunnel := exec.CommandContext(runCtx, "ssh", c.TunnelArgs(plan.Session, plan.LocalPort, plan.RemotePort)...)
-	tunnel.Stderr = errOut
-	printReadyHint(out, plan)
-	return tunnel.Run()
+	printReadyInfo(out, finalPlan, rt, addr)
+	<-runCtx.Done()
+	return nil
 }
 
-func startSessionWithFallback(ctx context.Context, c *colab.Client, plan colab.LaunchPlan, eligible []string, forcedGPU bool) (colab.LaunchPlan, error) {
+func createRuntimeWithFallback(ctx context.Context, client *colab.Client, plan colab.LaunchPlan, eligible []string, forcedGPU bool) (colab.Runtime, colab.LaunchPlan, error) {
 	if forcedGPU || len(eligible) == 0 {
-		return plan, c.NewSession(ctx, plan.Session, plan.GPU)
+		rt, err := client.CreateRuntime(ctx, plan.GPU)
+		return rt, plan, err
 	}
 	minVRAM := 0
 	if spec, ok := catalog.LookupModel(plan.ModelID); ok {
@@ -104,21 +103,21 @@ func startSessionWithFallback(ctx context.Context, c *colab.Client, plan colab.L
 	}
 	var lastErr error
 	for _, gpu := range colab.FallbackGPUs(plan.GPU, eligible, minVRAM) {
-		if err := c.NewSession(ctx, plan.Session, gpu); err == nil {
-			if gpu == plan.GPU {
-				return plan, nil
+		rt, err := client.CreateRuntime(ctx, gpu)
+		if err == nil {
+			if gpu != plan.GPU {
+				plan, _ = colab.BuildLaunchPlan(plan.ModelID, gpu, plan.LocalPort)
 			}
-			updated, _ := colab.BuildLaunchPlan(plan.ModelID, gpu, plan.Session, plan.LocalPort)
-			return updated, nil
-		} else {
-			lastErr = err
+			return rt, plan, nil
 		}
+		lastErr = err
 	}
-	return plan, lastErr
+	return colab.Runtime{}, plan, lastErr
 }
 
-func printReadyHint(out io.Writer, plan colab.LaunchPlan) {
-	fmt.Fprintf(out, "  Serving at http://127.0.0.1:%d  (Press Ctrl+C to stop the GPU)\n\n", plan.LocalPort)
+func printReadyInfo(out io.Writer, plan colab.LaunchPlan, rt colab.Runtime, addr string) {
+	fmt.Fprintf(out, "  Runtime: %s\n", rt.Name)
+	fmt.Fprintf(out, "  Local proxy: http://%s  (Press Ctrl+C to stop runtime)\n\n", addr)
 	if _, lines, err := tools.Snippet(plan.ModelID, "claude", "", plan.LocalPort); err == nil {
 		for _, line := range lines {
 			fmt.Fprintln(out, "  "+line)
@@ -129,22 +128,42 @@ func printReadyHint(out io.Writer, plan colab.LaunchPlan) {
 
 func runStop(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
-	session := fs.String("session", "colabllm", "Colab session name")
+	rtName := fs.String("runtime", "", "Specific runtime resource name to delete")
+	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
+	project := fs.String("project", "", "Google Cloud quota project ID")
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	c, err := colab.NewClient()
+	cfg := authCfg(*oauthPath, *project, 15*time.Second)
+	creds, err := auth.GetCredentials(ctx, cfg)
 	if err != nil {
-		if errors.Is(err, colab.ErrCLINotFound) {
-			ui.RenderColabSetup(errOut, runtime.GOOS == "windows", ui.UseColor(errOut, *plain))
+		if errors.Is(err, auth.ErrNotAuthenticated) {
+			ui.RenderAuthHint(errOut, ui.UseColor(errOut, *plain))
 			return errAuthHandled
 		}
 		return err
 	}
-	if err := c.StopSession(ctx, *session); err != nil {
+	client := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	if strings.TrimSpace(*rtName) != "" {
+		if err := client.DeleteRuntime(ctx, *rtName); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Deleted runtime %q.\n", *rtName)
+		return nil
+	}
+	runtimes, err := client.ListRuntimes(ctx)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Stopped Colab session %q.\n", *session)
+	for _, rt := range runtimes {
+		if err := client.DeleteRuntime(ctx, rt.Name); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Deleted runtime %q.\n", rt.Name)
+	}
+	if len(runtimes) == 0 {
+		fmt.Fprintln(out, "No active Colab runtimes.")
+	}
 	return nil
 }

@@ -94,7 +94,7 @@ func TestRenderStatusIdleAndUnknownGPU(t *testing.T) {
 }
 
 func TestRenderPanels(t *testing.T) {
-	var usage, authBuf, setupBuf, runBuf, doc, snip bytes.Buffer
+	var usage, authBuf, loginBuf, runBuf, doc, snip bytes.Buffer
 	RenderUsage(&usage, "v0.1.0", false)
 	if !strings.Contains(usage.String(), "COLABLLM v0.1.0") {
 		t.Fatalf("usage missing header: %s", usage.String())
@@ -108,23 +108,23 @@ func TestRenderPanels(t *testing.T) {
 		t.Fatalf("auth hint missing login command: %s", authBuf.String())
 	}
 
-	RenderColabSetup(&setupBuf, true, false)
-	if !strings.Contains(setupBuf.String(), "INSTALL COLAB CLI") || !strings.Contains(setupBuf.String(), "Windows note:") {
-		t.Fatalf("colab setup missing expected text: %s", setupBuf.String())
+	RenderLoginSetup(&loginBuf, `/tmp/oauth.json`, false)
+	if !strings.Contains(loginBuf.String(), "SIGN IN SETUP") || !strings.Contains(loginBuf.String(), `/tmp/oauth.json`) || !strings.Contains(loginBuf.String(), "colaboratory.googleapis.com") {
+		t.Fatalf("login setup missing expected text: %s", loginBuf.String())
 	}
 
-	RenderRunPlan(&runBuf, "qwen3-coder-70b-q4", "G4", "colabllm", "vLLM", 18100, []string{"colab new -s colabllm --gpu G4", "colab stop -s colabllm"}, true, false)
-	if !strings.Contains(runBuf.String(), "[DRY RUN]") || !strings.Contains(runBuf.String(), "http://127.0.0.1:18100") || !strings.Contains(runBuf.String(), "colab new -s colabllm --gpu G4") {
+	RenderRunPlan(&runBuf, "qwen3-coder-70b-q4", "G4", "vLLM", 18100, []string{"POST /v1beta/runtimes (VARIANT_GPU, G4)", "DELETE /v1beta/runtimes/<id>"}, true, false)
+	if !strings.Contains(runBuf.String(), "[DRY RUN]") || !strings.Contains(runBuf.String(), "http://127.0.0.1:18100") || !strings.Contains(runBuf.String(), "POST /v1beta/runtimes") {
 		t.Fatalf("run plan missing expected text: %s", runBuf.String())
 	}
 
 	RenderDoctor(&doc, []CheckItem{
-		{Name: "COLAB CLI", Status: "FAIL", Detail: "not installed", Fix: "uv tool install google-colab-cli"},
-		{Name: "ACCOUNT", Status: "INFO", Detail: "install colab CLI first"},
+		{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"},
+		{Name: "QUOTA PROJ", Status: "OK", Detail: "my-proj"},
 		{Name: "PORT 18100", Status: "OK", Detail: "127.0.0.1:18100 available"},
 	}, false)
-	if !strings.Contains(doc.String(), "FIX: uv tool install") || !strings.Contains(doc.String(), "[· INFO]") {
-		t.Fatalf("doctor missing fix hint or INFO badge: %s", doc.String())
+	if !strings.Contains(doc.String(), "FIX: run: colabllm login") || !strings.Contains(doc.String(), "my-proj") {
+		t.Fatalf("doctor missing fix hint or quota project: %s", doc.String())
 	}
 
 	RenderSnippet(&snip, "glm-5.3-flash-2.51bpw", "CLAUDE CODE", []string{"export ANTHROPIC_BASE_URL=http://127.0.0.1:18100"}, false)

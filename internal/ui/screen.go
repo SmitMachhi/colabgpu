@@ -63,19 +63,24 @@ func nextHint(v StatusView) string {
 
 func buildSummaryTiles(v StatusView, p palette) []tile {
 	plan := catalog.DescribePlan(v.Tier, v.Balance)
-	unitsSub := "free tier"
-	if v.Tier == "SIMULATED" {
-		unitsSub = "simulated"
-	} else if v.Balance > 0 {
+	unitsVal, unitsSub := fmt.Sprintf("%.1f CU", v.Balance), "simulated"
+	if v.Tier != "SIMULATED" && v.Balance > 0 {
 		unitsSub = "included"
+	} else if v.Tier == "FREE" {
+		unitsVal, unitsSub = "Free tier", "basic GPUs"
+	} else if v.Tier != "SIMULATED" {
+		unitsVal, unitsSub = "Included", "by plan"
 	}
 	best, hasBest := strongestGPU(v.EligibleCodes)
-	bestVal, bestSub := "NONE", "No GPU"
-	timeVal, timeSub := "0.0 hrs", "no match"
+	bestVal, bestSub, timeVal, timeSub := "NONE", "No GPU", "0.0 hrs", "no match"
 	if hasBest {
-		bestVal = trimStr(shortGPU(best.Name), 14)
-		bestSub = fmt.Sprintf("%s · %d GB", best.Code, best.VRAMGB)
+		bestVal, bestSub = trimStr(shortGPU(best.Name), 14), fmt.Sprintf("%s · %d GB", best.Code, best.VRAMGB)
 		timeVal = fmt.Sprintf("%.1f hrs", catalog.HoursRemaining(v.Balance, best.CUPerHour))
+		if v.Tier == "FREE" {
+			timeVal = "Limited"
+		} else if v.Tier != "SIMULATED" && v.Balance <= 0 {
+			timeVal = "Per plan"
+		}
 	}
 	if v.Assignments > 0 {
 		timeSub = fmt.Sprintf("%d running", v.Assignments)
@@ -84,7 +89,7 @@ func buildSummaryTiles(v StatusView, p palette) []tile {
 	}
 	return []tile{
 		{p.Cyan, "YOUR PLAN", trimStr(plan.Name, 14), plan.Allowance},
-		{p.Amber, "UNITS LEFT", fmt.Sprintf("%.1f CU", v.Balance), unitsSub},
+		{p.Amber, "UNITS LEFT", unitsVal, unitsSub},
 		{p.Mint, "BEST GPU", bestVal, bestSub},
 		{p.Orange, "RUN TIME", timeVal, timeSub},
 	}
@@ -128,9 +133,12 @@ func renderGPUs(w io.Writer, p palette, v StatusView) {
 		fmt.Fprintln(w, "  "+p.Slate+"CODE  NAME                    VRAM                UNITS/HR   TIME LEFT"+p.Reset)
 		for _, g := range known {
 			bar := miniBar(float64(g.VRAMGB)/96.0, 10, p, p.Cyan)
-			hrs := catalog.HoursRemaining(v.Balance, g.CUPerHour)
-			fmt.Fprintf(w, "  %s%-4s%s  %-22s  %s  %2d GB   %5.2f CU   %s%5.1f hrs%s\n",
-				p.Cyan+p.Bold, g.Code, p.Reset, trimStr(g.Name, 22), bar, g.VRAMGB, g.CUPerHour, p.Mint, hrs, p.Reset)
+			timeStr := fmt.Sprintf("%5.1f hrs", catalog.HoursRemaining(v.Balance, g.CUPerHour))
+			if v.Tier != "SIMULATED" && v.Balance <= 0 {
+				timeStr = " included"
+			}
+			fmt.Fprintf(w, "  %s%-4s%s  %-22s  %s  %2d GB   %5.2f CU   %s%s%s\n",
+				p.Cyan+p.Bold, g.Code, p.Reset, trimStr(g.Name, 22), bar, g.VRAMGB, g.CUPerHour, p.Mint, timeStr, p.Reset)
 		}
 	}
 	for _, code := range unknown {

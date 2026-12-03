@@ -1,4 +1,4 @@
-// panels.go renders usage, setup prompts, diagnostics, run plans, and tool snippets.
+// panels.go renders usage, sign-in setup, diagnostics, run plans, and tool snippets.
 package ui
 
 import (
@@ -24,10 +24,10 @@ func RenderUsage(w io.Writer, version string, color bool) {
 		{"pick    [--gpu ...]", "Start interactive model picker (same as bare colabllm)"},
 		{"status  [--hf] [--gpu ...]", "Show your plan, GPUs, and matching models"},
 		{"run     <model> [--gpu ...]", "Start a Colab GPU and serve a model locally"},
-		{"stop    [--session name]", "Stop a running Colab GPU session"},
-		{"login", "Sign in with Google's official Colab CLI"},
+		{"stop    [--runtime name]", "Stop active Colab GPU runtimes"},
+		{"login   [--project id]", "Sign in with Google and set quota project"},
 		{"snippet <model> [--tool]", "Print setup for Claude Code, Codex, OpenCode"},
-		{"doctor  [--port 18100]", "Check Colab CLI, login, ssh, and local port"},
+		{"doctor  [--port 18100]", "Check login, quota project, Colab API, and port"},
 	}
 	for _, c := range cmds {
 		fmt.Fprintf(w, "  %s%-30s%s %s\n", p.Cyan, c.cmd, p.Reset, c.desc)
@@ -36,7 +36,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintf(w, "  %sNEXT%s  colabllm\n\n", p.Orange+p.Bold, p.Reset)
 }
 
-// RenderAuthHint prints a clear prompt when `colab` is installed but unauthenticated.
+// RenderAuthHint prints a clear prompt when running unauthenticated.
 func RenderAuthHint(w io.Writer, color bool) {
 	p := newPalette(color)
 	fmt.Fprintln(w)
@@ -44,30 +44,30 @@ func RenderAuthHint(w io.Writer, color bool) {
 	fmt.Fprintln(w, rule(p))
 	fmt.Fprintln(w, "  You are not signed in yet. Run:")
 	fmt.Fprintf(w, "    %scolabllm login%s\n\n", p.Orange, p.Reset)
-	fmt.Fprintln(w, "  Or preview offline without signing in:")
+	fmt.Fprintln(w, "  Or preview models offline without signing in:")
 	fmt.Fprintf(w, "    %scolabllm status --gpu T4,L4,A100,G4 --cu 200%s\n", p.Slate, p.Reset)
 	fmt.Fprintln(w, rule(p))
 }
 
-// RenderColabSetup prints how to install Google's official `colab` CLI.
-func RenderColabSetup(w io.Writer, isWindows, color bool) {
+// RenderLoginSetup prints Google Cloud / OAuth setup when no ADC or OAuth client exists.
+func RenderLoginSetup(w io.Writer, oauthPath string, color bool) {
 	p := newPalette(color)
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · INSTALL COLAB CLI%s\n", p.Orange, p.White+p.Bold, p.Reset)
+	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · SIGN IN SETUP%s\n", p.Orange, p.White+p.Bold, p.Reset)
 	fmt.Fprintln(w, rule(p))
-	fmt.Fprintln(w, "  Live Colab GPUs require Google's official CLI (google-colab-cli):")
-	fmt.Fprintf(w, "    %suv tool install google-colab-cli%s   (or: pip install google-colab-cli)\n", p.Cyan, p.Reset)
-	fmt.Fprintf(w, "    %scolabllm login%s\n", p.Orange, p.Reset)
-	if isWindows {
-		fmt.Fprintf(w, "\n  %sWindows note:%s Google's colab CLI runs in WSL (wsl --install -d Ubuntu).\n", p.Amber, p.Reset)
-	}
-	fmt.Fprintln(w, "\n  Preview models natively offline right now:")
-	fmt.Fprintf(w, "    %scolabllm status --gpu T4,L4,A100,G4 --cu 200%s\n", p.Slate, p.Reset)
+	fmt.Fprintln(w, "  Enable Google's official Colab API once using either option:")
+	fmt.Fprintf(w, "  %s1.%s Via Google Cloud CLI (recommended):\n", p.Orange, p.Reset)
+	fmt.Fprintf(w, "     %sgcloud services enable colaboratory.googleapis.com --project YOUR_PROJECT_ID%s\n", p.Cyan, p.Reset)
+	fmt.Fprintf(w, "     %sgcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory%s\n", p.Cyan, p.Reset)
+	fmt.Fprintf(w, "     %sgcloud auth application-default set-quota-project YOUR_PROJECT_ID%s\n\n", p.Cyan, p.Reset)
+	fmt.Fprintf(w, "  %s2.%s Or save your OAuth Desktop JSON to:\n", p.Orange, p.Reset)
+	fmt.Fprintf(w, "     %s%s%s\n", p.Slate, oauthPath, p.Reset)
+	fmt.Fprintln(w, "     Then run: colabllm login --project YOUR_PROJECT_ID")
 	fmt.Fprintln(w, rule(p))
 }
 
-// RenderRunPlan prints the resolved GPU, runner, local URL, and Colab CLI launch sequence.
-func RenderRunPlan(w io.Writer, modelID, gpu, session, runner string, port int, steps []string, dryRun, color bool) {
+// RenderRunPlan prints the resolved GPU, runner, local URL, and official Colab API steps.
+func RenderRunPlan(w io.Writer, modelID, gpu, runner string, port int, steps []string, dryRun, color bool) {
 	p := newPalette(color)
 	badge := p.Mint + "[LIVE]" + p.Reset
 	if dryRun {
@@ -77,8 +77,8 @@ func RenderRunPlan(w io.Writer, modelID, gpu, session, runner string, port int, 
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "  "+padRight(left, contentWidth-visibleLen(badge))+badge)
 	fmt.Fprintln(w, rule(p))
-	fmt.Fprintf(w, "  Model: %s%s%s   GPU: %s%s%s   Runner: %s   Session: %s\n",
-		p.White+p.Bold, modelID, p.Reset, p.Cyan, gpu, p.Reset, runner, session)
+	fmt.Fprintf(w, "  Model: %s%s%s   GPU: %s%s%s   Runner: %s\n",
+		p.White+p.Bold, modelID, p.Reset, p.Cyan, gpu, p.Reset, runner)
 	fmt.Fprintf(w, "  Local URL: %shttp://127.0.0.1:%d%s\n\n", p.Mint, port, p.Reset)
 	for i, s := range steps {
 		fmt.Fprintf(w, "  %s%d.%s %s\n", p.Orange, i+1, p.Reset, s)

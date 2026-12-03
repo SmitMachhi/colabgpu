@@ -1,165 +1,169 @@
-// colab.go delegates login, usage, VM lifecycle, and SSH proxy to Google's official `colab` CLI.
-// Honest limits: live commands require `google-colab-cli` installed (macOS, Linux, or Windows WSL).
+// colab.go calls Google's official Colab REST API (https://colaboratory.googleapis.com/v1beta).
+// Honest limits: requires OAuth2 scope `colaboratory` and a Google Cloud quota project with the API enabled.
 package colab
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
-	"runtime"
+	"net/http"
 	"strings"
 	"time"
 )
 
-var (
-	// ErrCLINotFound is returned when Google's official `colab` CLI is not on PATH (or WSL).
-	ErrCLINotFound = errors.New("Google Colab CLI (colab) not installed")
-	// ErrNotSignedIn is returned when `colab usage` reports missing credentials.
-	ErrNotSignedIn = errors.New("not signed in to Google Colab (run: colabllm login)")
-)
+const DefaultBaseURL = "https://colaboratory.googleapis.com"
 
-// Runner executes `colab <args...>` and returns combined output.
-type Runner func(ctx context.Context, args ...string) ([]byte, error)
-
-// Client wraps Google's official `colab` CLI binary (native or bridged via WSL on Windows).
+// Client talks to Google's official Colab v1beta REST API.
 type Client struct {
-	Bin    string
-	Prefix []string
-	Run    Runner
+	BaseURL, Token, QuotaProject string
+	HTTP                         *http.Client
 }
 
-// NewClient locates `colab` on PATH (or inside WSL on Windows) and returns a ready Client.
-func NewClient() (*Client, error) {
-	if bin, err := exec.LookPath("colab"); err == nil {
-		return newExecClient(bin, nil), nil
-	}
-	if runtime.GOOS == "windows" {
-		if bin, ok := findWSLColab(); ok {
-			return newExecClient(bin, []string{"wsl", "--"}), nil
-		}
-	}
-	return nil, ErrCLINotFound
-}
-
-func newExecClient(bin string, prefix []string) *Client {
-	return &Client{
-		Bin:    bin,
-		Prefix: prefix,
-		Run: func(ctx context.Context, args ...string) ([]byte, error) {
-			all := append(append([]string(nil), prefix...), append([]string{bin}, args...)...)
-			return exec.CommandContext(ctx, all[0], all[1:]...).CombinedOutput()
-		},
-	}
-}
-
-func findWSLColab() (string, bool) {
-	if _, err := exec.LookPath("wsl"); err != nil {
-		return "", false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "wsl", "--", "sh", "-lc", "command -v colab").Output()
+// FetchAccountStatus queries official /v1beta/subscription, /v1beta/runtimespecs, and /v1beta/runtimes.
+func (c *Client) FetchAccountStatus(ctx context.Context) (AccountStatus, error) {
+	subRaw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/subscription", nil)
 	if err != nil {
-		return "", false
+		return AccountStatus{}, err
 	}
-	bin := strings.TrimSpace(string(out))
-	return bin, bin != ""
-}
-
-// Login launches `colab login` connected to the caller's terminal streams.
-func (c *Client) Login(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
-	all := append(append([]string(nil), c.Prefix...), c.Bin, "login")
-	cmd := exec.CommandContext(ctx, all[0], all[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	return cmd.Run()
-}
-
-// FetchUsage queries `colab usage` and parses the returned quota and GPU information.
-func (c *Client) FetchUsage(ctx context.Context) (AccountStatus, error) {
-	out, err := c.run(ctx, "usage")
-	raw := string(out)
+	var sub Subscription
+	if err := json.Unmarshal(subRaw, &sub); err != nil {
+		return AccountStatus{}, fmt.Errorf("decode subscription: %w", err)
+	}
+	specRaw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/runtimespecs", nil)
 	if err != nil {
-		if looksUnauth(raw + " " + err.Error()) {
-			return AccountStatus{}, ErrNotSignedIn
-		}
-		return AccountStatus{}, fmt.Errorf("colab usage failed: %s", firstLine(raw, err))
+		return AccountStatus{}, err
 	}
-	if looksUnauth(raw) {
-		return AccountStatus{}, ErrNotSignedIn
-	}
-	return ParseUsage(raw), nil
-}
-
-// NewSession starts a remote Colab runtime with the requested session name and GPU code.
-func (c *Client) NewSession(ctx context.Context, name, gpu string) error {
-	if out, err := c.run(ctx, "new", "-s", name, "--gpu", gpu); err != nil {
-		return fmt.Errorf("colab new failed: %s", firstLine(string(out), err))
-	}
-	return nil
-}
-
-// StopSession terminates the named remote Colab runtime so Compute Units stop burning.
-func (c *Client) StopSession(ctx context.Context, name string) error {
-	if out, err := c.run(ctx, "stop", "-s", name); err != nil {
-		return fmt.Errorf("colab stop failed: %s", firstLine(string(out), err))
-	}
-	return nil
-}
-
-// ExecSSH runs a remote command on an active Colab session via `colab ssh`.
-func (c *Client) ExecSSH(ctx context.Context, name, remoteCmd string) ([]byte, error) {
-	out, err := c.run(ctx, "ssh", "-s", name, "--", remoteCmd)
+	gpus, err := ParseEligibleGPUs(specRaw)
 	if err != nil {
-		return out, fmt.Errorf("colab ssh failed: %s", firstLine(string(out), err))
+		return AccountStatus{}, err
 	}
-	return out, nil
+	active, _ := c.ListRuntimes(ctx)
+	return AccountStatus{
+		Tier: normalizeTier(sub.Tier), EligibleGPUs: gpus,
+		ActiveRuntimes: active, RawSub: subRaw, RawSpecs: specRaw,
+	}, nil
 }
 
-// TunnelArgs builds loopback-only OpenSSH forwarding arguments routed via `colab ssh --proxy-mode`.
-func (c *Client) TunnelArgs(name string, localPort, remotePort int) []string {
-	bin := c.Bin
-	if bin == "" {
-		bin = "colab"
+// ListRuntimes returns active Colab runtimes from GET /v1beta/runtimes.
+func (c *Client) ListRuntimes(ctx context.Context) ([]Runtime, error) {
+	raw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/runtimes", nil)
+	if err != nil {
+		return nil, err
 	}
-	proxy := fmt.Sprintf("%s ssh --proxy-mode -s %s", bin, name)
-	if len(c.Prefix) > 0 {
-		proxy = strings.Join(c.Prefix, " ") + " " + proxy
+	var resp struct {
+		Runtimes []Runtime `json:"runtimes"`
 	}
-	return []string{
-		"-N",
-		"-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", localPort, remotePort),
-		"-o", "ProxyCommand=" + proxy,
-		"-o", "StrictHostKeyChecking=no",
-		"-o", "UserKnownHostsFile=/dev/null",
-		"-o", "ExitOnForwardFailure=yes",
-		"root@colab",
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, fmt.Errorf("decode runtimes: %w", err)
 	}
+	return resp.Runtimes, nil
 }
 
-func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
-	if c == nil || c.Run == nil {
-		return nil, ErrCLINotFound
+// CreateRuntime calls POST /v1beta/runtimes and polls any long-running Operation until ready.
+func (c *Client) CreateRuntime(ctx context.Context, gpu string) (Runtime, error) {
+	spec := RuntimeSpecKey{Variant: "VARIANT_GPU", Accelerator: strings.ToUpper(gpu), Shape: "SHAPE_STANDARD"}
+	body := map[string]any{"runtime": map[string]any{"runtimeSpec": spec}, "requestId": newUUID()}
+	raw, err := c.doJSON(ctx, http.MethodPost, "/v1beta/runtimes", body)
+	if err != nil {
+		return Runtime{}, err
 	}
-	return c.Run(ctx, args...)
+	return c.resolveRuntimeOrOp(ctx, raw)
 }
 
-func looksUnauth(s string) bool {
-	low := strings.ToLower(s)
-	for _, kw := range []string{"not authenticated", "not logged in", "colab login", "no credentials", "invalid token", "unauthorized"} {
-		if strings.Contains(low, kw) {
-			return true
+func (c *Client) resolveRuntimeOrOp(ctx context.Context, raw []byte) (Runtime, error) {
+	var op struct {
+		Name     string                    `json:"name"`
+		Done     bool                      `json:"done"`
+		Response json.RawMessage           `json:"response"`
+		Error    *struct{ Message string } `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &op); err == nil && (op.Done || len(op.Response) > 0 || op.Error != nil || strings.Contains(op.Name, "operations/")) {
+		for !op.Done {
+			select {
+			case <-ctx.Done():
+				return Runtime{}, ctx.Err()
+			case <-time.After(2 * time.Second):
+			}
+			next, err := c.doJSON(ctx, http.MethodGet, "/v1beta/"+strings.TrimPrefix(op.Name, "/"), nil)
+			if err != nil {
+				return Runtime{}, err
+			}
+			if err := json.Unmarshal(next, &op); err != nil {
+				return Runtime{}, fmt.Errorf("decode operation: %w", err)
+			}
 		}
+		if op.Error != nil {
+			return Runtime{}, errors.New(op.Error.Message)
+		}
+		raw = op.Response
 	}
-	return false
+	var rt Runtime
+	if err := json.Unmarshal(raw, &rt); err != nil {
+		return Runtime{}, fmt.Errorf("decode runtime: %w", err)
+	}
+	return rt, nil
 }
 
-func firstLine(s string, err error) string {
-	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
-		if t := strings.TrimSpace(line); t != "" {
-			return t
-		}
+// DeleteRuntime terminates a Colab runtime via DELETE /v1beta/{name}?allowMissing=true.
+func (c *Client) DeleteRuntime(ctx context.Context, runtimeName string) error {
+	_, err := c.doJSON(ctx, http.MethodDelete, "/v1beta/"+strings.TrimPrefix(runtimeName, "/")+"?allowMissing=true", nil)
+	return err
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, payload any) ([]byte, error) {
+	base := strings.TrimRight(c.BaseURL, "/")
+	if base == "" {
+		base = DefaultBaseURL
 	}
-	return err.Error()
+	client := c.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	var bodyReader io.Reader
+	if payload != nil {
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		bodyReader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Accept", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if qp := strings.TrimSpace(c.QuotaProject); qp != "" {
+		req.Header.Set("x-goog-user-project", qp)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return raw, nil
+	}
+	return nil, formatAPIError(resp.StatusCode, path, raw)
+}
+
+func formatAPIError(code int, path string, raw []byte) error {
+	msg := strings.TrimSpace(string(raw))
+	if len(msg) > 160 {
+		msg = msg[:160] + "..."
+	}
+	if code == http.StatusUnauthorized || code == http.StatusForbidden {
+		return fmt.Errorf("HTTP %d from %s: %s (check `colabllm login`, colaboratory API enablement, and --project)", code, path, msg)
+	}
+	return fmt.Errorf("HTTP %d from %s: %s", code, path, msg)
 }

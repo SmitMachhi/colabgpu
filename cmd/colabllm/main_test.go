@@ -43,7 +43,7 @@ func TestRunDryRunAndUnknownCommand(t *testing.T) {
 	if err := run(context.Background(), []string{"run", "qwen3-coder-70b-q4", "--dry-run", "--plain"}, strings.NewReader(""), &vllmOut, &vllmErr); err != nil {
 		t.Fatalf("dry-run qwen3-coder-70b-q4 failed: %v", err)
 	}
-	for _, want := range []string{"[DRY RUN]", "colab new -s colabllm --gpu G4", "vllm serve Qwen/Qwen3-Coder-70B-Instruct", "127.0.0.1:18100:127.0.0.1:8000", "colab stop -s colabllm"} {
+	for _, want := range []string{"[DRY RUN]", "POST /v1beta/runtimes (VARIANT_GPU, G4)", "vllm serve Qwen/Qwen3-Coder-70B-Instruct", "http://127.0.0.1:18100", "DELETE /v1beta/runtimes/<id>"} {
 		if !strings.Contains(vllmOut.String(), want) {
 			t.Fatalf("vLLM dry-run missing %q:\n%s", want, vllmOut.String())
 		}
@@ -73,7 +73,7 @@ func TestPickInteractiveAndQuit(t *testing.T) {
 		t.Fatalf("pick failed: %v", err)
 	}
 	got := out.String()
-	for _, want := range []string{"PICK A MODEL", "01", "tok/s", "Pick [1-", "[DRY RUN]", "colab new -s colabllm"} {
+	for _, want := range []string{"PICK A MODEL", "01", "tok/s", "Pick [1-", "[DRY RUN]", "POST /v1beta/runtimes"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("pick output missing %q:\n%s", want, got)
 		}

@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"runtime"
 	"strings"
 	"time"
 
+	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/hf"
@@ -20,14 +20,15 @@ import (
 
 func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	raw := fs.Bool("raw", false, "Print raw output from `colab usage`")
+	raw := fs.Bool("raw", false, "Print raw JSON from Google Colab endpoints")
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	all := fs.Bool("all", false, "Show all built-in models in the catalog")
 	hfFlag := fs.Bool("hf", false, "Fetch trending models from Hugging Face")
 	query := fs.String("query", "", "Filter Hugging Face search (with --hf)")
 	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
 	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
-	refresh := fs.Bool("refresh", false, "Re-probe eligible GPUs instead of reading cache")
+	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
+	project := fs.String("project", "", "Google Cloud quota project ID")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -40,23 +41,20 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 		printPreviewStatus(ctx, out, *gpuFlag, *cuFlag, *hfFlag, *query, color)
 		return nil
 	}
-	c, err := colab.NewClient()
+	cfg := authCfg(*oauthPath, *project, 15*time.Second)
+	creds, err := auth.GetCredentials(ctx, cfg)
 	if err != nil {
-		if errors.Is(err, colab.ErrCLINotFound) {
-			ui.RenderColabSetup(errOut, runtime.GOOS == "windows", ui.UseColor(errOut, *plain))
-			return errAuthHandled
-		}
-		return err
-	}
-	st, err := c.FetchUsage(ctx)
-	if err != nil {
-		if errors.Is(err, colab.ErrNotSignedIn) {
+		if errors.Is(err, auth.ErrNotAuthenticated) {
 			ui.RenderAuthHint(errOut, ui.UseColor(errOut, *plain))
 			return errAuthHandled
 		}
 		return err
 	}
-	st.EligibleGPUs, _ = c.DiscoverGPUs(ctx, st, colab.DefaultGPUCachePath(), *refresh)
+	client := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	st, err := client.FetchAccountStatus(ctx)
+	if err != nil {
+		return err
+	}
 	printLiveStatus(ctx, out, st, *hfFlag, *query, color, *raw)
 	return nil
 }
@@ -77,12 +75,12 @@ func printPreviewStatus(ctx context.Context, out io.Writer, gpuFlag string, bala
 func printLiveStatus(ctx context.Context, out io.Writer, st colab.AccountStatus, showHF bool, query string, color, raw bool) {
 	hfRows, hfErr := maybeFetchHF(ctx, showHF, st.EligibleGPUs, query)
 	ui.RenderStatus(out, ui.StatusView{
-		Tier: st.Tier, Balance: st.Balance, Assignments: st.Assignments,
+		Tier: st.Tier, Assignments: len(st.ActiveRuntimes),
 		EligibleCodes: st.EligibleGPUs, Matches: catalog.MatchModels(st.EligibleGPUs),
 		ShowHF: showHF, HFQuery: query, HFRows: hfRows, HFErr: hfErr, Color: color,
 	})
 	if raw {
-		fmt.Fprintf(out, "\n--- raw colab usage ---\n%s\n", st.RawUsage)
+		fmt.Fprintf(out, "\n--- raw subscription ---\n%s\n\n--- raw runtimespecs ---\n%s\n", st.RawSub, st.RawSpecs)
 	}
 }
 
@@ -107,12 +105,8 @@ func fetchHFRows(ctx context.Context, gpuCodes []string, query string) ([]ui.HFM
 	rows := make([]ui.HFModelRow, 0, len(matches))
 	for _, m := range matches {
 		rows = append(rows, ui.HFModelRow{
-			ID:     m.ID,
-			GPU:    m.BestGPU.Code,
-			Size:   fmt.Sprintf("%.1f GB", m.SizeGB),
-			Format: m.Format,
-			Fit:    m.FitKind,
-			EstTPS: m.EstTPS,
+			ID: m.ID, GPU: m.BestGPU.Code, Size: fmt.Sprintf("%.1f GB", m.SizeGB),
+			Format: m.Format, Fit: m.FitKind, EstTPS: m.EstTPS,
 		})
 	}
 	return rows, nil

@@ -1,0 +1,124 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGetCredentialsEnvAndQuotaPrecedence(t *testing.T) {
+	t.Setenv("COLAB_QUOTA_PROJECT", "env-colab-proj")
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "env-gcp-proj")
+
+	creds, err := GetCredentials(context.Background(), Config{AccessTokenEnv: "tok-env", QuotaProject: "flag-proj"})
+	if err != nil || creds.AccessToken != "tok-env" || creds.QuotaProject != "flag-proj" {
+		t.Fatalf("explicit project precedence failed: %+v err=%v", creds, err)
+	}
+
+	creds, err = GetCredentials(context.Background(), Config{AccessTokenEnv: "tok-env"})
+	if err != nil || creds.QuotaProject != "env-colab-proj" {
+		t.Fatalf("COLAB_QUOTA_PROJECT precedence failed: %+v err=%v", creds, err)
+	}
+
+	t.Setenv("COLAB_QUOTA_PROJECT", "")
+	creds, err = GetCredentials(context.Background(), Config{AccessTokenEnv: "tok-env"})
+	if err != nil || creds.QuotaProject != "env-gcp-proj" {
+		t.Fatalf("GOOGLE_CLOUD_PROJECT precedence failed: %+v err=%v", creds, err)
+	}
+}
+
+func TestGetCredentialsCacheAndRefresh(t *testing.T) {
+	t.Setenv("COLAB_QUOTA_PROJECT", "")
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+	cache := filepath.Join(t.TempDir(), "token.json")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "refreshed-tok",
+			"expires_in":   3600,
+		})
+	}))
+	defer srv.Close()
+
+	if err := writeCachedToken(cache, cachedToken{
+		AccessToken: "fresh-tok", QuotaProject: "cached-proj", Expiry: time.Now().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("writeCachedToken err: %v", err)
+	}
+	creds, err := GetCredentials(context.Background(), Config{TokenCachePath: cache, HTTPClient: srv.Client()})
+	if err != nil || creds.AccessToken != "fresh-tok" || creds.QuotaProject != "cached-proj" {
+		t.Fatalf("fresh cache read = (%+v, %v)", creds, err)
+	}
+
+	if err := writeCachedToken(cache, cachedToken{
+		AccessToken: "old-tok", RefreshToken: "rt-1", ClientID: "cid-1",
+		TokenURI: srv.URL, QuotaProject: "cached-proj", Expiry: time.Now().Add(-5 * time.Minute),
+	}); err != nil {
+		t.Fatalf("writeCachedToken expired err: %v", err)
+	}
+	creds, err = GetCredentials(context.Background(), Config{TokenCachePath: cache, HTTPClient: srv.Client()})
+	if err != nil || creds.AccessToken != "refreshed-tok" {
+		t.Fatalf("expired cache refresh = (%+v, %v)", creds, err)
+	}
+}
+
+func TestDefaultADCPathResolution(t *testing.T) {
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/tmp/gac.json")
+	if got := defaultADCPath(); got != "/tmp/gac.json" {
+		t.Fatalf("defaultADCPath GOOGLE_APPLICATION_CREDENTIALS = %q", got)
+	}
+
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+	customCfg := filepath.Join(t.TempDir(), "gcloud-cfg")
+	t.Setenv("CLOUDSDK_CONFIG", customCfg)
+	if got, want := defaultADCPath(), filepath.Join(customCfg, "application_default_credentials.json"); got != want {
+		t.Fatalf("defaultADCPath CLOUDSDK_CONFIG = %q, want %q", got, want)
+	}
+}
+
+func TestOAuthCallbackMux(t *testing.T) {
+	codeCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	mux := oauthCallbackMux("st-123", codeCh, errCh)
+
+	reqBad := httptest.NewRequest(http.MethodGet, "/callback?state=wrong&code=abc", nil)
+	recBad := httptest.NewRecorder()
+	mux.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("state mismatch HTTP = %d, want 400", recBad.Code)
+	}
+	select {
+	case <-errCh:
+	default:
+		t.Fatal("expected state mismatch error on errCh")
+	}
+
+	reqErr := httptest.NewRequest(http.MethodGet, "/callback?error=access_denied", nil)
+	recErr := httptest.NewRecorder()
+	mux.ServeHTTP(recErr, reqErr)
+	if recErr.Code != http.StatusBadRequest {
+		t.Fatalf("error param HTTP = %d, want 400", recErr.Code)
+	}
+	select {
+	case <-errCh:
+	default:
+		t.Fatal("expected oauth error on errCh")
+	}
+
+	reqOK := httptest.NewRequest(http.MethodGet, "/callback?state=st-123&code=auth-code-9", nil)
+	recOK := httptest.NewRecorder()
+	mux.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK || !strings.Contains(recOK.Body.String(), "Signed in") {
+		t.Fatalf("valid callback HTTP=%d body=%q", recOK.Code, recOK.Body.String())
+	}
+	if got := <-codeCh; got != "auth-code-9" {
+		t.Fatalf("codeCh = %q, want auth-code-9", got)
+	}
+	_ = os.RemoveAll(t.TempDir())
+}

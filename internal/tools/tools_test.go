@@ -2,8 +2,13 @@ package tools
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/SmitMachhi/colabllm/internal/auth"
 )
 
 func TestSnippetModes(t *testing.T) {
@@ -35,18 +40,27 @@ func TestSnippetModes(t *testing.T) {
 	}
 }
 
-func TestRunDoctor(t *testing.T) {
-	checks := RunDoctor(context.Background(), 0)
+func TestRunDoctorAndShortNetErr(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	cfg := auth.Config{AccessTokenEnv: "dummy-tok", QuotaProject: "proj-1", HTTPClient: srv.Client()}
+	checks := RunDoctor(context.Background(), cfg, 0)
 	if len(checks) != 4 {
 		t.Fatalf("len(checks) = %d, want 4", len(checks))
 	}
-	wantNames := []string{"COLAB CLI", "ACCOUNT", "SSH", "PORT 18100"}
+	wantNames := []string{"LOGIN", "QUOTA PROJ", "COLAB API", "PORT 18100"}
 	for i, want := range wantNames {
 		if checks[i].Name != want {
 			t.Fatalf("checks[%d].Name = %q, want %q", i, checks[i].Name, want)
 		}
 	}
-	if acct := checkAccount(context.Background(), nil); acct.Status != "INFO" {
-		t.Fatalf("checkAccount(nil) = %+v, want INFO", acct)
+	if checks[0].Status != "OK" || checks[1].Status != "OK" || checks[1].Detail != "proj-1" {
+		t.Fatalf("unexpected login/quota checks: %+v", checks[:2])
+	}
+	if got := shortNetErr(errors.New("tls: failed to verify certificate: x509: unknown authority")); !strings.Contains(got, "TLS check failed") {
+		t.Fatalf("shortNetErr(x509) = %q", got)
 	}
 }

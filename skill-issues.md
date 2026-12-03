@@ -16,13 +16,13 @@ Reduce source code length without golfing while preserving behavior, instant sta
 
 # What step 2 does not touch
 
-colabllm delegates Colab auth/sessions to Google's official `colab` CLI and manages paid Compute Unit sessions. These boundary checks are the product, not defense. Never remove them:
+colabllm calls Google's official Colab REST API (`https://colaboratory.googleapis.com/v1beta`) with Google OAuth2 / ADC tokens and manages paid runtimes. These boundary checks are the product, not defense. Never remove them:
 
-- Delegate all Google Colab auth, usage, VM lifecycle, and SSH proxy calls to official `google-colab-cli` (`colab`); never call undocumented Google URLs or hardcode OAuth secrets
-- Enforce positive paid Compute Units (`Balance > 0`) before starting remote SSH/model sessions, and bind tunnels strictly to `127.0.0.1`
-- HTTP response size limits (`io.LimitReader`) and request timeouts for public Hugging Face API calls
-- Clean user-facing errors on bad flags, missing `colab` CLI, or unauthenticated state; never panic on user or external CLI output
-- Explicit `colab stop` runtime teardown on exit or Ctrl+C so paid Compute Units never leak
+- Only call documented official endpoints (`colaboratory.googleapis.com/v1beta`, `accounts.google.com`, `oauth2.googleapis.com`, `huggingface.co/api/models`); never hardcode third-party OAuth client secrets
+- OAuth CSRF state check, PKCE S256 challenge, loopback-only (127.0.0.1) callback, and 0600 token file permissions
+- Enforce paid-tier check (`Tier != "FREE"`) before creating remote serving sessions, bind local proxy strictly to `127.0.0.1`, and never expose `0.0.0.0`
+- HTTP response size limits (`io.LimitReader`), timeouts, and clear errors on 401/403 (auth/quota project/API enablement)
+- Explicit `DeleteRuntime` teardown on stop or Ctrl+C so paid GPUs never leak
 
 # Syntax & Style (General)
 
@@ -38,7 +38,7 @@ colabllm delegates Colab auth/sessions to Google's official `colab` CLI and mana
 
 # Go CLI (cmd/, internal/, go.mod)
 
-- Keep CLI wiring in cmd/colabllm/ and self-contained packages in internal/ (colab, catalog, hf, tools, ui)
+- Keep CLI wiring in cmd/colabllm/ and self-contained packages in internal/ (auth, colab, catalog, hf, tools, ui)
 - Pass `context.Context`, config structs, `*http.Client`, and `io.Writer` explicitly; no global mutable state or `init()`
 - Plain structs and functions over interfaces, wrappers, or builders with one implementation
 - Define helpers close to first use; keep symbols unexported unless used across files
