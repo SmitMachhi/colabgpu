@@ -36,7 +36,7 @@ func renderHFSection(w io.Writer, p palette, rows []HFModelRow, query, errMsg st
 		fmt.Fprintln(w, "  "+p.Slate+"No trending Hugging Face models fit your GPUs."+p.Reset)
 		return
 	}
-	fmt.Fprintln(w, "    "+p.Slate+"MODEL                               GPU   SIZE     EST SPEED   FIT"+p.Reset)
+	fmt.Fprintln(w, "    "+p.Slate+"MODEL                              GPU   SIZE      EST SPEED   FIT"+p.Reset)
 	for i, r := range rows {
 		prefix, nameColor := "  ", p.White
 		if i == 0 {
@@ -46,8 +46,8 @@ func renderHFSection(w io.Writer, p palette, rows []HFModelRow, query, errMsg st
 		if r.Fit != "GPU" {
 			fitColor = p.Amber
 		}
-		fmt.Fprintf(w, "  %s%s%-34s%s  %s%-4s%s  %7s  %s~%3d tok/s%s  %s%s%s\n",
-			prefix, nameColor, trimStr(r.ID, 34), p.Reset,
+		fmt.Fprintf(w, "  %s%s%-33s%s  %s%-4s%s  %8s  %s~%3d tok/s%s  %s%s%s\n",
+			prefix, nameColor, trimStr(r.ID, 33), p.Reset,
 			p.Cyan, r.GPU, p.Reset, r.Size, p.Mint, r.EstTPS, p.Reset, fitColor, r.Fit, p.Reset)
 	}
 }
@@ -72,14 +72,14 @@ func RenderPicker(w io.Writer, tier string, balance float64, gpus []string, item
 		fmt.Fprintln(w, rule(p))
 		return
 	}
-	fmt.Fprintln(w, "       "+p.Slate+"MODEL                            GPU   SIZE     EST SPEED   HOURS"+p.Reset)
+	fmt.Fprintln(w, "       "+p.Slate+"MODEL                           GPU   SIZE      EST SPEED   HOURS"+p.Reset)
 	for i, it := range items {
 		prefix, nameColor := "  ", p.White
 		if i == 0 {
 			prefix, nameColor = p.Orange+"▸ "+p.Reset, p.White+p.Bold
 		}
-		fmt.Fprintf(w, "  %s%s%02d%s %s%-31s%s  %s%-4s%s  %7s  %s~%3d tok/s%s  %s%8s%s\n",
-			prefix, p.Slate, i+1, p.Reset, nameColor, trimStr(it.ID, 31), p.Reset,
+		fmt.Fprintf(w, "  %s%s%02d%s %s%-30s%s  %s%-4s%s  %8s  %s~%3d tok/s%s  %s%8s%s\n",
+			prefix, p.Slate, i+1, p.Reset, nameColor, trimStr(it.ID, 30), p.Reset,
 			p.Cyan, it.GPU, p.Reset, it.Size, p.Mint, it.EstTPS, p.Reset, p.Slate, it.Hours, p.Reset)
 	}
 	if note != "" {

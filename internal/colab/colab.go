@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime"
 	"strings"
+	"time"
 )
 
 var (
-	// ErrCLINotFound is returned when Google's official `colab` CLI is not on PATH.
+	// ErrCLINotFound is returned when Google's official `colab` CLI is not on PATH (or WSL).
 	ErrCLINotFound = errors.New("Google Colab CLI (colab) not installed")
 	// ErrNotSignedIn is returned when `colab usage` reports missing credentials.
 	ErrNotSignedIn = errors.New("not signed in to Google Colab (run: colabllm login)")
@@ -21,29 +23,55 @@ var (
 // Runner executes `colab <args...>` and returns combined output.
 type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
-// Client wraps Google's official `colab` CLI binary.
+// Client wraps Google's official `colab` CLI binary (native or bridged via WSL on Windows).
 type Client struct {
-	Bin string
-	Run Runner
+	Bin    string
+	Prefix []string
+	Run    Runner
 }
 
-// NewClient locates the official `colab` CLI on PATH and returns a ready Client.
+// NewClient locates `colab` on PATH (or inside WSL on Windows) and returns a ready Client.
 func NewClient() (*Client, error) {
-	bin, err := exec.LookPath("colab")
-	if err != nil {
-		return nil, ErrCLINotFound
+	if bin, err := exec.LookPath("colab"); err == nil {
+		return newExecClient(bin, nil), nil
 	}
+	if runtime.GOOS == "windows" {
+		if bin, ok := findWSLColab(); ok {
+			return newExecClient(bin, []string{"wsl", "--"}), nil
+		}
+	}
+	return nil, ErrCLINotFound
+}
+
+func newExecClient(bin string, prefix []string) *Client {
 	return &Client{
-		Bin: bin,
+		Bin:    bin,
+		Prefix: prefix,
 		Run: func(ctx context.Context, args ...string) ([]byte, error) {
-			return exec.CommandContext(ctx, bin, args...).CombinedOutput()
+			all := append(append([]string(nil), prefix...), append([]string{bin}, args...)...)
+			return exec.CommandContext(ctx, all[0], all[1:]...).CombinedOutput()
 		},
-	}, nil
+	}
+}
+
+func findWSLColab() (string, bool) {
+	if _, err := exec.LookPath("wsl"); err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "wsl", "--", "sh", "-lc", "command -v colab").Output()
+	if err != nil {
+		return "", false
+	}
+	bin := strings.TrimSpace(string(out))
+	return bin, bin != ""
 }
 
 // Login launches `colab login` connected to the caller's terminal streams.
 func (c *Client) Login(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
-	cmd := exec.CommandContext(ctx, c.Bin, "login")
+	all := append(append([]string(nil), c.Prefix...), c.Bin, "login")
+	cmd := exec.CommandContext(ctx, all[0], all[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	return cmd.Run()
 }
@@ -95,10 +123,14 @@ func (c *Client) TunnelArgs(name string, localPort, remotePort int) []string {
 	if bin == "" {
 		bin = "colab"
 	}
+	proxy := fmt.Sprintf("%s ssh --proxy-mode -s %s", bin, name)
+	if len(c.Prefix) > 0 {
+		proxy = strings.Join(c.Prefix, " ") + " " + proxy
+	}
 	return []string{
 		"-N",
 		"-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", localPort, remotePort),
-		"-o", fmt.Sprintf("ProxyCommand=%s ssh --proxy-mode -s %s", bin, name),
+		"-o", "ProxyCommand=" + proxy,
 		"-o", "StrictHostKeyChecking=no",
 		"-o", "UserKnownHostsFile=/dev/null",
 		"-o", "ExitOnForwardFailure=yes",

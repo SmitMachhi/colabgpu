@@ -89,6 +89,12 @@ func TestClientCommandsAndTunnelArgs(t *testing.T) {
 	if !strings.Contains(args, "127.0.0.1:18100:127.0.0.1:8000") || !strings.Contains(args, "ProxyCommand=colab ssh --proxy-mode -s colabllm") {
 		t.Fatalf("unexpected TunnelArgs: %s", args)
 	}
+
+	wslClient := &Client{Bin: "/home/user/.local/bin/colab", Prefix: []string{"wsl", "--"}}
+	wslArgs := strings.Join(wslClient.TunnelArgs("colabllm", 18100, 8000), " ")
+	if !strings.Contains(wslArgs, "ProxyCommand=wsl -- /home/user/.local/bin/colab ssh --proxy-mode -s colabllm") {
+		t.Fatalf("unexpected WSL TunnelArgs: %s", wslArgs)
+	}
 }
 
 func TestBuildLaunchPlan(t *testing.T) {

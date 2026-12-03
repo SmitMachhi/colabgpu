@@ -33,12 +33,11 @@ func runPick(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	tier, balance, gpus, forceDry, hwNote, err := resolvePickHardware(ctx, *gpuFlag, *cuFlag, *refresh, in, out, errOut)
+	tier, balance, gpus, forceDry, err := resolvePickHardware(ctx, *gpuFlag, *cuFlag, *refresh, *plain, in, out, errOut)
 	if err != nil {
 		return err
 	}
-	items, hfNote := buildPickItems(ctx, gpus, *query, balance)
-	note := strings.TrimSpace(hwNote + " " + hfNote)
+	items, note := buildPickItems(ctx, gpus, *query, balance)
 	color := ui.UseColor(out, *plain)
 	ui.RenderPicker(out, tier, balance, gpus, items, note, color)
 	if len(items) == 0 {
@@ -60,36 +59,33 @@ func runPick(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 	return launchLive(ctx, out, errOut, plan, gpus, false, *plain, color)
 }
 
-func resolvePickHardware(ctx context.Context, gpuFlag string, cu float64, refresh bool, in io.Reader, out, errOut io.Writer) (string, float64, []string, bool, string, error) {
+func resolvePickHardware(ctx context.Context, gpuFlag string, cu float64, refresh, plain bool, in io.Reader, out, errOut io.Writer) (string, float64, []string, bool, error) {
 	if strings.TrimSpace(gpuFlag) != "" {
 		if cu < 0 {
 			cu = 0
 		}
-		return "SIMULATED", cu, catalog.ParseGPUList(gpuFlag), true, "", nil
+		return "SIMULATED", cu, catalog.ParseGPUList(gpuFlag), true, nil
 	}
 	c, err := colab.NewClient()
 	if err != nil {
 		if errors.Is(err, colab.ErrCLINotFound) {
-			note := "Preview mode (install google-colab-cli for live GPUs)."
-			if runtime.GOOS == "windows" {
-				note = "Preview mode (install google-colab-cli in WSL for live GPUs)."
-			}
-			return "SIMULATED", 200, []string{"T4", "L4", "A100", "G4"}, true, note, nil
+			ui.RenderColabSetup(errOut, runtime.GOOS == "windows", ui.UseColor(errOut, plain))
+			return "", 0, nil, false, errAuthHandled
 		}
-		return "", 0, nil, false, "", err
+		return "", 0, nil, false, err
 	}
 	st, err := c.FetchUsage(ctx)
 	if errors.Is(err, colab.ErrNotSignedIn) {
 		if lerr := c.Login(ctx, in, out, errOut); lerr != nil {
-			return "", 0, nil, false, "", lerr
+			return "", 0, nil, false, lerr
 		}
 		st, err = c.FetchUsage(ctx)
 	}
 	if err != nil {
-		return "", 0, nil, false, "", err
+		return "", 0, nil, false, err
 	}
 	gpus, _ := c.DiscoverGPUs(ctx, st, colab.DefaultGPUCachePath(), refresh)
-	return st.Tier, st.Balance, gpus, false, "", nil
+	return st.Tier, st.Balance, gpus, false, nil
 }
 
 func buildPickItems(ctx context.Context, gpus []string, query string, balance float64) ([]ui.PickerItem, string) {

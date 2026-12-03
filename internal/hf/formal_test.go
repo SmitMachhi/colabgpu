@@ -82,8 +82,13 @@ func TestFormalHardwareFitAndTPSMonotonicity(t *testing.T) {
 			if m.FitKind == "GPU" && m.SizeGB*1.15 > float64(m.BestGPU.VRAMGB) {
 				return false
 			}
-			if i > 0 && out[i-1].Score < m.Score {
-				return false
+			if i > 0 {
+				if out[i-1].FitKind == "GPU+RAM" && m.FitKind == "GPU" {
+					return false
+				}
+				if out[i-1].FitKind == m.FitKind && out[i-1].Score < m.Score {
+					return false
+				}
 			}
 		}
 		return true

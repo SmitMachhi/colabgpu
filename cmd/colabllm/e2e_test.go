@@ -167,15 +167,14 @@ func TestE2EHelpAndOfflinePreview(t *testing.T) {
 
 func TestE2EMissingAndUnauthColabCLI(t *testing.T) {
 	noColab := setupE2E(t, false)
-	for _, args := range [][]string{{"login"}, {"status"}, {"stop"}} {
-		out, err := noColab.run("", map[string]string{"ISOLATE_PATH": "1"}, args...)
+	for _, args := range [][]string{{"login"}, {"status"}, {"stop"}, {"pick"}} {
+		out, err := noColab.run("1\n", map[string]string{"ISOLATE_PATH": "1"}, args...)
 		if err == nil || !strings.Contains(out, "INSTALL COLAB CLI") || !strings.Contains(out, "Windows note:") {
 			t.Fatalf("%v without colab expected INSTALL COLAB CLI + exit 1, got err=%v\n%s", args, err, out)
 		}
-	}
-	pickOut, err := noColab.run("1\n", map[string]string{"ISOLATE_PATH": "1"}, "pick")
-	if err != nil || !strings.Contains(pickOut, "[PREVIEW]") || !strings.Contains(pickOut, "Preview mode") || !strings.Contains(pickOut, "[DRY RUN]") {
-		t.Fatalf("zero-flag pick without colab expected instant preview, got err=%v\n%s", err, pickOut)
+		if strings.Contains(out, "[PREVIEW]") {
+			t.Fatalf("%v without --gpu should never fake [PREVIEW]:\n%s", args, out)
+		}
 	}
 
 	unauth := setupE2E(t, true)

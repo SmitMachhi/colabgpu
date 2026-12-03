@@ -40,6 +40,9 @@ func MatchHardware(models []Model, eligibleGPUCodes []string, maxResults int) []
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].FitKind != out[j].FitKind {
+			return out[i].FitKind == "GPU"
+		}
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
 		}

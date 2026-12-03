@@ -28,13 +28,21 @@ Verify any downloaded binary against its GitHub Build Attestation (and SHA-256 `
 gh attestation verify colabllm_windows_amd64.exe --repo SmitMachhi/colabllm
 ```
 
-## Try it (one command)
+## Run it
+
+1. Install Google's official Colab CLI (`macOS` / `Linux`, or inside `WSL` on Windows — `colabllm` auto-bridges WSL from PowerShell):
+
+```sh
+uv tool install google-colab-cli
+```
+
+2. Run `colabllm` (zero flags — signs you in, checks your real GPUs & credits, ranks best-to-worst models with `~tok/s`, and launches your pick):
 
 ```sh
 colabllm
 ```
 
-Works right away with zero flags (shows preview GPUs & models when Google's `colab` CLI isn't installed yet; override anytime with `colabllm pick --gpu T4 --cu 100`).
+*(Optional offline test without signing in: `colabllm pick --gpu T4,L4,A100,G4 --cu 200`.)*
 
 ## Security & Privacy
 
