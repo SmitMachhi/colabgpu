@@ -7,7 +7,7 @@
 - Zero external dependencies: `go.mod` must have zero `require` lines (Go stdlib only).
 - No implicit state machines in code.
 - Keep source files under 200 lines and functions under 50 lines.
-- Verify every change with `go vet ./...`, `go test ./...`, and `go build -o colabllm.exe .`.
+- Verify every change with `go vet ./...`, `go test ./...`, and `go build -o colabllm.exe ./cmd/colabllm`.
 - Commit each verified change. Stage only the changed files.
 - Use lowercase commit messages of six words or fewer, with no trailers.
 - Never push or merge `master` without explicit permission.

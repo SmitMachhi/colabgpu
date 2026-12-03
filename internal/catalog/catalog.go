@@ -1,6 +1,6 @@
 // catalog.go holds the pure hardware-to-model catalog and matching logic.
 // Zero I/O, zero network calls, zero mutable global state.
-package main
+package catalog
 
 import (
 	"sort"
@@ -43,7 +43,8 @@ func gpuCatalog() []GPU {
 	}
 }
 
-func modelCatalog() []ModelSpec {
+// Models returns the curated catalog of runnable open-weight LLM presets.
+func Models() []ModelSpec {
 	return []ModelSpec{
 		{"glm-5.3-flash-4.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 4.05 bpw",
 			96, 190, 131, 72, "Project Maya + DFlash2", "153.8 GiB weights + KV"},
@@ -66,7 +67,8 @@ func modelCatalog() []ModelSpec {
 	}
 }
 
-func lookupGPU(code string) (GPU, bool) {
+// LookupGPU finds a Colab GPU specification by its uppercase or lowercase code.
+func LookupGPU(code string) (GPU, bool) {
 	want := strings.ToUpper(strings.TrimSpace(code))
 	for _, g := range gpuCatalog() {
 		if g.Code == want {
@@ -76,18 +78,20 @@ func lookupGPU(code string) (GPU, bool) {
 	return GPU{}, false
 }
 
-func hoursRemaining(balance, cuPerHour float64) float64 {
+// HoursRemaining estimates runtime hours left for a Compute Unit balance and rate.
+func HoursRemaining(balance, cuPerHour float64) float64 {
 	if balance <= 0 || cuPerHour <= 0 {
 		return 0
 	}
 	return balance / cuPerHour
 }
 
-func matchModels(eligibleGPUCodes []string) []ModelMatch {
+// MatchModels returns catalog models that fit the given eligible GPU codes.
+func MatchModels(eligibleGPUCodes []string) []ModelMatch {
 	var gpus []GPU
 	seen := make(map[string]bool)
 	for _, code := range eligibleGPUCodes {
-		g, ok := lookupGPU(code)
+		g, ok := LookupGPU(code)
 		if ok && !seen[g.Code] {
 			seen[g.Code] = true
 			gpus = append(gpus, g)
@@ -95,7 +99,7 @@ func matchModels(eligibleGPUCodes []string) []ModelMatch {
 	}
 
 	var matches []ModelMatch
-	for _, m := range modelCatalog() {
+	for _, m := range Models() {
 		var best GPU
 		found := false
 		for _, g := range gpus {

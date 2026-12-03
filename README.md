@@ -1,14 +1,20 @@
 # colabllm
 
-Zero-dependency Go CLI that checks your Google AI / Colab subscription, remaining Compute Units (CU), eligible GPUs, and open-weight LLMs that fit on them.
+Zero-dependency Go CLI that inspects your Google AI / Colab subscription, Compute Units (CU), eligible GPUs, and open-weight LLMs that fit on them.
 
-## Build
+## Install & Build
 
 ```powershell
-go build -o colabllm.exe .
+go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
 ```
 
-## Commands
+Or build from source:
+
+```powershell
+go build -o colabllm.exe ./cmd/colabllm
+```
+
+## Quickstart
 
 ```powershell
 # Preview offline without signing in
@@ -21,6 +27,23 @@ go build -o colabllm.exe .
 .\colabllm.exe status --raw
 ```
 
+## Project Tree
+
+```
+colabllm/
+├── cmd/
+│   └── colabllm/          CLI entrypoint
+├── internal/
+│   ├── auth/              Loopback PKCE OAuth2 + token/ADC cache
+│   ├── catalog/           Pure GPU & open-weight LLM matcher
+│   └── colab/             Colab control-plane API client
+├── AGENTS.md
+├── LICENSE
+├── README.md
+├── go.mod                 Zero external dependencies (stdlib only)
+└── skill-issues.md
+```
+
 ## Authentication
 
 `colabllm` uses Google OAuth2 via Go's standard library (zero third-party secrets bundled):
@@ -31,6 +54,6 @@ go build -o colabllm.exe .
 
 ## Honest Limits (v0.1.0)
 
-- **Discovery only**: v0.1 inspects your plan, CU balance, eligible GPUs, and matching models. Remote runtime launch (`run`) and teardown (`stop`) are next (Step 4).
+- **Discovery only**: v0.1 inspects your plan, CU balance, eligible GPUs, and matching models.
 - **Restricted OAuth scope**: Google restricts `https://www.googleapis.com/auth/colaboratory` to approved OAuth clients or `gcloud` ADC.
 - **Estimated speeds**: Model VRAM/RAM requirements and decode speeds in the built-in catalog are curated approximations.

@@ -1,4 +1,4 @@
-package main
+package catalog
 
 import (
 	"math"
@@ -14,7 +14,7 @@ func matchIDs(matches []ModelMatch) map[string]ModelMatch {
 }
 
 func TestMatchModelsByGPUTier(t *testing.T) {
-	t4 := matchIDs(matchModels([]string{"T4"}))
+	t4 := matchIDs(MatchModels([]string{"T4"}))
 	if !hasKey(t4, "qwen2.5-coder-14b-q4") || !hasKey(t4, "gemma-3-12b-q4") {
 		t.Fatalf("T4 missing expected 12B-14B models: %+v", t4)
 	}
@@ -22,7 +22,7 @@ func TestMatchModelsByGPUTier(t *testing.T) {
 		t.Fatalf("T4 should not match >=32B models: %+v", t4)
 	}
 
-	l4 := matchIDs(matchModels([]string{"L4"}))
+	l4 := matchIDs(MatchModels([]string{"L4"}))
 	if !hasKey(l4, "qwen2.5-coder-32b-q4") || !hasKey(l4, "deepseek-r1-distill-32b-q4") {
 		t.Fatalf("L4 missing expected 32B models: %+v", l4)
 	}
@@ -30,7 +30,7 @@ func TestMatchModelsByGPUTier(t *testing.T) {
 		t.Fatalf("L4 should not match 70B models: %+v", l4)
 	}
 
-	a100 := matchIDs(matchModels([]string{"A100"}))
+	a100 := matchIDs(MatchModels([]string{"A100"}))
 	if !hasKey(a100, "llama-3.3-70b-q4") || !hasKey(a100, "qwen3-coder-70b-q4") {
 		t.Fatalf("A100 missing expected 70B models: %+v", a100)
 	}
@@ -38,7 +38,7 @@ func TestMatchModelsByGPUTier(t *testing.T) {
 		t.Fatalf("A100 (80GB) should not match GLM-5.3-Flash (96GB min VRAM): %+v", a100)
 	}
 
-	all := matchIDs(matchModels([]string{"T4", "L4", "A100", "H100", "G4"}))
+	all := matchIDs(MatchModels([]string{"T4", "L4", "A100", "H100", "G4"}))
 	glm, ok := all["glm-5.3-flash-2.51bpw"]
 	if !ok {
 		t.Fatalf("G4 tier missing glm-5.3-flash-2.51bpw")
@@ -46,26 +46,25 @@ func TestMatchModelsByGPUTier(t *testing.T) {
 	if glm.BestGPU.Code != "G4" {
 		t.Fatalf("glm-5.3-flash-2.51bpw BestGPU = %s, want G4", glm.BestGPU.Code)
 	}
-	// 70B models fit A100 (11.77), H100 (18.05), and G4 (10.05) — G4 is lowest CU/hr.
 	if got := all["llama-3.3-70b-q4"].BestGPU.Code; got != "G4" {
 		t.Fatalf("llama-3.3-70b-q4 BestGPU = %s, want G4 (lowest CU/hr)", got)
 	}
 
-	if empty := matchModels(nil); len(empty) != 0 {
+	if empty := MatchModels(nil); len(empty) != 0 {
 		t.Fatalf("empty GPU list returned %d matches, want 0", len(empty))
 	}
 }
 
 func TestHoursRemaining(t *testing.T) {
-	got := hoursRemaining(200, 10.05)
+	got := HoursRemaining(200, 10.05)
 	if math.Abs(got-19.9004975) > 0.01 {
-		t.Fatalf("hoursRemaining(200, 10.05) = %v, want ~19.9", got)
+		t.Fatalf("HoursRemaining(200, 10.05) = %v, want ~19.9", got)
 	}
-	if z := hoursRemaining(0, 10.05); z != 0 {
-		t.Fatalf("hoursRemaining(0, 10.05) = %v, want 0", z)
+	if z := HoursRemaining(0, 10.05); z != 0 {
+		t.Fatalf("HoursRemaining(0, 10.05) = %v, want 0", z)
 	}
-	if z := hoursRemaining(200, 0); z != 0 {
-		t.Fatalf("hoursRemaining(200, 0) = %v, want 0", z)
+	if z := HoursRemaining(200, 0); z != 0 {
+		t.Fatalf("HoursRemaining(200, 0) = %v, want 0", z)
 	}
 }
 

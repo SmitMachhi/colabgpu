@@ -13,6 +13,10 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabllm/internal/colab"
 )
 
 const version = "v0.1.0"
@@ -62,20 +66,20 @@ func runLogin(ctx context.Context, args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg := AuthConfig{OAuthConfigPath: *oauthPath, AccessTokenEnv: os.Getenv("COLABLLM_ACCESS_TOKEN"), HTTPClient: &http.Client{Timeout: 15 * time.Second}}
-	if err := loginOAuth(ctx, cfg, out); err != nil {
+	cfg := auth.Config{OAuthConfigPath: *oauthPath, AccessTokenEnv: os.Getenv("COLABLLM_ACCESS_TOKEN"), HTTPClient: &http.Client{Timeout: 15 * time.Second}}
+	if err := auth.Login(ctx, cfg, out); err != nil {
 		return err
 	}
-	tok, err := getAccessToken(ctx, cfg)
+	tok, err := auth.GetAccessToken(ctx, cfg)
 	if err != nil {
 		return nil
 	}
-	st, err := fetchAccountStatus(ctx, cfg.HTTPClient, colabUserInfoURL, colabCCUInfoURL, tok)
+	st, err := colab.FetchAccountStatus(ctx, cfg.HTTPClient, colab.UserInfoURL, colab.CCUInfoURL, tok)
 	if err != nil {
 		fmt.Fprintf(out, "Login succeeded, but account check returned: %v\n", err)
 		return nil
 	}
-	fmt.Fprintf(out, "Verified: tier=%s, balance=%.2f CU, gpus=%s\n", st.UserInfo.SubscriptionTier, st.effectiveBalance(), strings.Join(st.eligibleGPUs(), ","))
+	fmt.Fprintf(out, "Verified: tier=%s, balance=%.2f CU, gpus=%s\n", st.UserInfo.SubscriptionTier, st.EffectiveBalance(), strings.Join(st.EligibleGPUs(), ","))
 	return nil
 }
 
@@ -92,12 +96,12 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 		printStatusReport(out, "SIMULATED", *cuFlag, -1, 0, parseGPUList(*gpuFlag))
 		return nil
 	}
-	cfg := AuthConfig{OAuthConfigPath: *oauthPath, AccessTokenEnv: os.Getenv("COLABLLM_ACCESS_TOKEN"), HTTPClient: &http.Client{Timeout: 15 * time.Second}}
-	tok, err := getAccessToken(ctx, cfg)
+	cfg := auth.Config{OAuthConfigPath: *oauthPath, AccessTokenEnv: os.Getenv("COLABLLM_ACCESS_TOKEN"), HTTPClient: &http.Client{Timeout: 15 * time.Second}}
+	tok, err := auth.GetAccessToken(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	st, err := fetchAccountStatus(ctx, cfg.HTTPClient, colabUserInfoURL, colabCCUInfoURL, tok)
+	st, err := colab.FetchAccountStatus(ctx, cfg.HTTPClient, colab.UserInfoURL, colab.CCUInfoURL, tok)
 	if err != nil {
 		return err
 	}
@@ -107,11 +111,6 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 	if st.CCUInfoErr != nil {
 		fmt.Fprintf(errOut, "warning: ccu-info unavailable: %v\n", st.CCUInfoErr)
 	}
-	printLiveStatus(out, st, *raw)
-	return nil
-}
-
-func printLiveStatus(out io.Writer, st AccountStatus, raw bool) {
 	tier := string(st.UserInfo.SubscriptionTier)
 	if tier == "" {
 		tier = "UNKNOWN"
@@ -120,10 +119,11 @@ func printLiveStatus(out io.Writer, st AccountStatus, raw bool) {
 	if st.CCUInfoErr == nil {
 		rate, assign = st.CCUInfo.ConsumptionRateHourly, st.CCUInfo.AssignmentsCount
 	}
-	printStatusReport(out, tier, st.effectiveBalance(), rate, assign, st.eligibleGPUs())
-	if raw {
+	printStatusReport(out, tier, st.EffectiveBalance(), rate, assign, st.EligibleGPUs())
+	if *raw {
 		fmt.Fprintf(out, "\n--- raw user-info ---\n%s\n\n--- raw ccu-info ---\n%s\n", st.RawUserInfo, st.RawCCUInfo)
 	}
+	return nil
 }
 
 func runModels(args []string, out io.Writer) error {
@@ -133,17 +133,16 @@ func runModels(args []string, out io.Writer) error {
 		return err
 	}
 	if strings.TrimSpace(*gpuFlag) != "" {
-		matches := matchModels(parseGPUList(*gpuFlag))
-		if len(matches) == 0 {
+		if matches := catalog.MatchModels(parseGPUList(*gpuFlag)); len(matches) == 0 {
 			fmt.Fprintf(out, "No catalog models fit GPU(s): %s\n", *gpuFlag)
-			return nil
+		} else {
+			printMatchesTable(out, matches)
 		}
-		printMatchesTable(out, matches)
 		return nil
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tPARAMS\tQUANT\tMIN VRAM\tMIN TOTAL\tCTX\tTOK/S\tENGINE")
-	for _, m := range modelCatalog() {
+	for _, m := range catalog.Models() {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%d GB\t%d GB\t%dK\t~%d\t%s\n", m.ID, m.Params, m.Quant, m.MinVRAMGB, m.MinTotalGB, m.ContextK, m.EstTokPerSec, m.Engine)
 	}
 	return w.Flush()
@@ -173,23 +172,23 @@ func printStatusReport(out io.Writer, tier string, balance, burn float64, assign
 		w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(w, "  CODE\tGPU\tVRAM\tRAM\tCU/HR\tEST. HOURS")
 		for _, code := range codes {
-			if g, ok := lookupGPU(code); !ok {
+			if g, ok := catalog.LookupGPU(code); !ok {
 				fmt.Fprintf(w, "  %s\t(unmapped GPU)\t-\t-\t-\t-\n", code)
 			} else {
-				fmt.Fprintf(w, "  %s\t%s\t%d GB\t%d GB\t%.2f\t%.1f hr\n", g.Code, g.Name, g.VRAMGB, g.RAMGB, g.CUPerHour, hoursRemaining(balance, g.CUPerHour))
+				fmt.Fprintf(w, "  %s\t%s\t%d GB\t%d GB\t%.2f\t%.1f hr\n", g.Code, g.Name, g.VRAMGB, g.RAMGB, g.CUPerHour, catalog.HoursRemaining(balance, g.CUPerHour))
 			}
 		}
 		_ = w.Flush()
 	}
 	fmt.Fprintln(out, "\nRunnable Models:")
-	if matches := matchModels(codes); len(matches) == 0 {
+	if matches := catalog.MatchModels(codes); len(matches) == 0 {
 		fmt.Fprintln(out, "  (no catalog models match eligible GPUs)")
 	} else {
 		printMatchesTable(out, matches)
 	}
 }
 
-func printMatchesTable(out io.Writer, matches []ModelMatch) {
+func printMatchesTable(out io.Writer, matches []catalog.ModelMatch) {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "  MODEL ID\tPARAMS\tQUANT\tBEST GPU\tCTX\tEST. TOK/S\tENGINE")
 	for _, m := range matches {

@@ -1,6 +1,6 @@
 // token.go resolves, caches, and refreshes Google OAuth tokens and ADC credentials.
 // Honest limits: token files use 0600 permissions under UserConfigDir/colabllm (no OS keychain).
-package main
+package auth
 
 import (
 	"context"
@@ -22,12 +22,13 @@ const (
 	defaultGoogleTokenURI = "https://oauth2.googleapis.com/token"
 )
 
-type AuthConfig struct {
+// Config configures token resolution and OAuth login without global state.
+type Config struct {
 	OAuthConfigPath, TokenCachePath, AccessTokenEnv string
 	HTTPClient                                      *http.Client
 }
 
-type CachedToken struct {
+type cachedToken struct {
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
 	Expiry       time.Time `json:"expiry"`
@@ -52,7 +53,7 @@ func defaultConfigDir() (string, error) {
 	return filepath.Join(base, "colabllm"), nil
 }
 
-func tokenCachePath(cfg AuthConfig) (string, error) {
+func tokenCachePath(cfg Config) (string, error) {
 	if cfg.TokenCachePath != "" {
 		return cfg.TokenCachePath, nil
 	}
@@ -63,7 +64,8 @@ func tokenCachePath(cfg AuthConfig) (string, error) {
 	return filepath.Join(dir, "token.json"), nil
 }
 
-func getAccessToken(ctx context.Context, cfg AuthConfig) (string, error) {
+// GetAccessToken returns a valid bearer token from env, local cache, or Google ADC.
+func GetAccessToken(ctx context.Context, cfg Config) (string, error) {
 	if cfg.AccessTokenEnv != "" {
 		return cfg.AccessTokenEnv, nil
 	}
@@ -87,7 +89,7 @@ func readOrRefreshCached(ctx context.Context, client *http.Client, path string) 
 	if err != nil {
 		return "", false, nil
 	}
-	var c CachedToken
+	var c cachedToken
 	if json.Unmarshal(raw, &c) != nil || c.AccessToken == "" {
 		return "", false, nil
 	}
@@ -116,7 +118,7 @@ func readADCToken(ctx context.Context, client *http.Client) (string, bool, error
 	if path == "" || err != nil {
 		return "", false, nil
 	}
-	var adc CachedToken
+	var adc cachedToken
 	if json.Unmarshal(raw, &adc) != nil || adc.RefreshToken == "" || adc.ClientID == "" {
 		return "", false, nil
 	}
@@ -182,7 +184,7 @@ func postTokenForm(ctx context.Context, client *http.Client, tokenURI string, fo
 	return parsed, nil
 }
 
-func writeCachedToken(path string, tok CachedToken) error {
+func writeCachedToken(path string, tok cachedToken) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create token dir: %w", err)
 	}

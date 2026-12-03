@@ -1,13 +1,10 @@
 // colab.go queries Google Colab's control-plane endpoints for subscription tier,
 // Compute Unit (CU) balance, and eligible GPU accelerators.
 //
-// Usage:
-//   - Call fetchAccountStatus(ctx, client, colabUserInfoURL, colabCCUInfoURL, token).
-//
 // Honest limits:
 //   - Targets Colab's internal client endpoints (used by google-colab-cli and
 //     colab-vscode); response fields may change without notice.
-package main
+package colab
 
 import (
 	"bytes"
@@ -22,8 +19,8 @@ import (
 )
 
 const (
-	colabUserInfoURL = "https://colab.pa.googleapis.com/v1/user-info"
-	colabCCUInfoURL  = "https://colab.research.google.com/tun/m/ccu-info?authuser=0"
+	UserInfoURL = "https://colab.pa.googleapis.com/v1/user-info"
+	CCUInfoURL  = "https://colab.research.google.com/tun/m/ccu-info?authuser=0"
 )
 
 type SubscriptionTier string
@@ -144,7 +141,8 @@ func doColabGET(ctx context.Context, client *http.Client, targetURL, token strin
 	return nil, fmt.Errorf("HTTP %d from %s: %s%s", resp.StatusCode, targetURL, snippet, hint)
 }
 
-func fetchAccountStatus(ctx context.Context, client *http.Client, userURL, ccuURL, token string) (AccountStatus, error) {
+// FetchAccountStatus queries Colab's user-info and ccu-info endpoints.
+func FetchAccountStatus(ctx context.Context, client *http.Client, userURL, ccuURL, token string) (AccountStatus, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
@@ -171,14 +169,16 @@ func fetchAccountStatus(ctx context.Context, client *http.Client, userURL, ccuUR
 	return st, nil
 }
 
-func (a AccountStatus) effectiveBalance() float64 {
+// EffectiveBalance returns the freshest Compute Unit balance across both endpoints.
+func (a AccountStatus) EffectiveBalance() float64 {
 	if a.CCUInfoErr == nil && a.CCUInfo.CurrentBalance > 0 {
 		return a.CCUInfo.CurrentBalance
 	}
 	return a.UserInfo.PaidComputeUnitsBalance
 }
 
-func (a AccountStatus) eligibleGPUs() []string {
+// EligibleGPUs returns unique uppercase GPU codes permitted for the account.
+func (a AccountStatus) EligibleGPUs() []string {
 	seen := make(map[string]bool)
 	var out []string
 	for _, grp := range a.UserInfo.EligibleAccelerators {

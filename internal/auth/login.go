@@ -1,6 +1,6 @@
 // login.go runs the loopback PKCE OAuth2 browser login flow for Google Colab.
 // Honest limits: Google restricts the `colaboratory` scope on unapproved third-party apps.
-package main
+package auth
 
 import (
 	"context"
@@ -21,14 +21,14 @@ import (
 	"time"
 )
 
-type OAuthClientConfig struct {
+type oauthClientConfig struct {
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret"`
 	AuthURI      string `json:"auth_uri"`
 	TokenURI     string `json:"token_uri"`
 }
 
-func resolveOAuthConfigPath(cfg AuthConfig) (string, error) {
+func resolveOAuthConfigPath(cfg Config) (string, error) {
 	candidates := []string{cfg.OAuthConfigPath, os.Getenv("COLABLLM_OAUTH_CONFIG")}
 	if dir, err := defaultConfigDir(); err == nil {
 		candidates = append(candidates, filepath.Join(dir, "oauth.json"))
@@ -48,19 +48,19 @@ func resolveOAuthConfigPath(cfg AuthConfig) (string, error) {
 	)
 }
 
-func loadOAuthClientConfig(path string) (OAuthClientConfig, error) {
+func loadOAuthClientConfig(path string) (oauthClientConfig, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return OAuthClientConfig{}, fmt.Errorf("read OAuth config %s: %w", path, err)
+		return oauthClientConfig{}, fmt.Errorf("read OAuth config %s: %w", path, err)
 	}
 	var parsed struct {
-		Installed *OAuthClientConfig `json:"installed"`
+		Installed *oauthClientConfig `json:"installed"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return OAuthClientConfig{}, fmt.Errorf("parse OAuth config %s: %w", path, err)
+		return oauthClientConfig{}, fmt.Errorf("parse OAuth config %s: %w", path, err)
 	}
 	if parsed.Installed == nil || parsed.Installed.ClientID == "" {
-		return OAuthClientConfig{}, fmt.Errorf("OAuth config %s missing installed.client_id", path)
+		return oauthClientConfig{}, fmt.Errorf("OAuth config %s missing installed.client_id", path)
 	}
 	cc := *parsed.Installed
 	if cc.AuthURI == "" {
@@ -100,7 +100,7 @@ func oauthCallbackMux(state string, codeCh chan<- string, errCh chan<- error) ht
 	return mux
 }
 
-func waitForOAuthCode(ctx context.Context, cc OAuthClientConfig, state, challenge string, out io.Writer) (string, string, error) {
+func waitForOAuthCode(ctx context.Context, cc oauthClientConfig, state, challenge string, out io.Writer) (string, string, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", "", fmt.Errorf("start local callback listener: %w", err)
@@ -147,7 +147,8 @@ func openBrowser(rawURL string) {
 	_ = exec.Command(args[0], args[1:]...).Start()
 }
 
-func loginOAuth(ctx context.Context, cfg AuthConfig, out io.Writer) error {
+// Login runs the browser-based OAuth2 PKCE flow and caches the token on disk.
+func Login(ctx context.Context, cfg Config, out io.Writer) error {
 	oauthPath, err := resolveOAuthConfigPath(cfg)
 	if err != nil {
 		return err
@@ -188,7 +189,7 @@ func loginOAuth(ctx context.Context, cfg AuthConfig, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	cached := CachedToken{tok.AccessToken, tok.RefreshToken, time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second), cc.ClientID, cc.ClientSecret, cc.TokenURI}
+	cached := cachedToken{tok.AccessToken, tok.RefreshToken, time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second), cc.ClientID, cc.ClientSecret, cc.TokenURI}
 	if err := writeCachedToken(cachePath, cached); err != nil {
 		return err
 	}

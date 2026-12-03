@@ -36,9 +36,9 @@ colabllm handles Google OAuth tokens, external Colab HTTP APIs, and paid Compute
 - Do not block off comments with --- or ### etc.
 - Zero third-party Go modules for what stdlib or a few lines can do
 
-# Go CLI (\*.go, go.mod)
+# Go CLI (cmd/, internal/, go.mod)
 
-- Keep a flat `package main` layout until a real second binary exists
+- Keep CLI wiring in cmd/colabllm/ and self-contained packages in internal/ (auth, colab, catalog)
 - Pass `context.Context`, config structs, `*http.Client`, and `io.Writer` explicitly; no global mutable state or `init()`
 - Plain structs and functions over interfaces, wrappers, or builders with one implementation
 - Define helpers close to first use; keep symbols unexported unless used across files

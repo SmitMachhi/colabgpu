@@ -1,4 +1,4 @@
-package main
+package colab
 
 import (
 	"context"
@@ -86,7 +86,7 @@ func TestFetchAccountStatus(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	status, err := fetchAccountStatus(
+	status, err := FetchAccountStatus(
 		context.Background(),
 		srv.Client(),
 		srv.URL+"/v1/user-info",
@@ -94,17 +94,17 @@ func TestFetchAccountStatus(t *testing.T) {
 		"test-token",
 	)
 	if err != nil {
-		t.Fatalf("fetchAccountStatus returned unexpected error: %v", err)
+		t.Fatalf("FetchAccountStatus returned unexpected error: %v", err)
 	}
 	if status.UserInfo.SubscriptionTier != "PRO" {
 		t.Fatalf("SubscriptionTier = %q, want PRO", status.UserInfo.SubscriptionTier)
 	}
-	if status.effectiveBalance() != 200.0 {
-		t.Fatalf("effectiveBalance = %.2f, want 200.00", status.effectiveBalance())
+	if status.EffectiveBalance() != 200.0 {
+		t.Fatalf("EffectiveBalance = %.2f, want 200.00", status.EffectiveBalance())
 	}
-	gpus := strings.Join(status.eligibleGPUs(), ",")
+	gpus := strings.Join(status.EligibleGPUs(), ",")
 	if gpus != "T4,L4,G4" {
-		t.Fatalf("eligibleGPUs = %q, want T4,L4,G4", gpus)
+		t.Fatalf("EligibleGPUs = %q, want T4,L4,G4", gpus)
 	}
 	if status.CCUInfo.AssignmentsCount != 1 {
 		t.Fatalf("AssignmentsCount = %d, want 1", status.CCUInfo.AssignmentsCount)
@@ -117,7 +117,7 @@ func TestFetchAccountStatusUnauthorized(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := fetchAccountStatus(
+	_, err := FetchAccountStatus(
 		context.Background(),
 		srv.Client(),
 		srv.URL+"/v1/user-info",
