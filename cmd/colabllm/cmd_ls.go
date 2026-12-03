@@ -52,8 +52,15 @@ func cmdLS(ctx context.Context, args []string, out io.Writer) error {
 	for _, g := range payload.GPUs {
 		codes = append(codes, g.Code)
 	}
-	tui.RenderPicker(out, payload.Plan, codes, payload.WarmProxy, payload.Models, 0, false)
+	tui.RenderScreen(out, payload.Plan, planBadge(payload.Tier), codes, payload.WarmProxy, payload.Models, 0, false)
 	return nil
+}
+
+func planBadge(tier string) string {
+	if tier == "SIMULATED" {
+		return "[PREVIEW]"
+	}
+	return "[LIVE]"
 }
 
 func gatherLS(ctx context.Context, oauthPath, project, gpuFlag, hfQuery string, port int) (lsPayload, error) {
@@ -114,7 +121,7 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	fits := payload.Models
 	for {
-		picked, hfQuery, quit, perr := tui.PickModel(f, out, payload.Plan, codes, payload.WarmProxy, fits)
+		picked, hfQuery, quit, perr := tui.PickModel(f, out, payload.Plan, planBadge(payload.Tier), codes, payload.WarmProxy, fits)
 		if perr != nil || quit {
 			return perr
 		}

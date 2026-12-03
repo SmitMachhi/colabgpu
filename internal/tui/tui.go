@@ -55,12 +55,12 @@ func DecodeKey(b []byte) Key {
 	}
 }
 
-// RenderPicker draws the clean subscription GPU overview and arrow-highlighted model list.
-func RenderPicker(w io.Writer, planName string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit, cursor int, clear bool) {
-	if clear {
+// RenderScreen draws the subscription GPU overview and models in interactive or static `ls` mode.
+func RenderScreen(w io.Writer, planName, badge string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit, cursor int, interactive bool) {
+	if interactive {
 		fmt.Fprint(w, "\x1b[2J\x1b[H")
 	}
-	fmt.Fprintf(w, "\n  COLABLLM · %s\n", planName)
+	fmt.Fprintf(w, "\n  COLABLLM · %s   %s\n", planName, badge)
 	fmt.Fprintf(w, "  GPUs: %s\n", strings.Join(gpus, ", "))
 	if warm != nil {
 		fmt.Fprintf(w, "  WARM: %s on %s (%s)\n", warm.Model, warm.GPU, warm.LocalURL)
@@ -72,20 +72,22 @@ func RenderPicker(w io.Writer, planName string, gpus []string, warm *colab.Proxy
 	}
 	fmt.Fprintln(w, "    MODEL                  GPU   CTX   SPEED      NOTE")
 	for i, f := range fits {
-		mark, tag := "  ", ""
-		if i == cursor {
-			mark = "> "
+		mark, tag := "  ", "~"
+		if interactive && i == cursor {
+			mark = "\x1b[36;1m▸ \x1b[0m"
 		}
 		if f.Measured {
 			tag = " "
-		} else {
-			tag = "~"
 		}
 		fmt.Fprintf(w, "  %s%-21s  %-4s  %2dK   %s%3d tok/s  %s\n",
 			mark, trimLabel(f.Model.Name, 21), f.BestGPU.Code, f.Model.ContextK, tag, f.EstTPS, f.Model.Note)
 	}
 	fmt.Fprintln(w, "  ─────────────────────────────────────────────────────────────────────")
-	fmt.Fprint(w, "  [Up/Down: move · Enter: start · /: Hugging Face search · q: quit] ")
+	if interactive {
+		fmt.Fprint(w, "  [Up/Down: move · Enter: start · /: Hugging Face search · q: quit] ")
+		return
+	}
+	fmt.Fprintln(w, "  Run \"colabllm\" (with no arguments) to navigate with arrow keys.")
 }
 
 func trimLabel(s string, max int) string {
@@ -97,21 +99,21 @@ func trimLabel(s string, max int) string {
 }
 
 // PickModel lets the user move with arrow keys to select a model, request HF search, or quit.
-func PickModel(in *os.File, out io.Writer, planName string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
+func PickModel(in *os.File, out io.Writer, planName, badge string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
 	if len(fits) == 0 {
-		RenderPicker(out, planName, gpus, warm, fits, 0, false)
+		RenderScreen(out, planName, badge, gpus, warm, fits, 0, false)
 		return catalog.ModelFit{}, "", true, nil
 	}
 	restore, err := enableRawInput(in)
 	if err != nil {
-		return fallbackNumericPick(in, out, planName, gpus, warm, fits)
+		return fallbackNumericPick(in, out, planName, badge, gpus, warm, fits)
 	}
 	defer restore()
 
 	cursor := 0
 	buf := make([]byte, 8)
 	for {
-		RenderPicker(out, planName, gpus, warm, fits, cursor, true)
+		RenderScreen(out, planName, badge, gpus, warm, fits, cursor, true)
 		n, rerr := in.Read(buf)
 		if rerr != nil || n == 0 {
 			return catalog.ModelFit{}, "", true, nil
@@ -135,8 +137,8 @@ func PickModel(in *os.File, out io.Writer, planName string, gpus []string, warm 
 	}
 }
 
-func fallbackNumericPick(in io.Reader, out io.Writer, planName string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
-	RenderPicker(out, planName, gpus, warm, fits, 0, false)
+func fallbackNumericPick(in io.Reader, out io.Writer, planName, badge string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
+	RenderScreen(out, planName, badge, gpus, warm, fits, 0, false)
 	s := readLinePrompt(in, out, "\n  Enter to start #1, q to quit: ")
 	if s == "q" || s == "quit" {
 		return catalog.ModelFit{}, "", true, nil

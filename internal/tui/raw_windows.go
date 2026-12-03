@@ -1,6 +1,6 @@
 //go:build windows
 
-// raw_windows.go puts the Windows console into raw VT key-reading mode using stdlib syscall only.
+// raw_windows.go enables VT ANSI output and raw key input on Windows consoles using stdlib syscall.
 package tui
 
 import (
@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	enableEchoInput    = 0x0004
-	enableLineInput    = 0x0002
-	enableVirtualInput = 0x0200
+	enableProcessedInput    = 0x0001
+	enableLineInput         = 0x0002
+	enableEchoInput         = 0x0004
+	enableVirtualInput      = 0x0200
+	enableVirtualTermOutput = 0x0004
 )
 
 var (
@@ -22,17 +24,28 @@ var (
 )
 
 func enableRawInput(in *os.File) (func(), error) {
-	h := syscall.Handle(in.Fd())
-	var orig uint32
-	r, _, err := getConsoleMode.Call(uintptr(h), uintptr(unsafe.Pointer(&orig)))
-	if r == 0 {
+	hin := syscall.Handle(in.Fd())
+	var origIn uint32
+	if r, _, err := getConsoleMode.Call(uintptr(hin), uintptr(unsafe.Pointer(&origIn))); r == 0 {
 		return nil, err
 	}
-	next := (orig &^ (enableEchoInput | enableLineInput)) | enableVirtualInput
-	if r2, _, err2 := setConsoleMode.Call(uintptr(h), uintptr(next)); r2 == 0 {
-		return nil, err2
+	nextIn := (origIn &^ (enableProcessedInput | enableLineInput | enableEchoInput)) | enableVirtualInput
+	if r, _, err := setConsoleMode.Call(uintptr(hin), uintptr(nextIn)); r == 0 {
+		return nil, err
 	}
+
+	hout := syscall.Handle(os.Stdout.Fd())
+	var origOut uint32
+	hasOut := false
+	if r, _, _ := getConsoleMode.Call(uintptr(hout), uintptr(unsafe.Pointer(&origOut))); r != 0 {
+		hasOut = true
+		_, _, _ = setConsoleMode.Call(uintptr(hout), uintptr(origOut|enableVirtualTermOutput))
+	}
+
 	return func() {
-		_, _, _ = setConsoleMode.Call(uintptr(h), uintptr(orig))
+		_, _, _ = setConsoleMode.Call(uintptr(hin), uintptr(origIn))
+		if hasOut {
+			_, _, _ = setConsoleMode.Call(uintptr(hout), uintptr(origOut))
+		}
 	}, nil
 }
