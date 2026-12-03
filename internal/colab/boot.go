@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
 
 type BootConfig struct {
@@ -20,18 +18,13 @@ type BootConfig struct {
 	RemotePort   int
 }
 
-// BuildBootCommand resolves a model ID and runner (ollama, llama, vllm) to a loopback-only Colab command.
+// BuildBootCommand resolves a Hugging Face repo ID and runner (ollama, llama, vllm) to a loopback-only Colab command.
 func BuildBootCommand(modelID, runner string, ctxLen int) (runnerName, remoteModel, cmd string) {
 	if ctxLen < 32768 {
 		ctxLen = 32768
 	}
-	ollamaTag, hfRepo := strings.TrimSpace(modelID), strings.TrimSpace(modelID)
-	if m, ok := catalog.LookupModel(modelID); ok {
-		ollamaTag, hfRepo = m.OllamaTag, m.HFRepo
-		if m.ContextK*1024 > ctxLen {
-			ctxLen = m.ContextK * 1024
-		}
-	}
+	id := strings.TrimSpace(modelID)
+	ollamaTag, hfRepo := id, id
 	switch strings.ToLower(strings.TrimSpace(runner)) {
 	case "llama", "llama.cpp":
 		return "llama.cpp", hfRepo, fmt.Sprintf("llama-server -hf %s --host 127.0.0.1 --port 8000 -c %d --jinja", hfRepo, ctxLen)

@@ -21,6 +21,8 @@ func TestClientLifecycleAndJournalReap(t *testing.T) {
 			_, _ = io.WriteString(w, `{"name":"subscription","tier":"SUBSCRIPTION_TIER_PRO_PLUS"}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/runtimespecs":
 			_, _ = io.WriteString(w, `{"runtimeSpecs":[{"key":{"variant":"VARIANT_GPU","accelerator":"A100","shape":"SHAPE_HIGHMEM"},"eligible":true},{"key":{"variant":"VARIANT_GPU","accelerator":"A100","shape":"SHAPE_STANDARD"},"eligible":true},{"key":{"variant":"VARIANT_GPU","accelerator":"G4","shape":"SHAPE_STANDARD"},"eligible":true},{"key":{"variant":"VARIANT_TPU","accelerator":"V5E1","shape":"SHAPE_STANDARD"},"eligible":true}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/tun/m/ccu-info":
+			_, _ = io.WriteString(w, ")]}'\n"+`{"currentBalance":1050.23,"consumptionRateHourly":0,"assignmentsCount":0}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/runtimes":
 			_, _ = io.WriteString(w, `{"runtimes":[]}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1beta/runtimes":
@@ -34,12 +36,12 @@ func TestClientLifecycleAndJournalReap(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := &Client{BaseURL: srv.URL, Token: "tok", QuotaProject: "proj", HTTP: srv.Client()}
+	c := &Client{BaseURL: srv.URL, TunnelURL: srv.URL, Token: "tok", QuotaProject: "proj", HTTP: srv.Client()}
 	st, err := c.FetchAccountStatus(context.Background())
 	if err != nil || st.Tier != "PRO_PLUS" || st.RawTier != "SUBSCRIPTION_TIER_PRO_PLUS" ||
 		!reflect.DeepEqual(st.EligibleGPUs, []string{"A100", "G4"}) ||
-		!reflect.DeepEqual(st.GPUShapes["A100"], []string{"Standard", "High-RAM"}) ||
-		!reflect.DeepEqual(st.EligibleTPUs, []string{"V5E1"}) {
+		!reflect.DeepEqual(st.EligibleTPUs, []string{"V5E1"}) ||
+		len(st.Specs) != 3 || st.CCU == nil || st.CCU.CurrentBalance != 1050.23 {
 		t.Fatalf("FetchAccountStatus = (%+v, %v)", st, err)
 	}
 	rt, err := c.CreateRuntime(context.Background(), "G4")
@@ -84,8 +86,8 @@ func TestStartProxyHealthStopAndBootstrapWS(t *testing.T) {
 	defer backend.Close()
 
 	conn := ConnectionInfo{URL: backend.URL, Token: "px-99"}
-	_, _, cmd := BuildBootCommand("qwen3-coder-30b", "llama", 0)
-	if !strings.Contains(cmd, "-c 65536") || strings.Contains(cmd, "0.0.0.0") {
+	_, _, cmd := BuildBootCommand("unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "llama", 0)
+	if !strings.Contains(cmd, "-c 32768") || strings.Contains(cmd, "0.0.0.0") {
 		t.Fatalf("unexpected boot cmd: %s", cmd)
 	}
 	if err := Bootstrap(context.Background(), conn, cmd, BootConfig{HTTP: backend.Client(), PollInterval: 5 * time.Millisecond}); err != nil {

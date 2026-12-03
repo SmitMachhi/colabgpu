@@ -11,7 +11,7 @@ Single Go binary (`stdin` in, `stdout` results, `stderr` progress). Always pass 
 ```sh
 colabllm ls --json
 ```
-Returns `plan`, `gpus[]` (`code`, `vram_gb`, `cu_per_hour`), `models[]` (`id`, `best_gpu`, `est_tps`, `measured`), `warm_proxy`, and `oauth_path`.
+Returns live `raw_tier`, `ccu` (`currentBalance`, `consumptionRateHourly`), `specs[]`, `eligible_gpus[]`, `models[]` (`id`, `params`, `downloads`, `best_gpu`, `measured_tps`), `warm_proxy`, and `oauth_path`.
 
 ## 2. First-time setup (ONLY if exit code is `2`)
 If `colabllm ls --json` exits `2` (`not signed in`), **ask the user's permission first** before touching their browser. Once approved:
@@ -23,23 +23,22 @@ If `colabllm ls --json` exits `2` (`not signed in`), **ask the user's permission
 
 ## 3. Recipes (`ffmpeg` style)
 ```sh
-# One-shot prompt (auto-boots GPU if none is warm, cleans up on exit)
-colabllm run -g smart "Explain this stack trace"
-git diff | colabllm run -m deepseek-r1-32b "Find concurrency bugs"
+# One-shot prompt (auto-boots GPU with top live HF model if none is warm, cleans up on exit)
+colabllm run "Explain this stack trace"
+git diff | colabllm run -m unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF "Find concurrency bugs"
 
 # Batch JSONL (reuses 1 GPU across N parallel workers)
-colabllm run -g cheap -j 4 --json < in.jsonl > out.jsonl
+colabllm run -g auto -j 4 --json < in.jsonl > out.jsonl
 
 # Keep a warm GPU alive across multiple agent commands, then stop
-colabllm up qwen3-coder-30b -g auto --ttl 30m --idle 15m --json
+colabllm up unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF -g auto --ttl 30m --idle 15m --json
 colabllm run "Second prompt reuses warm GPU in 0s"
 colabllm stop
 ```
 
 ## 4. Routing flags (`-g`)
-- `cheap`: lowest Compute Units/hr that fits the model (bulk classify/summarize/extract)
-- `smart`: largest VRAM / fastest GPU (`G4` 96GB / `H100` / `A100`) for heavy coding & 70B reasoning
-- `auto`: uses warm GPU if running, otherwise picks optimal fit
+- `auto`: uses warm GPU if running, otherwise tries live `eligible_gpus` in order
+- `<GPU>`: exact live eligible accelerator code from `colabllm ls --json` (e.g. `G4`, `H100`, `A100`, `L4`, `T4`)
 
 ## 5. JSONL batch schema
 - Input line: `{"id":"1","prompt":"..."}`

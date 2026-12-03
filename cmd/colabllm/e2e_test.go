@@ -66,10 +66,7 @@ func TestE2ECLISurfaceAndBatchWarmProxy(t *testing.T) {
 	if out, code := cli.run("", "ls", "--json"); code != 2 || !strings.Contains(out, "colabllm login") {
 		t.Fatalf("unauthed ls should exit 2, got (%d, %q)", code, out)
 	}
-	if out, code := cli.run("", "ls", "--gpu", "G4,T4", "--json"); code != 0 || !strings.Contains(out, `"code": "G4"`) || !strings.Contains(out, "qwen3-coder-30b") {
-		t.Fatalf("preview ls --json = (%d, %q)", code, out)
-	}
-	if out, code := cli.run("", "up", "qwen3-coder-30b", "-g", "smart", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
+	if out, code := cli.run("", "up", "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "-g", "G4", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
 		t.Fatalf("up dry-run = (%d, %q)", code, out)
 	}
 

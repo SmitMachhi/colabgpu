@@ -1,4 +1,4 @@
-// render.go formats the Colab compute overview and GGUF model table.
+// render.go formats live Colab subscription specs, CCU balance, and live Hugging Face models.
 package tui
 
 import (
@@ -10,48 +10,35 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/colab"
 )
 
-type GPUView struct {
-	GPU      catalog.GPU `json:"gpu"`
-	Shapes   []string    `json:"shapes,omitempty"`
-	HoursEst float64     `json:"hours_est,omitempty"`
-}
-
 type ComputeSummary struct {
-	PlanName       string
 	RawTier        string
-	Badge          string
-	AllowanceCU    int
+	CCU            *colab.CCUInfo
 	ActiveRuntimes int
-	GPUs           []GPUView
-	EligibleCodes  []string
-	TPUs           []string
-	ModelSource    string
+	Specs          []colab.UnlockedSpec
+	EligibleGPUs   []string
 	Warm           *colab.ProxyInfo
 }
 
-// RenderScreen draws the unlocked Colab compute breakdown and model table.
+// RenderScreen draws the live Colab account state and live Hugging Face model table.
 func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, cursor int, interactive bool) {
 	if interactive {
 		fmt.Fprint(w, "\x1b[H\x1b[2J")
 	}
 	writeHeader(w, sum)
 	writeComputeTable(w, sum)
-	writeModelsTable(w, sum.ModelSource, fits, cursor, interactive)
+	writeModelsTable(w, fits, cursor, interactive)
 	if interactive {
 		fmt.Fprintln(w, "  [Up/Down: model · Left/Right: GPU · Enter: start · /: HF search · q: quit]")
 	} else {
-		fmt.Fprintln(w, `  Run "colabllm" for interactive arrow-key mode, or "colabllm run <model>".`)
+		fmt.Fprintln(w, `  Run "colabllm" for interactive arrow-key mode, or "colabllm run -m <hf-repo>".`)
 	}
 }
 
 func writeHeader(w io.Writer, sum ComputeSummary) {
-	tierSuffix := ""
-	if sum.RawTier != "" {
-		tierSuffix = fmt.Sprintf(" (%s)", sum.RawTier)
-	}
-	fmt.Fprintf(w, "\n  COLABLLM · %s%s   %s\n", sum.PlanName, tierSuffix, sum.Badge)
-	if sum.AllowanceCU > 0 {
-		fmt.Fprintf(w, "  Allowance: ~%d CU/mo · Active runtimes: %d\n", sum.AllowanceCU, sum.ActiveRuntimes)
+	fmt.Fprintf(w, "\n  COLABLLM · %s   [LIVE]\n", sum.RawTier)
+	if sum.CCU != nil {
+		fmt.Fprintf(w, "  Balance: %.2f CU · Burn rate: %.2f CU/h · Active runtimes: %d\n",
+			sum.CCU.CurrentBalance, sum.CCU.ConsumptionRateHourly, sum.ActiveRuntimes)
 	} else {
 		fmt.Fprintf(w, "  Active runtimes: %d\n", sum.ActiveRuntimes)
 	}
@@ -61,52 +48,43 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 }
 
 func writeComputeTable(w io.Writer, sum ComputeSummary) {
-	if len(sum.GPUs) == 0 && len(sum.TPUs) == 0 {
+	if len(sum.Specs) == 0 {
 		return
 	}
 	fmt.Fprintln(w, "\n  YOUR UNLOCKED COMPUTE")
-	for _, gv := range sum.GPUs {
-		hrs := "pay-as-you-go"
-		if gv.HoursEst > 0 {
-			hrs = fmt.Sprintf("~%.0fh/mo", gv.HoursEst)
-		}
-		fmt.Fprintf(w, "  %-4s  %-22s %3d GB  %-14s %5.2f CU/h  %s\n",
-			gv.GPU.Code, truncName(gv.GPU.Name, 22), gv.GPU.VRAMGB, formatShapes(gv.Shapes), gv.GPU.CUPerHour, hrs)
-	}
-	if len(sum.TPUs) > 0 {
-		fmt.Fprintf(w, "  TPU   %s (Standard)\n", strings.Join(sum.TPUs, ", "))
+	for _, s := range sum.Specs {
+		fmt.Fprintf(w, "  %-12s %-6s %s\n", s.Variant, s.Accelerator, strings.Join(s.Shapes, ", "))
 	}
 }
 
-func writeModelsTable(w io.Writer, source string, fits []catalog.ModelFit, cursor int, interactive bool) {
-	label := source
-	if label == "" {
-		label = "models"
-	}
-	fmt.Fprintf(w, "\n  MODELS (%s)\n", label)
+func writeModelsTable(w io.Writer, fits []catalog.ModelFit, cursor int, interactive bool) {
+	fmt.Fprintln(w, "\n  MODELS (live huggingface.co/api/models)")
 	fmt.Fprintln(w, "  "+strings.Repeat("-", 78))
-	fmt.Fprintf(w, "    %-34s %6s  %6s  %-5s  %-10s  %s\n", "MODEL", "DLS", "SIZE", "GPU", "SPEED", "COST")
+	fmt.Fprintf(w, "    %-34s %7s  %6s  %5s  %-5s  %s\n", "MODEL", "PARAMS", "DLS", "LIKES", "GPU", "MEASURED")
 	for i, f := range fits {
 		marker := "  "
 		if interactive && i == cursor {
 			marker = "\x1b[36m> \x1b[0m"
 		}
-		spd := fmt.Sprintf("~%3d tok/s", f.EstTPS)
-		if f.Measured {
-			spd = fmt.Sprintf("%4d tok/s", f.EstTPS)
+		meas := "-"
+		if f.MeasuredTPS > 0 {
+			meas = fmt.Sprintf("%.1f tok/s", f.MeasuredTPS)
 		}
-		fmt.Fprintf(w, "  %s%-34s %6s  %5.1fG  %-5s  %-10s  %.2f CU/h\n",
-			marker, truncName(f.Model.Name, 34), FormatDownloads(f.Model.Downloads),
-			f.Model.SizeGB, f.BestGPU.Code, spd, f.BestGPU.CUPerHour)
+		fmt.Fprintf(w, "  %s%-34s %7s  %6s  %5s  %-5s  %s\n",
+			marker, truncName(f.Model.ID, 34), FormatCount(f.Model.Params),
+			FormatCount(int64(f.Model.Downloads)), FormatCount(int64(f.Model.Likes)),
+			f.BestGPU, meas)
 	}
 	fmt.Fprintln(w, "  "+strings.Repeat("-", 78))
 }
 
-// FormatDownloads formats Hugging Face download counts concisely (e.g., 4.9M, 820K).
-func FormatDownloads(n int) string {
+// FormatCount formats large integers concisely (e.g., 30.5B, 4.9M, 820K).
+func FormatCount(n int64) string {
 	switch {
 	case n <= 0:
 		return "-"
+	case n >= 1_000_000_000:
+		return fmt.Sprintf("%.1fB", float64(n)/1_000_000_000)
 	case n >= 1_000_000:
 		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
 	case n >= 1_000:
@@ -114,21 +92,6 @@ func FormatDownloads(n int) string {
 	default:
 		return fmt.Sprintf("%d", n)
 	}
-}
-
-func formatShapes(shapes []string) string {
-	if len(shapes) == 0 {
-		return "Std"
-	}
-	out := make([]string, 0, len(shapes))
-	for _, s := range shapes {
-		if strings.EqualFold(s, "Standard") {
-			out = append(out, "Std")
-		} else {
-			out = append(out, s)
-		}
-	}
-	return strings.Join(out, " + ")
 }
 
 func truncName(s string, max int) string {

@@ -2,6 +2,7 @@
 package colab
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
@@ -25,6 +26,20 @@ type RuntimeSpec struct {
 	Eligible bool           `json:"eligible"`
 }
 
+type UnlockedSpec struct {
+	Variant     string   `json:"variant"`
+	Accelerator string   `json:"accelerator"`
+	Shapes      []string `json:"shapes"`
+}
+
+type CCUInfo struct {
+	CurrentBalance        float64  `json:"currentBalance"`
+	ConsumptionRateHourly float64  `json:"consumptionRateHourly"`
+	AssignmentsCount      int      `json:"assignmentsCount"`
+	EligibleGPUs          []string `json:"eligibleGpus,omitempty"`
+	EligibleTPUs          []string `json:"eligibleTpus,omitempty"`
+}
+
 type ConnectionInfo struct {
 	URL        string `json:"url"`
 	Token      string `json:"token"`
@@ -41,65 +56,61 @@ type Runtime struct {
 type AccountStatus struct {
 	Tier           string
 	RawTier        string
+	Specs          []UnlockedSpec
 	EligibleGPUs   []string
-	GPUShapes      map[string][]string
 	EligibleTPUs   []string
 	ActiveRuntimes []Runtime
+	CCU            *CCUInfo
 }
 
 // ParseEligibleGPUs extracts unique eligible GPU codes from /v1beta/runtimespecs JSON.
 func ParseEligibleGPUs(raw []byte) ([]string, error) {
-	gpus, _, _, err := ParseRuntimeSpecs(raw)
+	_, gpus, _, err := ParseRuntimeSpecs(raw)
 	return gpus, err
 }
 
-// ParseRuntimeSpecs extracts eligible GPUs, per-GPU memory shapes, and eligible TPUs.
-func ParseRuntimeSpecs(raw []byte) (gpus []string, shapes map[string][]string, tpus []string, err error) {
+// ParseRuntimeSpecs preserves all eligible /v1beta/runtimespecs grouped by variant+accelerator.
+func ParseRuntimeSpecs(raw []byte) (specs []UnlockedSpec, gpus, tpus []string, err error) {
 	var resp struct {
 		RuntimeSpecs []RuntimeSpec `json:"runtimeSpecs"`
 	}
 	if err = json.Unmarshal(raw, &resp); err != nil {
 		return nil, nil, nil, fmt.Errorf("decode runtimespecs: %w", err)
 	}
-	shapes = make(map[string][]string)
+	idxMap := make(map[string]int)
 	seenGPU, seenTPU := make(map[string]bool), make(map[string]bool)
 	for _, s := range resp.RuntimeSpecs {
 		if !s.Eligible {
 			continue
 		}
-		code := strings.ToUpper(strings.TrimSpace(s.Key.Accelerator))
-		if code == "" || code == "NONE" {
-			continue
-		}
-		switch strings.ToUpper(strings.TrimSpace(s.Key.Variant)) {
-		case "VARIANT_GPU":
-			if !seenGPU[code] {
-				seenGPU[code] = true
-				gpus = append(gpus, code)
-			}
-			shapes[code] = addUniqueShape(shapes[code], formatShape(s.Key.Shape))
-		case "VARIANT_TPU":
-			if !seenTPU[code] {
-				seenTPU[code] = true
-				tpus = append(tpus, code)
-			}
+		variant := strings.ToUpper(strings.TrimSpace(s.Key.Variant))
+		accel := strings.ToUpper(strings.TrimSpace(s.Key.Accelerator))
+		shape := strings.TrimSpace(s.Key.Shape)
+		specs = appendUnlockedSpec(specs, idxMap, variant, accel, shape)
+		if variant == "VARIANT_GPU" && accel != "" && accel != "NONE" && !seenGPU[accel] {
+			seenGPU[accel], gpus = true, append(gpus, accel)
+		} else if variant == "VARIANT_TPU" && accel != "" && accel != "NONE" && !seenTPU[accel] {
+			seenTPU[accel], tpus = true, append(tpus, accel)
 		}
 	}
-	return gpus, shapes, tpus, nil
+	return specs, gpus, tpus, nil
 }
 
-func formatShape(shape string) string {
-	switch strings.ToUpper(strings.TrimSpace(shape)) {
-	case "SHAPE_HIGHMEM":
-		return "High-RAM"
-	case "SHAPE_STANDARD":
-		return "Standard"
-	default:
-		return strings.TrimPrefix(strings.TrimSpace(shape), "SHAPE_")
+func appendUnlockedSpec(specs []UnlockedSpec, idx map[string]int, variant, accel, shape string) []UnlockedSpec {
+	key := variant + "|" + accel
+	if i, ok := idx[key]; ok {
+		specs[i].Shapes = addUniqueString(specs[i].Shapes, shape)
+		return specs
 	}
+	idx[key] = len(specs)
+	var shapes []string
+	if shape != "" {
+		shapes = []string{shape}
+	}
+	return append(specs, UnlockedSpec{Variant: variant, Accelerator: accel, Shapes: shapes})
 }
 
-func addUniqueShape(list []string, s string) []string {
+func addUniqueString(list []string, s string) []string {
 	if s == "" {
 		return list
 	}
@@ -108,10 +119,19 @@ func addUniqueShape(list []string, s string) []string {
 			return list
 		}
 	}
-	if s == "Standard" {
-		return append([]string{s}, list...)
-	}
 	return append(list, s)
+}
+
+// ParseCCUInfo decodes /tun/m/ccu-info JSON after stripping Colab's optional XSSI prefix.
+func ParseCCUInfo(raw []byte) (CCUInfo, error) {
+	trimmed := bytes.TrimSpace(raw)
+	trimmed = bytes.TrimPrefix(trimmed, []byte(")]}'\n"))
+	trimmed = bytes.TrimPrefix(trimmed, []byte(")]}'"))
+	var info CCUInfo
+	if err := json.Unmarshal(bytes.TrimSpace(trimmed), &info); err != nil {
+		return CCUInfo{}, fmt.Errorf("decode ccu-info: %w", err)
+	}
+	return info, nil
 }
 
 // PortProxyURL rewrites Colab's 8080-* host to expose remotePort cleanly.

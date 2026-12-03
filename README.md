@@ -28,17 +28,17 @@ colabllm login
 
 # 3. Interactive TUI (human) OR ffmpeg-style CLI (agent)
 colabllm
-colabllm run -g smart "Explain this function"
-git diff | colabllm run -m deepseek-r1-32b "Review for bugs"
-colabllm run -g cheap -j 4 --json < tasks.jsonl > results.jsonl
+colabllm run -m unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF "Explain this function"
+git diff | colabllm run -m unsloth/DeepSeek-R1-Distill-Qwen-32B-GGUF "Review for bugs"
+colabllm run -g auto -j 4 --json < tasks.jsonl > results.jsonl
 
 # Keep GPU warm across multiple commands, then shut down
-colabllm up qwen3-coder-30b --ttl 30m --idle 15m
+colabllm up unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF --ttl 30m --idle 15m
 colabllm stop
 ```
 
 ## Safety & Architecture
 
-- **Official Google Colab API only:** Uses `https://colaboratory.googleapis.com/v1beta`, loopback PKCE OAuth2 (scope `colaboratory` only), and zero creator OAuth keys in source code or binaries.
+- **100% live endpoints, zero prebaked data:** Queries `https://colaboratory.googleapis.com/v1beta`, `https://colab.research.google.com/tun/m/ccu-info`, and `https://huggingface.co/api/models` live on every run (loopback PKCE OAuth2, scope `colaboratory` only, zero creator OAuth keys in code or binaries).
 - **Crash-safe credit protection:** Journals active runtime leases before boot (`ReapStale`), binds local proxy strictly to `127.0.0.1` (`atomic.Pointer` token refresh before ~1h expiry), blocks `FREE` tier execution, and tears down runtimes on Ctrl+C / TTL / idle / `colabllm stop`.
 - **Single stdlib codebase:** Zero external Go modules (`go.mod` empty), MIT licensed ([LICENSE](LICENSE)), verifiable builds ([release.yml](.github/workflows/release.yml)).

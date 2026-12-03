@@ -22,9 +22,9 @@ import (
 func cmdRun(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	vFlags := map[string]bool{"m": true, "model": true, "g": true, "gpu": true, "port": true, "j": true, "runner": true, "oauth-config": true, "project": true}
-	mShort := fs.String("m", "qwen3-coder-30b", "Model ID or Hugging Face repo")
+	mShort := fs.String("m", "", "Hugging Face GGUF repo (default: top live download)")
 	mLong := fs.String("model", "", "Alias for -m")
-	gShort := fs.String("g", "auto", "GPU mode or code (cheap, smart, auto, T4..G4)")
+	gShort := fs.String("g", "auto", "GPU mode or live eligible code (auto, G4, H100, A100, L4, T4)")
 	gLong := fs.String("gpu", "", "Alias for -g")
 	port := fs.Int("port", 18100, "Local proxy port")
 	jobs := fs.Int("j", 4, "Concurrent batch workers for JSONL stdin")
@@ -46,6 +46,9 @@ func cmdRun(ctx context.Context, args []string, in io.Reader, out, errOut io.Wri
 	}
 	promptArgs := strings.TrimSpace(strings.Join(fs.Args(), " "))
 	if *dryRun {
+		if strings.TrimSpace(model) == "" {
+			return errors.New("usage: colabllm run -m <hf-repo> --dry-run")
+		}
 		r, rModel, bootCmd := colab.BuildBootCommand(model, *runner, 0)
 		return json.NewEncoder(out).Encode(map[string]any{"dry_run": true, "model": model, "remote_model": rModel, "gpu_mode": gpuMode, "runner": r, "boot_cmd": bootCmd})
 	}
@@ -59,7 +62,7 @@ type runSpec struct {
 }
 
 func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Writer) error {
-	baseURL, remoteModel, gpu, cleanup, err := ensureRunEndpoint(ctx, s, errOut)
+	baseURL, remoteModel, modelID, gpu, cleanup, err := ensureRunEndpoint(ctx, s, errOut)
 	if err != nil {
 		return err
 	}
@@ -68,7 +71,7 @@ func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Wri
 	}
 	if s.jsonMode && s.promptArg == "" {
 		avgTPS, err := infer.BatchJSONL(ctx, nil, baseURL, remoteModel, s.jobs, in, out)
-		catalog.SaveBench(benchPath(), s.model, gpu, avgTPS)
+		catalog.SaveBench(benchPath(), modelID, gpu, avgTPS)
 		return err
 	}
 	prompt, err := readPromptInput(s.promptArg, in)
@@ -77,15 +80,15 @@ func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Wri
 	}
 	toks, dur, err := infer.ChatStream(ctx, nil, baseURL, remoteModel, prompt, out)
 	if err == nil && toks > 0 && dur > 0 {
-		catalog.SaveBench(benchPath(), s.model, gpu, float64(toks)/dur.Seconds())
+		catalog.SaveBench(benchPath(), modelID, gpu, float64(toks)/dur.Seconds())
 	}
 	fmt.Fprintln(out)
 	return err
 }
 
-func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (baseURL, remoteModel, gpu string, cleanup func(), err error) {
+func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (baseURL, remoteModel, modelID, gpu string, cleanup func(), err error) {
 	if warm, ok := colab.ProbeLocalProxy(ctx, s.port); ok {
-		return warm.LocalURL, warm.RemoteModel, warm.GPU, nil, nil
+		return warm.LocalURL, warm.RemoteModel, warm.Model, warm.GPU, nil, nil
 	}
 	runCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	runCtx, cancelAll := context.WithCancel(runCtx)
@@ -94,14 +97,14 @@ func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (baseUR
 	if err != nil {
 		stopSig()
 		cancelAll()
-		return "", "", "", nil, err
+		return "", "", "", "", nil, err
 	}
 	cleanup = func() {
 		tear()
 		cancelAll()
 		stopSig()
 	}
-	return info.LocalURL, info.RemoteModel, info.GPU, cleanup, nil
+	return info.LocalURL, info.RemoteModel, info.Model, info.GPU, cleanup, nil
 }
 
 func readPromptInput(argPrompt string, in io.Reader) (string, error) {

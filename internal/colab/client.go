@@ -1,26 +1,27 @@
-// client.go calls Google's official Colab REST API (https://colaboratory.googleapis.com/v1beta).
+// client.go calls Google's official Colab REST API (colaboratory.googleapis.com/v1beta & /tun/m/ccu-info).
 package colab
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 )
 
-const DefaultBaseURL = "https://colaboratory.googleapis.com"
+const (
+	DefaultBaseURL   = "https://colaboratory.googleapis.com"
+	DefaultTunnelURL = "https://colab.research.google.com"
+)
 
 type Client struct {
-	BaseURL, Token, QuotaProject string
-	HTTP                         *http.Client
+	BaseURL, TunnelURL, Token, QuotaProject string
+	HTTP                                    *http.Client
 }
 
-// FetchAccountStatus queries subscription tier, eligible GPUs, and active runtimes.
+// FetchAccountStatus queries live subscription tier, eligible specs, active runtimes, and CU balance.
 func (c *Client) FetchAccountStatus(ctx context.Context) (AccountStatus, error) {
 	subRaw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/subscription", nil)
 	if err != nil {
@@ -34,19 +35,34 @@ func (c *Client) FetchAccountStatus(ctx context.Context) (AccountStatus, error) 
 	if err != nil {
 		return AccountStatus{}, err
 	}
-	gpus, shapes, tpus, err := ParseRuntimeSpecs(specRaw)
+	specs, gpus, tpus, err := ParseRuntimeSpecs(specRaw)
 	if err != nil {
 		return AccountStatus{}, err
 	}
 	active, _ := c.ListRuntimes(ctx)
+	ccu, _ := c.FetchCCUInfo(ctx)
 	return AccountStatus{
-		Tier:           normalizeTier(sub.Tier),
-		RawTier:        sub.Tier,
-		EligibleGPUs:   gpus,
-		GPUShapes:      shapes,
-		EligibleTPUs:   tpus,
-		ActiveRuntimes: active,
+		Tier: normalizeTier(sub.Tier), RawTier: sub.Tier, Specs: specs,
+		EligibleGPUs: gpus, EligibleTPUs: tpus, ActiveRuntimes: active, CCU: ccu,
 	}, nil
+}
+
+// FetchCCUInfo fetches live Compute Units balance and burn rate from Colab's /tun/m/ccu-info endpoint.
+func (c *Client) FetchCCUInfo(ctx context.Context) (*CCUInfo, error) {
+	base := strings.TrimRight(c.TunnelURL, "/")
+	if base == "" {
+		base = DefaultTunnelURL
+	}
+	hdrs := map[string]string{"X-Colab-Client-Agent": "colab-cli"}
+	raw, err := c.doURL(ctx, http.MethodGet, base+"/tun/m/ccu-info?authuser=0", hdrs, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	info, err := ParseCCUInfo(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &info, nil
 }
 
 // GetRuntime fetches fresh runtime metadata and ConnectionInfo via GET /v1beta/{name}.
@@ -126,59 +142,4 @@ func (c *Client) resolveRuntimeOrOp(ctx context.Context, raw []byte) (Runtime, e
 func (c *Client) DeleteRuntime(ctx context.Context, runtimeName string) error {
 	_, err := c.doJSON(ctx, http.MethodDelete, "/v1beta/"+strings.TrimPrefix(runtimeName, "/")+"?allowMissing=true", nil)
 	return err
-}
-
-func (c *Client) doJSON(ctx context.Context, method, path string, payload any) ([]byte, error) {
-	base := strings.TrimRight(c.BaseURL, "/")
-	if base == "" {
-		base = DefaultBaseURL
-	}
-	client := c.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	var bodyReader io.Reader
-	if payload != nil {
-		b, err := json.Marshal(payload)
-		if err != nil {
-			return nil, err
-		}
-		bodyReader = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, base+path, bodyReader)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Accept", "application/json")
-	if payload != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if qp := strings.TrimSpace(c.QuotaProject); qp != "" {
-		req.Header.Set("x-goog-user-project", qp)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return raw, nil
-	}
-	return nil, formatAPIError(resp.StatusCode, path, raw)
-}
-
-func formatAPIError(code int, path string, raw []byte) error {
-	msg := strings.TrimSpace(string(raw))
-	if len(msg) > 160 {
-		msg = msg[:160] + "..."
-	}
-	if code == http.StatusUnauthorized || code == http.StatusForbidden {
-		return fmt.Errorf("HTTP %d from %s: %s (check login, colaboratory API, and --project)", code, path, msg)
-	}
-	return fmt.Errorf("HTTP %d from %s: %s", code, path, msg)
 }

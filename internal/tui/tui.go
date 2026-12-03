@@ -1,4 +1,4 @@
-// Package tui renders the human single-screen subscription overview, arrow-key picker, and chat prompt.
+// Package tui renders the live Colab compute overview, arrow-key picker, and chat prompt.
 package tui
 
 import (
@@ -64,7 +64,7 @@ func DecodeKey(b []byte) Key {
 func PickModel(in *os.File, out io.Writer, sum ComputeSummary, fits []catalog.ModelFit, bench map[string]float64) (catalog.ModelFit, string, bool, error) {
 	if len(fits) == 0 {
 		RenderScreen(out, sum, fits, 0, false)
-		return catalog.ModelFit{}, "", true, fmt.Errorf("no models fit your eligible GPUs")
+		return catalog.ModelFit{}, "", true, errors.New("no models returned by Hugging Face")
 	}
 	restore, err := enableRawInput(in)
 	if err != nil {
@@ -86,9 +86,9 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, fits []catalog.Mo
 		case KeyDown:
 			cursor = (cursor + 1) % len(fits)
 		case KeyLeft:
-			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleCodes, bench, -1)
+			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleGPUs, bench, -1)
 		case KeyRight:
-			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleCodes, bench, 1)
+			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleGPUs, bench, 1)
 		case KeyEnter:
 			fmt.Fprintln(out)
 			return fits[cursor], "", false, nil
@@ -104,23 +104,19 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, fits []catalog.Mo
 }
 
 func cycleGPU(fit catalog.ModelFit, eligible []string, bench map[string]float64, delta int) catalog.ModelFit {
-	opts := catalog.FittingGPUs(fit.Model.MinVRAMGB, eligible)
-	if len(opts) <= 1 {
+	if len(eligible) <= 1 {
 		return fit
 	}
 	idx := 0
-	for i, g := range opts {
-		if g.Code == fit.BestGPU.Code {
+	for i, g := range eligible {
+		if g == fit.BestGPU {
 			idx = i
 			break
 		}
 	}
-	next := opts[(idx+delta+len(opts))%len(opts)]
+	next := eligible[(idx+delta+len(eligible))%len(eligible)]
 	fit.BestGPU = next
-	fit.EstTPS, fit.Measured = catalog.EstimateTPS(fit.Model.SizeGB, next), false
-	if v, ok := bench[fit.Model.ID+"@"+next.Code]; ok && v > 0 {
-		fit.EstTPS, fit.Measured = int(v), true
-	}
+	fit.MeasuredTPS = bench[fit.Model.ID+"@"+next]
 	return fit
 }
 

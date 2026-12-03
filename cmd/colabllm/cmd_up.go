@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -29,9 +30,9 @@ type upOptions struct {
 
 func cmdUp(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
-	opts := upOptions{model: "qwen3-coder-30b"}
+	opts := upOptions{}
 	vFlags := map[string]bool{"g": true, "gpu": true, "port": true, "ttl": true, "idle": true, "runner": true, "oauth-config": true, "project": true}
-	gpu := fs.String("g", "auto", "GPU mode or code (cheap, smart, auto, T4, L4, A100, H100, G4)")
+	gpu := fs.String("g", "auto", "GPU mode or live eligible code (auto, G4, H100, A100, L4, T4)")
 	gpuLong := fs.String("gpu", "", "Alias for -g")
 	port := fs.Int("port", 18100, "Loopback proxy port")
 	ttl := fs.Duration("ttl", 30*time.Minute, "Max runtime lifetime before auto-stop")
@@ -58,6 +59,9 @@ func cmdUp(ctx context.Context, args []string, out io.Writer) error {
 
 func runUp(ctx context.Context, opts upOptions, out io.Writer) error {
 	if opts.dryRun {
+		if strings.TrimSpace(opts.model) == "" {
+			return errors.New("usage: colabllm up <hf-repo> --dry-run")
+		}
 		runner, rModel, bootCmd := colab.BuildBootCommand(opts.model, opts.runner, 0)
 		plan := map[string]any{"dry_run": true, "model": opts.model, "gpu_mode": opts.gpuMode, "runner": runner, "remote_model": rModel, "boot_cmd": bootCmd, "port": opts.port}
 		if opts.jsonOut {
@@ -123,10 +127,20 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if st.Tier == "FREE" {
 		return colab.ProxyInfo{}, nil, exitError{code: 3, err: errors.New("paid Google AI Pro / Colab Pro subscription required")}
 	}
-	rt, pickedGPU, err := provisionWithFallback(ctx, cl, opts.model, opts.gpuMode, st.EligibleGPUs)
+	if strings.TrimSpace(opts.model) == "" {
+		opts.model, err = resolveTopHFModel(ctx, cfg.HTTPClient, st.EligibleGPUs)
+		if err != nil {
+			return colab.ProxyInfo{}, nil, err
+		}
+	}
+	rt, pickedGPU, err := provisionWithFallback(ctx, cl, opts.gpuMode, st.EligibleGPUs)
 	if err != nil {
 		return colab.ProxyInfo{}, nil, exitError{code: 4, err: err}
 	}
+	return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, pickedGPU, cfg.HTTPClient, progress)
+}
+
+func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, pickedGPU string, httpClient *http.Client, progress io.Writer) (colab.ProxyInfo, func(), error) {
 	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: pickedGPU, Model: opts.model, Port: opts.port, CreatedAt: time.Now()})
 	cleanup := func() {
 		cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
@@ -136,7 +150,7 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	}
 	runner, rModel, bootCmd := colab.BuildBootCommand(opts.model, opts.runner, 0)
 	fmt.Fprintf(progress, "  Booting %s (%s) on %s...\n", opts.model, runner, pickedGPU)
-	if err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: cfg.HTTPClient}); err != nil {
+	if err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient}); err != nil {
 		cleanup()
 		return colab.ProxyInfo{}, nil, err
 	}
@@ -150,22 +164,16 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	return info, cleanup, nil
 }
 
-func provisionWithFallback(ctx context.Context, cl *colab.Client, modelID, gpuMode string, eligible []string) (colab.Runtime, string, error) {
-	minVRAM := 16
-	if m, ok := catalog.LookupModel(modelID); ok {
-		minVRAM = m.MinVRAMGB
-	}
-	primary, err := catalog.RouteGPU(gpuMode, eligible, minVRAM)
+func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, eligible []string) (colab.Runtime, string, error) {
+	primary, err := catalog.RouteGPU(gpuMode, eligible)
 	if err != nil {
 		return colab.Runtime{}, "", err
 	}
 	candidates := []string{primary}
-	if strings.EqualFold(gpuMode, "auto") || strings.EqualFold(gpuMode, "cheap") || strings.EqualFold(gpuMode, "smart") {
+	if strings.TrimSpace(gpuMode) == "" || strings.EqualFold(gpuMode, "auto") {
 		for _, g := range eligible {
 			if g != primary {
-				if spec, ok := catalog.LookupGPU(g); ok && spec.VRAMGB >= minVRAM {
-					candidates = append(candidates, g)
-				}
+				candidates = append(candidates, g)
 			}
 		}
 	}

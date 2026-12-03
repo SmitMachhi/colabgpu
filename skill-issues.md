@@ -18,7 +18,7 @@ Reduce source code length without golfing while preserving behavior, instant sta
 
 colabllm calls Google's official Colab REST API (`https://colaboratory.googleapis.com/v1beta`) with Google OAuth2 / ADC tokens and manages paid runtimes. These boundary checks are the product, not defense. Never remove them:
 
-- Only call documented official endpoints (`colaboratory.googleapis.com/v1beta`, `accounts.google.com`, `oauth2.googleapis.com`, `huggingface.co/api/models`); never hardcode third-party OAuth client secrets
+- Only call documented official endpoints (`colaboratory.googleapis.com/v1beta`, `colab.research.google.com/tun/m/ccu-info`, `accounts.google.com`, `oauth2.googleapis.com`, `huggingface.co/api/models`); never hardcode third-party OAuth client secrets
 - OAuth CSRF state check, PKCE S256 challenge, loopback-only (127.0.0.1) callback, and 0600 token file permissions
 - Enforce paid-tier check (`Tier != "FREE"`) before creating remote serving sessions, bind local proxy strictly to `127.0.0.1`, and never expose `0.0.0.0`
 - HTTP response size limits (`io.LimitReader`), timeouts, and clear errors on 401/403 (auth/quota project/API enablement)
