@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, `colabllm - run open LLMs on the Colab GPUs included with your Google AI plan
+	fmt.Fprint(w, `colabllm - a simple CLI to run open LLMs on the Colab GPUs in your Google AI plan
 
 Usage:
   colabllm login  [--oauth-config path]              Sign in with Google OAuth

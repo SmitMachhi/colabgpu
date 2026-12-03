@@ -1,6 +1,6 @@
 # colabllm
 
-Run open LLMs on the Colab GPUs included with your Google AI plan.
+A simple CLI to run open LLMs on the Colab GPUs included with your Google AI plan.
 
 Google AI Pro and Ultra plans come with Colab Compute Units, up to 96 GB RTX PRO 6000 Blackwell (G4) GPUs. `colabllm` checks your remaining hours and eligible GPUs, then lists the open models that fit.
 
