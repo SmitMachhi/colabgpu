@@ -1,10 +1,9 @@
-// panels.go renders usage, auth hints, diagnostics, and snippets.
+// panels.go renders usage, sign-in hint, setup check, and tool snippets.
 package ui
 
 import (
 	"fmt"
 	"io"
-	"strings"
 )
 
 // CheckItem represents one diagnostic result from `colabllm doctor`.
@@ -15,56 +14,53 @@ type CheckItem struct {
 // RenderUsage prints the CLI help screen.
 func RenderUsage(w io.Writer, version string, color bool) {
 	p := NewPalette(color)
-	c := NewCanvas(20, 3)
-	c.DrawAxis()
-	c.DrawSine(2.0, 0.4, 0.85)
-	wave := c.Lines()
-
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM "+version, ""))
-	cmds := []string{
-		p.White + p.Bold + "Run open LLMs on the GPUs in your Google AI plan." + p.Reset,
-		p.Orange + "status " + p.Reset + "[--gpu G4 --cu 200]  Preview GPUs & models",
-		p.Orange + "status " + p.Reset + "[--all]              Show all models",
-	}
-	for i := 0; i < 3; i++ {
-		fmt.Fprintln(w, BoxRow(p, PadRight(p.Cyan+wave[i]+p.Reset, 22)+cmds[i]))
-	}
-	fmt.Fprintln(w, MidBorder(p, "COMMANDS"))
-	more := []struct{ cmd, desc string }{
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "  %s∿ %sCOLABLLM%s %s%s%s\n", p.Orange, p.White+p.Bold, p.Reset, p.Slate, version, p.Reset)
+	fmt.Fprintln(w, "  Run open LLMs on the GPUs in your Google AI plan.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, Rule(p))
+	fmt.Fprintln(w, "  "+p.Orange+"COMMANDS"+p.Reset)
+	cmds := []struct{ cmd, desc string }{
+		{"status  [--gpu G4 --cu 200]", "Preview GPUs, hours left, and fitting models"},
+		{"status  [--all]", "Show all built-in models"},
 		{"login   [--oauth-config]", "Sign in with your Google account"},
 		{"snippet <model> [--tool]", "Print setup for Claude Code, Codex, OpenCode"},
 		{"doctor  [--port 18100]", "Check login, connection, and local setup"},
 		{"version", "Show version"},
 	}
-	for _, m := range more {
-		fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %s%-25s%s %s", p.Orange, m.cmd, p.Reset, m.desc)))
+	for _, c := range cmds {
+		fmt.Fprintf(w, "  %s%-28s%s %s\n", p.Cyan, c.cmd, p.Reset, c.desc)
 	}
-	fmt.Fprintln(w, BottomBorder(p))
+	fmt.Fprintln(w, Rule(p))
+	fmt.Fprintf(w, "  %sNEXT%s  colabllm status --gpu T4,L4,A100,G4 --cu 200\n\n", p.Orange+p.Bold, p.Reset)
 }
 
 // RenderAuthHint prints a clear prompt when `status` runs unauthenticated.
 func RenderAuthHint(w io.Writer, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "SIGN IN", ""))
-	fmt.Fprintln(w, BoxRow(p, "You are not signed in yet. Run:"))
-	fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %scolabllm login%s", p.Orange, p.Reset)))
-	fmt.Fprintln(w, BoxRow(p, "Or preview offline without signing in:"))
-	fmt.Fprintln(w, BoxRow(p, p.Slate+"  colabllm status --gpu T4,L4,A100,G4 --cu 200"+p.Reset))
-	fmt.Fprintln(w, BottomBorder(p))
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · SIGN IN%s\n", p.Orange, p.White+p.Bold, p.Reset)
+	fmt.Fprintln(w, Rule(p))
+	fmt.Fprintln(w, "  You are not signed in yet. Run:")
+	fmt.Fprintf(w, "    %scolabllm login%s\n\n", p.Orange, p.Reset)
+	fmt.Fprintln(w, "  Or preview offline without signing in:")
+	fmt.Fprintf(w, "    %scolabllm status --gpu T4,L4,A100,G4 --cu 200%s\n", p.Slate, p.Reset)
+	fmt.Fprintln(w, Rule(p))
 }
 
 // RenderDoctor draws the setup check screen with OK/WARN/FAIL badges.
 func RenderDoctor(w io.Writer, checks []CheckItem, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "SETUP CHECK", ""))
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · SETUP CHECK%s\n", p.Orange, p.White+p.Bold, p.Reset)
+	fmt.Fprintln(w, Rule(p))
 	for _, ch := range checks {
-		badge := statusBadge(p, ch.Status)
-		fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("%s  %s%-12s%s %s", badge, p.White+p.Bold, ch.Name, p.Reset, trimStr(ch.Detail, 51))))
+		fmt.Fprintf(w, "  %s  %s%-12s%s %s\n", statusBadge(p, ch.Status), p.White+p.Bold, ch.Name, p.Reset, ch.Detail)
 		if ch.Fix != "" {
-			fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("          %sFIX:%s %s", p.Orange, p.Reset, trimStr(ch.Fix, 58))))
+			fmt.Fprintf(w, "            %sFIX:%s %s\n", p.Orange, p.Reset, ch.Fix)
 		}
 	}
-	fmt.Fprintln(w, BottomBorder(p))
+	fmt.Fprintln(w, Rule(p))
 }
 
 func statusBadge(p Palette, status string) string {
@@ -81,9 +77,13 @@ func statusBadge(p Palette, status string) string {
 // RenderSnippet prints a header followed by raw copy-pasteable shell commands.
 func RenderSnippet(w io.Writer, modelID, title string, lines []string, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "SETUP · "+title, "["+trimStr(modelID, 22)+"]"))
+	left := fmt.Sprintf("%s∿ %sSETUP · %s%s", p.Orange, p.White+p.Bold, title, p.Reset)
+	right := fmt.Sprintf("%s[%s]%s", p.Slate, modelID, p.Reset)
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "  "+PadRight(left, contentWidth-VisibleLen(right))+right)
+	fmt.Fprintln(w, Rule(p))
 	for _, line := range lines {
 		fmt.Fprintln(w, line)
 	}
-	fmt.Fprintln(w, p.Slate+strings.Repeat("─", boxWidth+2)+p.Reset)
+	fmt.Fprintln(w, Rule(p))
 }

@@ -1,21 +1,22 @@
-// theme.go defines the terminal color palette, bar meters, and box borders.
+// theme.go defines the TrueColor terminal palette, hairline rules, meters, and modular tiles.
 package ui
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
 	"unicode/utf8"
 )
 
-const boxWidth = 78
+const contentWidth = 75
 
 // Palette holds ANSI TrueColor codes, or empty strings when color is off.
 type Palette struct {
 	Orange, Cyan, Mint, Amber, Red, Slate, White, Bold, Dim, Reset string
 }
 
-// NewPalette builds the TrueColor terminal color scheme.
+// NewPalette builds the retro-futuristic TrueColor terminal scheme.
 func NewPalette(color bool) Palette {
 	if !color {
 		return Palette{}
@@ -83,8 +84,13 @@ func PadRight(s string, width int) string {
 	return s + strings.Repeat(" ", width-v)
 }
 
-// Bar renders a segmented TE level meter of width cells.
-func Bar(ratio float64, width int, p Palette, fillColor string) string {
+// Rule draws a 75-col hairline divider with a 2-space left margin.
+func Rule(p Palette) string {
+	return "  " + p.Slate + strings.Repeat("─", contentWidth) + p.Reset
+}
+
+// MiniBar renders a crisp micro-square level meter of width cells.
+func MiniBar(ratio float64, width int, p Palette, fillColor string) string {
 	if ratio < 0 {
 		ratio = 0
 	}
@@ -95,39 +101,36 @@ func Bar(ratio float64, width int, p Palette, fillColor string) string {
 	if filled > width {
 		filled = width
 	}
-	return fillColor + strings.Repeat("▰", filled) + p.Slate + strings.Repeat("▱", width-filled) + p.Reset
+	return fillColor + strings.Repeat("▪", filled) + p.Slate + strings.Repeat("▫", width-filled) + p.Reset
 }
 
-// TopBorder renders the top box border with left label and right status badge.
-func TopBorder(p Palette, leftLabel, rightBadge string) string {
-	left := "┌─ " + p.Orange + p.Bold + leftLabel + p.Reset + p.Slate + " "
-	right := ""
-	if rightBadge != "" {
-		right = " " + rightBadge + p.Slate + " "
+// Tile represents one 18-col modular hardware KPI card.
+type Tile struct {
+	DotColor, Label, Value, Sub string
+}
+
+// RenderTiles draws 4 side-by-side 18-col modular tiles aligned to 75 cols.
+func RenderTiles(w io.Writer, p Palette, tiles []Tile) {
+	if len(tiles) == 0 {
+		return
 	}
-	fill := boxWidth + 2 - VisibleLen(left) - VisibleLen(right) - 1
-	if fill < 1 {
-		fill = 1
+	top := make([]string, len(tiles))
+	r1 := make([]string, len(tiles))
+	r2 := make([]string, len(tiles))
+	r3 := make([]string, len(tiles))
+	bot := make([]string, len(tiles))
+
+	for i, t := range tiles {
+		top[i] = p.Slate + "┌────────────────┐" + p.Reset
+		bot[i] = p.Slate + "└────────────────┘" + p.Reset
+		l1 := t.DotColor + "● " + p.Slate + trimStr(t.Label, 12) + p.Reset
+		l2 := p.White + p.Bold + trimStr(t.Value, 14) + p.Reset
+		l3 := p.Slate + trimStr(t.Sub, 14) + p.Reset
+		r1[i] = p.Slate + "│ " + p.Reset + PadRight(l1, 14) + p.Slate + " │" + p.Reset
+		r2[i] = p.Slate + "│ " + p.Reset + PadRight(l2, 14) + p.Slate + " │" + p.Reset
+		r3[i] = p.Slate + "│ " + p.Reset + PadRight(l3, 14) + p.Slate + " │" + p.Reset
 	}
-	return p.Slate + left + strings.Repeat("─", fill) + right + "┐" + p.Reset
-}
-
-// MidBorder renders an internal section divider inside a box.
-func MidBorder(p Palette, label string) string {
-	head := "├─ " + p.Orange + label + p.Reset + p.Slate + " "
-	fill := boxWidth + 2 - VisibleLen(head) - 1
-	if fill < 1 {
-		fill = 1
+	for _, row := range [][]string{top, r1, r2, r3, bot} {
+		fmt.Fprintln(w, "  "+strings.Join(row, " "))
 	}
-	return p.Slate + head + strings.Repeat("─", fill) + "┤" + p.Reset
-}
-
-// BottomBorder renders the bottom box border.
-func BottomBorder(p Palette) string {
-	return p.Slate + "└" + strings.Repeat("─", boxWidth) + "┘" + p.Reset
-}
-
-// BoxRow frames content to exact boxWidth inner alignment.
-func BoxRow(p Palette, content string) string {
-	return p.Slate + "│ " + p.Reset + PadRight(content, boxWidth-2) + p.Slate + " │" + p.Reset
 }

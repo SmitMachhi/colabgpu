@@ -133,7 +133,7 @@ func MatchModels(eligibleGPUCodes []string) []ModelMatch {
 		if matches[i].Model.MinVRAMGB != matches[j].Model.MinVRAMGB {
 			return matches[i].Model.MinVRAMGB > matches[j].Model.MinVRAMGB
 		}
-		return matches[i].Model.MinTotalGB > matches[j].Model.MinTotalGB
+		return matches[i].Model.EstTokPerSec > matches[j].Model.EstTokPerSec
 	})
 	return matches
 }

@@ -8,45 +8,29 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
 
-func TestCanvasBrailleSine(t *testing.T) {
-	c := NewCanvas(24, 4)
-	c.DrawAxis()
-	c.DrawSine(2.0, 0.2, 0.85)
-	lines := c.Lines()
-	if len(lines) != 4 {
-		t.Fatalf("len(Lines()) = %d, want 4", len(lines))
-	}
-	nonEmpty := 0
-	for r, line := range lines {
-		for _, ch := range line {
-			if ch < 0x2800 || ch > 0x28FF {
-				t.Fatalf("row %d has non-braille rune %U", r, ch)
-			}
-			if ch != 0x2800 {
-				nonEmpty++
-			}
+func TestRenderTilesAlignment(t *testing.T) {
+	for _, color := range []bool{false, true} {
+		var buf bytes.Buffer
+		p := NewPalette(color)
+		RenderTiles(&buf, p, []Tile{
+			{p.Cyan, "BEST GPU", "RTX PRO 6000", "G4 · 96 GB"},
+			{p.Amber, "COMPUTE", "200.0 CU", "10.05 / hr"},
+			{p.Mint, "RUN TIME", "19.9 hrs", "on G4"},
+			{p.Orange, "TOP SPEED", "102 tok/s", "GLM-5.3-Flash"},
+		})
+		lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
+		if len(lines) != 5 {
+			t.Fatalf("expected 5 tile rows, got %d", len(lines))
 		}
-	}
-	if nonEmpty < 20 {
-		t.Fatalf("expected >=20 non-blank Braille cells, got %d", nonEmpty)
-	}
-}
-
-func assertBoxAligned(t *testing.T, out string) {
-	t.Helper()
-	lines := strings.Split(strings.TrimSpace(out), "\n")
-	wantWidth := VisibleLen(lines[0])
-	if wantWidth != boxWidth+2 {
-		t.Fatalf("top border VisibleLen = %d, want %d", wantWidth, boxWidth+2)
-	}
-	for i, line := range lines {
-		if got := VisibleLen(line); got != wantWidth {
-			t.Fatalf("line %d width=%d, want %d: %q", i, got, wantWidth, line)
+		for i, line := range lines {
+			if got := VisibleLen(line); got != contentWidth+2 {
+				t.Fatalf("color=%v row %d width=%d, want %d: %q", color, i, got, contentWidth+2, line)
+			}
 		}
 	}
 }
 
-func TestRenderStatusAlignmentAndUntruncated(t *testing.T) {
+func TestRenderStatusStrongestFirstAndPlain(t *testing.T) {
 	codes := []string{"T4", "L4", "A100", "G4"}
 	matches := catalog.MatchModels(codes)
 
@@ -60,55 +44,54 @@ func TestRenderStatusAlignmentAndUntruncated(t *testing.T) {
 		if !color && strings.Contains(out, "\x1b") {
 			t.Fatalf("plain mode emitted ANSI escape sequence")
 		}
-		if !strings.Contains(out, "deepseek-r1-distill-32b-q4") || !strings.Contains(out, "Maya+DF2") {
-			t.Fatalf("expected untruncated model ID and runner: %s", out)
+		for _, want := range []string{"BEST GPU", "COMPUTE", "RUN TIME", "TOP SPEED", "GLM-5.3-Flash", "glm-5.3-flash-2.51bpw", "deepseek-r1-distill-32b-q4", "colabllm snippet"} {
+			if !strings.Contains(out, want) {
+				t.Fatalf("status output missing %q:\n%s", want, out)
+			}
 		}
-		if !strings.Contains(out, "BEST GPU · G4") || !strings.Contains(out, "96 GB VRAM · 176 GB RAM") {
-			t.Fatalf("expected G4 summary and memory lines: %s", out)
+		if !color && (!strings.Contains(out, "▸ glm-5.3-flash-2.51bpw") || !strings.Contains(out, "NEXT  colabllm snippet")) {
+			t.Fatalf("expected top pick and next hint:\n%s", out)
 		}
-		assertBoxAligned(t, out)
+		if strings.Index(out, "G4    RTX PRO 6000") > strings.Index(out, "T4    Tesla T4") {
+			t.Fatalf("expected G4 listed before T4:\n%s", out)
+		}
 	}
 }
 
-func TestRenderStatusIdleFlatline(t *testing.T) {
+func TestRenderStatusIdle(t *testing.T) {
 	var buf bytes.Buffer
 	RenderStatus(&buf, StatusView{Tier: "SIMULATED", Balance: 0, BurnRate: -1, Color: false})
 	out := buf.String()
-	if !strings.Contains(out, "NO GPU") {
-		t.Fatalf("expected NO GPU header: %s", out)
-	}
-	assertBoxAligned(t, out)
-}
-
-func TestRenderUsageAlignment(t *testing.T) {
-	for _, color := range []bool{false, true} {
-		var buf bytes.Buffer
-		RenderUsage(&buf, "v0.2.0", color)
-		assertBoxAligned(t, buf.String())
+	if !strings.Contains(out, "NONE") || !strings.Contains(out, "No GPUs found on this account.") {
+		t.Fatalf("unexpected idle status output:\n%s", out)
 	}
 }
 
-func TestRenderAuthHintDoctorAndSnippet(t *testing.T) {
-	var authBuf bytes.Buffer
+func TestRenderPanels(t *testing.T) {
+	var usage, authBuf, doc, snip bytes.Buffer
+	RenderUsage(&usage, "v0.2.0", false)
+	if !strings.Contains(usage.String(), "COLABLLM v0.2.0") {
+		t.Fatalf("usage missing header: %s", usage.String())
+	}
+
 	RenderAuthHint(&authBuf, false)
-	assertBoxAligned(t, authBuf.String())
+	if !strings.Contains(authBuf.String(), "colabllm login") {
+		t.Fatalf("auth hint missing login command: %s", authBuf.String())
+	}
 
-	var doc bytes.Buffer
 	RenderDoctor(&doc, []CheckItem{
 		{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"},
 		{Name: "PORT 18100", Status: "OK", Detail: "127.0.0.1:18100 available"},
 	}, false)
-	assertBoxAligned(t, doc.String())
 	if !strings.Contains(doc.String(), "FIX: run: colabllm login") {
-		t.Fatalf("doctor output missing fix hint: %s", doc.String())
+		t.Fatalf("doctor missing fix hint: %s", doc.String())
 	}
 
-	var snip bytes.Buffer
 	RenderSnippet(&snip, "glm-5.3-flash-2.51bpw", "CLAUDE CODE", []string{"export ANTHROPIC_BASE_URL=http://127.0.0.1:18100"}, false)
-	if strings.Contains(snip.String(), "│ export") {
-		t.Fatalf("snippet command lines should not have │ borders: %s", snip.String())
+	if strings.Contains(snip.String(), "│") {
+		t.Fatalf("snippet should not have │ walls: %s", snip.String())
 	}
 	if !strings.Contains(snip.String(), "export ANTHROPIC_BASE_URL=http://127.0.0.1:18100") {
-		t.Fatalf("snippet output missing URL: %s", snip.String())
+		t.Fatalf("snippet missing URL: %s", snip.String())
 	}
 }
