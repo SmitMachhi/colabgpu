@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,13 +20,18 @@ import (
 )
 
 type lsPayload struct {
-	Tier      string             `json:"tier"`
-	Plan      string             `json:"plan"`
-	GPUs      []catalog.GPU      `json:"gpus"`
-	Models    []catalog.ModelFit `json:"models"`
-	Runtimes  []colab.Runtime    `json:"runtimes,omitempty"`
-	WarmProxy *colab.ProxyInfo   `json:"warm_proxy,omitempty"`
-	OAuthPath string             `json:"oauth_path"`
+	Tier        string             `json:"tier"`
+	RawTier     string             `json:"raw_tier,omitempty"`
+	Plan        string             `json:"plan"`
+	AllowanceCU int                `json:"allowance_cu,omitempty"`
+	GPUs        []catalog.GPU      `json:"gpus"`
+	GPUDetails  []tui.GPUView      `json:"gpu_details,omitempty"`
+	TPUs        []string           `json:"tpus,omitempty"`
+	Models      []catalog.ModelFit `json:"models"`
+	ModelSource string             `json:"model_source,omitempty"`
+	Runtimes    []colab.Runtime    `json:"runtimes,omitempty"`
+	WarmProxy   *colab.ProxyInfo   `json:"warm_proxy,omitempty"`
+	OAuthPath   string             `json:"oauth_path"`
 }
 
 func cmdLS(ctx context.Context, args []string, out io.Writer) error {
@@ -48,11 +54,7 @@ func cmdLS(ctx context.Context, args []string, out io.Writer) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(payload)
 	}
-	var codes []string
-	for _, g := range payload.GPUs {
-		codes = append(codes, g.Code)
-	}
-	tui.RenderScreen(out, payload.Plan, planBadge(payload.Tier), codes, payload.WarmProxy, payload.Models, 0, false)
+	tui.RenderScreen(out, summaryFromPayload(payload), payload.Models, 0, false)
 	return nil
 }
 
@@ -64,7 +66,10 @@ func planBadge(tier string) string {
 }
 
 func gatherLS(ctx context.Context, oauthPath, project, gpuFlag, hfQuery string, port int) (lsPayload, error) {
-	tier, codes, runtimes := "SIMULATED", catalog.ParseGPUList(gpuFlag), ([]colab.Runtime)(nil)
+	tier, rawTier, codes := "SIMULATED", "", catalog.ParseGPUList(gpuFlag)
+	var shapes map[string][]string
+	var tpus []string
+	var runtimes []colab.Runtime
 	if strings.TrimSpace(gpuFlag) == "" {
 		cfg := authConfig(oauthPath, project, 15*time.Second)
 		creds, err := auth.GetCredentials(ctx, cfg)
@@ -76,33 +81,65 @@ func gatherLS(ctx context.Context, oauthPath, project, gpuFlag, hfQuery string, 
 		if err != nil {
 			return lsPayload{}, err
 		}
-		tier, codes, runtimes = st.Tier, st.EligibleGPUs, st.ActiveRuntimes
+		tier, rawTier, codes, shapes, tpus, runtimes = st.Tier, st.RawTier, st.EligibleGPUs, st.GPUShapes, st.EligibleTPUs, st.ActiveRuntimes
 	}
-	var gpuObjs []catalog.GPU
-	for _, c := range codes {
-		if g, ok := catalog.LookupGPU(c); ok {
-			gpuObjs = append(gpuObjs, g)
-		}
-	}
+	allowance := catalog.PlanAllowanceCU(tier)
+	gpuObjs := catalog.FittingGPUs(0, codes)
+	gpuViews := buildGPUViews(gpuObjs, shapes, allowance)
 	var warm *colab.ProxyInfo
 	if info, ok := colab.ProbeLocalProxy(ctx, port); ok {
 		warm = &info
 	}
-	fits, err := resolveFits(ctx, codes, hfQuery)
+	fits, src, err := resolveFits(ctx, tier, codes, hfQuery)
 	if err != nil {
 		return lsPayload{}, err
 	}
 	return lsPayload{
-		Tier: tier, Plan: catalog.DescribePlan(tier), GPUs: gpuObjs,
-		Models: fits, Runtimes: runtimes, WarmProxy: warm, OAuthPath: auth.DefaultOAuthPath(),
+		Tier: tier, RawTier: rawTier, Plan: catalog.DescribePlan(tier), AllowanceCU: allowance,
+		GPUs: gpuObjs, GPUDetails: gpuViews, TPUs: tpus, Models: fits, ModelSource: src,
+		Runtimes: runtimes, WarmProxy: warm, OAuthPath: auth.DefaultOAuthPath(),
 	}, nil
 }
 
-func resolveFits(ctx context.Context, codes []string, hfQuery string) ([]catalog.ModelFit, error) {
-	if strings.TrimSpace(hfQuery) == "" {
-		return catalog.MatchModels(codes, catalog.LoadBench(benchPath())), nil
+func buildGPUViews(gpus []catalog.GPU, shapes map[string][]string, allowance int) []tui.GPUView {
+	views := make([]tui.GPUView, 0, len(gpus))
+	for _, g := range gpus {
+		hrs := 0.0
+		if allowance > 0 && g.CUPerHour > 0 {
+			hrs = float64(allowance) / g.CUPerHour
+		}
+		views = append(views, tui.GPUView{GPU: g, Shapes: shapes[g.Code], HoursEst: hrs})
 	}
-	return hf.SearchGGUF(ctx, &http.Client{Timeout: 12 * time.Second}, hf.DefaultAPIURL, hfQuery, codes, 10)
+	return views
+}
+
+func resolveFits(ctx context.Context, tier string, codes []string, hfQuery string) ([]catalog.ModelFit, string, error) {
+	client := &http.Client{Timeout: 12 * time.Second}
+	if strings.TrimSpace(hfQuery) != "" {
+		fits, err := hf.SearchGGUF(ctx, client, hf.DefaultAPIURL, hfQuery, codes, "", 12)
+		return fits, "live Hugging Face search", err
+	}
+	if tier == "SIMULATED" {
+		return catalog.MatchModels(codes, catalog.LoadBench(benchPath())), "built-in catalog", nil
+	}
+	cache := filepath.Join(auth.DefaultDir(), "hf_cache.json")
+	if fits, err := hf.SearchGGUF(ctx, client, hf.DefaultAPIURL, "", codes, cache, 12); err == nil && len(fits) > 0 {
+		return fits, "live Hugging Face GGUF", nil
+	}
+	return catalog.MatchModels(codes, catalog.LoadBench(benchPath())), "built-in catalog (HF offline)", nil
+}
+
+func summaryFromPayload(p lsPayload) tui.ComputeSummary {
+	codes := make([]string, 0, len(p.GPUs))
+	for _, g := range p.GPUs {
+		codes = append(codes, g.Code)
+	}
+	return tui.ComputeSummary{
+		PlanName: p.Plan, RawTier: p.RawTier, Badge: planBadge(p.Tier),
+		AllowanceCU: p.AllowanceCU, ActiveRuntimes: len(p.Runtimes),
+		GPUs: p.GPUDetails, EligibleCodes: codes, TPUs: p.TPUs,
+		ModelSource: p.ModelSource, Warm: p.WarmProxy,
+	}
 }
 
 func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -115,19 +152,15 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var codes []string
-	for _, g := range payload.GPUs {
-		codes = append(codes, g.Code)
-	}
-	fits := payload.Models
+	sum, fits, bench := summaryFromPayload(payload), payload.Models, catalog.LoadBench(benchPath())
 	for {
-		picked, hfQuery, quit, perr := tui.PickModel(f, out, payload.Plan, planBadge(payload.Tier), codes, payload.WarmProxy, fits)
+		picked, hfQuery, quit, perr := tui.PickModel(f, out, sum, fits, bench)
 		if perr != nil || quit {
 			return perr
 		}
 		if hfQuery != "" {
-			if found, serr := resolveFits(ctx, codes, hfQuery); serr == nil && len(found) > 0 {
-				fits = found
+			if found, src, serr := resolveFits(ctx, payload.Tier, sum.EligibleCodes, hfQuery); serr == nil && len(found) > 0 {
+				fits, sum.ModelSource = found, src
 			}
 			continue
 		}

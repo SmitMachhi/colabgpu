@@ -20,7 +20,7 @@ func TestClientLifecycleAndJournalReap(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/subscription":
 			_, _ = io.WriteString(w, `{"name":"subscription","tier":"SUBSCRIPTION_TIER_PRO_PLUS"}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/runtimespecs":
-			_, _ = io.WriteString(w, `{"runtimeSpecs":[{"key":{"variant":"VARIANT_GPU","accelerator":"G4"},"eligible":true}]}`)
+			_, _ = io.WriteString(w, `{"runtimeSpecs":[{"key":{"variant":"VARIANT_GPU","accelerator":"A100","shape":"SHAPE_HIGHMEM"},"eligible":true},{"key":{"variant":"VARIANT_GPU","accelerator":"A100","shape":"SHAPE_STANDARD"},"eligible":true},{"key":{"variant":"VARIANT_GPU","accelerator":"G4","shape":"SHAPE_STANDARD"},"eligible":true},{"key":{"variant":"VARIANT_TPU","accelerator":"V5E1","shape":"SHAPE_STANDARD"},"eligible":true}]}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/runtimes":
 			_, _ = io.WriteString(w, `{"runtimes":[]}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1beta/runtimes":
@@ -36,7 +36,10 @@ func TestClientLifecycleAndJournalReap(t *testing.T) {
 
 	c := &Client{BaseURL: srv.URL, Token: "tok", QuotaProject: "proj", HTTP: srv.Client()}
 	st, err := c.FetchAccountStatus(context.Background())
-	if err != nil || st.Tier != "PRO_PLUS" || !reflect.DeepEqual(st.EligibleGPUs, []string{"G4"}) {
+	if err != nil || st.Tier != "PRO_PLUS" || st.RawTier != "SUBSCRIPTION_TIER_PRO_PLUS" ||
+		!reflect.DeepEqual(st.EligibleGPUs, []string{"A100", "G4"}) ||
+		!reflect.DeepEqual(st.GPUShapes["A100"], []string{"Standard", "High-RAM"}) ||
+		!reflect.DeepEqual(st.EligibleTPUs, []string{"V5E1"}) {
 		t.Fatalf("FetchAccountStatus = (%+v, %v)", st, err)
 	}
 	rt, err := c.CreateRuntime(context.Background(), "G4")

@@ -36,4 +36,11 @@ func TestRouteGPUAndBenchPersistence(t *testing.T) {
 	if got := LoadBench(p)["qwen3-coder-30b@G4"]; got != 112.4 {
 		t.Fatalf("LoadBench = %v, want 112.4", got)
 	}
+	if PlanAllowanceCU("PRO_PLUS") != 500 || PlanAllowanceCU("PRO") != 100 || PlanAllowanceCU("FREE") != 0 {
+		t.Fatalf("unexpected PlanAllowanceCU values")
+	}
+	fit24 := FittingGPUs(24, elig)
+	if len(fit24) != 4 || fit24[0].Code != "G4" || fit24[1].Code != "H100" || fit24[3].Code != "L4" {
+		t.Fatalf("unexpected FittingGPUs(24): %+v", fit24)
+	}
 }

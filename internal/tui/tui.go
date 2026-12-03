@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/infer"
 )
 
@@ -23,6 +22,8 @@ const (
 	KeyNone Key = iota
 	KeyUp
 	KeyDown
+	KeyLeft
+	KeyRight
 	KeyEnter
 	KeySlash
 	KeyQuit
@@ -33,17 +34,21 @@ func DecodeKey(b []byte) Key {
 	if len(b) == 0 {
 		return KeyNone
 	}
-	if bytes.HasPrefix(b, []byte{0x1b, '[', 'A'}) || bytes.HasPrefix(b, []byte{0x1b, 'O', 'A'}) {
-		return KeyUp
-	}
-	if bytes.HasPrefix(b, []byte{0x1b, '[', 'B'}) || bytes.HasPrefix(b, []byte{0x1b, 'O', 'B'}) {
-		return KeyDown
+	arrows := map[string]Key{"\x1b[A": KeyUp, "\x1bOA": KeyUp, "\x1b[B": KeyDown, "\x1bOB": KeyDown, "\x1b[C": KeyRight, "\x1bOC": KeyRight, "\x1b[D": KeyLeft, "\x1bOD": KeyLeft}
+	for seq, k := range arrows {
+		if bytes.HasPrefix(b, []byte(seq)) {
+			return k
+		}
 	}
 	switch b[0] {
 	case 'k', 'K':
 		return KeyUp
 	case 'j', 'J':
 		return KeyDown
+	case 'h', 'H':
+		return KeyLeft
+	case 'l', 'L':
+		return KeyRight
 	case '\r', '\n':
 		return KeyEnter
 	case '/':
@@ -55,65 +60,22 @@ func DecodeKey(b []byte) Key {
 	}
 }
 
-// RenderScreen draws the subscription GPU overview and models in interactive or static `ls` mode.
-func RenderScreen(w io.Writer, planName, badge string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit, cursor int, interactive bool) {
-	if interactive {
-		fmt.Fprint(w, "\x1b[2J\x1b[H")
-	}
-	fmt.Fprintf(w, "\n  COLABLLM · %s   %s\n", planName, badge)
-	fmt.Fprintf(w, "  GPUs: %s\n", strings.Join(gpus, ", "))
-	if warm != nil {
-		fmt.Fprintf(w, "  WARM: %s on %s (%s)\n", warm.Model, warm.GPU, warm.LocalURL)
-	}
-	fmt.Fprintln(w, "  ─────────────────────────────────────────────────────────────────────")
+// PickModel runs the 4-way arrow-key picker (Up/Down model, Left/Right GPU, Enter start).
+func PickModel(in *os.File, out io.Writer, sum ComputeSummary, fits []catalog.ModelFit, bench map[string]float64) (catalog.ModelFit, string, bool, error) {
 	if len(fits) == 0 {
-		fmt.Fprintln(w, "  No catalog models fit these GPUs.")
-		return
-	}
-	fmt.Fprintln(w, "    MODEL                  GPU   CTX   SPEED      NOTE")
-	for i, f := range fits {
-		mark, tag := "  ", "~"
-		if interactive && i == cursor {
-			mark = "\x1b[36;1m▸ \x1b[0m"
-		}
-		if f.Measured {
-			tag = " "
-		}
-		fmt.Fprintf(w, "  %s%-21s  %-4s  %2dK   %s%3d tok/s  %s\n",
-			mark, trimLabel(f.Model.Name, 21), f.BestGPU.Code, f.Model.ContextK, tag, f.EstTPS, f.Model.Note)
-	}
-	fmt.Fprintln(w, "  ─────────────────────────────────────────────────────────────────────")
-	if interactive {
-		fmt.Fprint(w, "  [Up/Down: move · Enter: start · /: Hugging Face search · q: quit] ")
-		return
-	}
-	fmt.Fprintln(w, "  Run \"colabllm\" (with no arguments) to navigate with arrow keys.")
-}
-
-func trimLabel(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:max-1]) + "…"
-}
-
-// PickModel lets the user move with arrow keys to select a model, request HF search, or quit.
-func PickModel(in *os.File, out io.Writer, planName, badge string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
-	if len(fits) == 0 {
-		RenderScreen(out, planName, badge, gpus, warm, fits, 0, false)
-		return catalog.ModelFit{}, "", true, nil
+		RenderScreen(out, sum, fits, 0, false)
+		return catalog.ModelFit{}, "", true, fmt.Errorf("no models fit your eligible GPUs")
 	}
 	restore, err := enableRawInput(in)
 	if err != nil {
-		return fallbackNumericPick(in, out, planName, badge, gpus, warm, fits)
+		return fallbackNumericPick(in, out, sum, fits)
 	}
 	defer restore()
 
 	cursor := 0
-	buf := make([]byte, 8)
+	buf := make([]byte, 16)
 	for {
-		RenderScreen(out, planName, badge, gpus, warm, fits, cursor, true)
+		RenderScreen(out, sum, fits, cursor, true)
 		n, rerr := in.Read(buf)
 		if rerr != nil || n == 0 {
 			return catalog.ModelFit{}, "", true, nil
@@ -123,6 +85,10 @@ func PickModel(in *os.File, out io.Writer, planName, badge string, gpus []string
 			cursor = (cursor - 1 + len(fits)) % len(fits)
 		case KeyDown:
 			cursor = (cursor + 1) % len(fits)
+		case KeyLeft:
+			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleCodes, bench, -1)
+		case KeyRight:
+			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleCodes, bench, 1)
 		case KeyEnter:
 			fmt.Fprintln(out)
 			return fits[cursor], "", false, nil
@@ -137,8 +103,29 @@ func PickModel(in *os.File, out io.Writer, planName, badge string, gpus []string
 	}
 }
 
-func fallbackNumericPick(in io.Reader, out io.Writer, planName, badge string, gpus []string, warm *colab.ProxyInfo, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
-	RenderScreen(out, planName, badge, gpus, warm, fits, 0, false)
+func cycleGPU(fit catalog.ModelFit, eligible []string, bench map[string]float64, delta int) catalog.ModelFit {
+	opts := catalog.FittingGPUs(fit.Model.MinVRAMGB, eligible)
+	if len(opts) <= 1 {
+		return fit
+	}
+	idx := 0
+	for i, g := range opts {
+		if g.Code == fit.BestGPU.Code {
+			idx = i
+			break
+		}
+	}
+	next := opts[(idx+delta+len(opts))%len(opts)]
+	fit.BestGPU = next
+	fit.EstTPS, fit.Measured = catalog.EstimateTPS(fit.Model.SizeGB, next), false
+	if v, ok := bench[fit.Model.ID+"@"+next.Code]; ok && v > 0 {
+		fit.EstTPS, fit.Measured = int(v), true
+	}
+	return fit
+}
+
+func fallbackNumericPick(in io.Reader, out io.Writer, sum ComputeSummary, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
+	RenderScreen(out, sum, fits, 0, false)
 	s := readLinePrompt(in, out, "\n  Enter to start #1, q to quit: ")
 	if s == "q" || s == "quit" {
 		return catalog.ModelFit{}, "", true, nil

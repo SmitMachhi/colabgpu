@@ -34,12 +34,19 @@ func (c *Client) FetchAccountStatus(ctx context.Context) (AccountStatus, error) 
 	if err != nil {
 		return AccountStatus{}, err
 	}
-	gpus, err := ParseEligibleGPUs(specRaw)
+	gpus, shapes, tpus, err := ParseRuntimeSpecs(specRaw)
 	if err != nil {
 		return AccountStatus{}, err
 	}
 	active, _ := c.ListRuntimes(ctx)
-	return AccountStatus{Tier: normalizeTier(sub.Tier), EligibleGPUs: gpus, ActiveRuntimes: active}, nil
+	return AccountStatus{
+		Tier:           normalizeTier(sub.Tier),
+		RawTier:        sub.Tier,
+		EligibleGPUs:   gpus,
+		GPUShapes:      shapes,
+		EligibleTPUs:   tpus,
+		ActiveRuntimes: active,
+	}, nil
 }
 
 // GetRuntime fetches fresh runtime metadata and ConnectionInfo via GET /v1beta/{name}.

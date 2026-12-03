@@ -40,30 +40,78 @@ type Runtime struct {
 
 type AccountStatus struct {
 	Tier           string
+	RawTier        string
 	EligibleGPUs   []string
+	GPUShapes      map[string][]string
+	EligibleTPUs   []string
 	ActiveRuntimes []Runtime
 }
 
 // ParseEligibleGPUs extracts unique eligible GPU codes from /v1beta/runtimespecs JSON.
 func ParseEligibleGPUs(raw []byte) ([]string, error) {
+	gpus, _, _, err := ParseRuntimeSpecs(raw)
+	return gpus, err
+}
+
+// ParseRuntimeSpecs extracts eligible GPUs, per-GPU memory shapes, and eligible TPUs.
+func ParseRuntimeSpecs(raw []byte) (gpus []string, shapes map[string][]string, tpus []string, err error) {
 	var resp struct {
 		RuntimeSpecs []RuntimeSpec `json:"runtimeSpecs"`
 	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return nil, fmt.Errorf("decode runtimespecs: %w", err)
+	if err = json.Unmarshal(raw, &resp); err != nil {
+		return nil, nil, nil, fmt.Errorf("decode runtimespecs: %w", err)
 	}
-	seen := make(map[string]bool)
-	var gpus []string
+	shapes = make(map[string][]string)
+	seenGPU, seenTPU := make(map[string]bool), make(map[string]bool)
 	for _, s := range resp.RuntimeSpecs {
-		if !s.Eligible || !strings.EqualFold(s.Key.Variant, "VARIANT_GPU") {
+		if !s.Eligible {
 			continue
 		}
-		if code := strings.ToUpper(strings.TrimSpace(s.Key.Accelerator)); code != "" && code != "NONE" && !seen[code] {
-			seen[code] = true
-			gpus = append(gpus, code)
+		code := strings.ToUpper(strings.TrimSpace(s.Key.Accelerator))
+		if code == "" || code == "NONE" {
+			continue
+		}
+		switch strings.ToUpper(strings.TrimSpace(s.Key.Variant)) {
+		case "VARIANT_GPU":
+			if !seenGPU[code] {
+				seenGPU[code] = true
+				gpus = append(gpus, code)
+			}
+			shapes[code] = addUniqueShape(shapes[code], formatShape(s.Key.Shape))
+		case "VARIANT_TPU":
+			if !seenTPU[code] {
+				seenTPU[code] = true
+				tpus = append(tpus, code)
+			}
 		}
 	}
-	return gpus, nil
+	return gpus, shapes, tpus, nil
+}
+
+func formatShape(shape string) string {
+	switch strings.ToUpper(strings.TrimSpace(shape)) {
+	case "SHAPE_HIGHMEM":
+		return "High-RAM"
+	case "SHAPE_STANDARD":
+		return "Standard"
+	default:
+		return strings.TrimPrefix(strings.TrimSpace(shape), "SHAPE_")
+	}
+}
+
+func addUniqueShape(list []string, s string) []string {
+	if s == "" {
+		return list
+	}
+	for _, cur := range list {
+		if cur == s {
+			return list
+		}
+	}
+	if s == "Standard" {
+		return append([]string{s}, list...)
+	}
+	return append(list, s)
 }
 
 // PortProxyURL rewrites Colab's 8080-* host to expose remotePort cleanly.
