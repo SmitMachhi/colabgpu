@@ -125,6 +125,9 @@ func promptChoice(in io.Reader, out io.Writer, maxN int) (int, error) {
 	if err != nil && !errors.Is(err, io.EOF) {
 		return -1, err
 	}
+	if errors.Is(err, io.EOF) && line == "" {
+		return -1, nil
+	}
 	s := strings.ToLower(strings.TrimSpace(line))
 	if s == "" {
 		return 0, nil
