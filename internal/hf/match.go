@@ -38,7 +38,7 @@ func MatchHardware(models []Model, eligibleGPUCodes []string, maxResults int) []
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].FitKind != out[j].FitKind {
-			return out[i].FitKind == "VRAM"
+			return out[i].FitKind == "GPU"
 		}
 		if out[i].Trending != out[j].Trending {
 			return out[i].Trending > out[j].Trending
@@ -67,7 +67,7 @@ func matchOne(m Model, gpus []catalog.GPU) (FitMatch, bool) {
 	if isUnsupported(m) {
 		return FitMatch{}, false
 	}
-	paramsB, sizeGB, ctxK, format, ok := estimateModelSize(m, gpus)
+	paramsB, sizeGB, ctxK, format, ok := estimateModelSize(m)
 	if !ok || paramsB < 1.0 {
 		return FitMatch{}, false
 	}
@@ -77,14 +77,14 @@ func matchOne(m Model, gpus []catalog.GPU) (FitMatch, bool) {
 	for _, g := range gpus {
 		fit := ""
 		if sizeGB*1.15 <= float64(g.VRAMGB) {
-			fit = "VRAM"
+			fit = "GPU"
 		} else if moe && sizeGB <= float64(g.VRAMGB)+float64(g.RAMGB)*0.75 {
-			fit = "VRAM+RAM"
+			fit = "GPU+RAM"
 		}
 		if fit == "" {
 			continue
 		}
-		if bestFit == "" || (bestFit != "VRAM" && fit == "VRAM") || (fit == bestFit && g.CUPerHour < bestGPU.CUPerHour) {
+		if bestFit == "" || (bestFit != "GPU" && fit == "GPU") || (fit == bestFit && g.CUPerHour < bestGPU.CUPerHour) {
 			bestGPU, bestFit = g, fit
 		}
 	}
@@ -94,7 +94,7 @@ func matchOne(m Model, gpus []catalog.GPU) (FitMatch, bool) {
 	return FitMatch{m.ID, paramsB, sizeGB, ctxK, format, bestFit, bestGPU, m.Downloads, m.TrendingScore}, true
 }
 
-func estimateModelSize(m Model, gpus []catalog.GPU) (float64, float64, int, string, bool) {
+func estimateModelSize(m Model) (float64, float64, int, string, bool) {
 	if m.GGUF != nil && m.GGUF.Total > 0 {
 		paramsB := float64(m.GGUF.Total) / 1e9
 		ctxK := m.GGUF.ContextLength / 1024
@@ -107,19 +107,14 @@ func estimateModelSize(m Model, gpus []catalog.GPU) (float64, float64, int, stri
 	if m.Safetensors != nil && m.Safetensors.Total > 0 {
 		paramsB := float64(m.Safetensors.Total) / 1e9
 		nativeGB, nativeFmt := safetensorsNativeGB(m.Safetensors)
-		for _, g := range gpus {
-			if nativeGB*1.15 <= float64(g.VRAMGB) {
-				return paramsB, nativeGB, 0, nativeFmt, true
-			}
-		}
-		return paramsB, paramsB * 0.58, 0, "Q4 est", true
+		return paramsB, nativeGB, 0, nativeFmt, true
 	}
 	return 0, 0, 0, "", false
 }
 
 func safetensorsNativeGB(st *SafetensorsInfo) (float64, string) {
 	var totalBytes float64
-	hasFP8 := false
+	hasFP8, has4Bit := false, false
 	for dtype, count := range st.Parameters {
 		u := strings.ToUpper(dtype)
 		bpp := 2.0
@@ -131,6 +126,7 @@ func safetensorsNativeGB(st *SafetensorsInfo) (float64, string) {
 			hasFP8 = true
 		case strings.Contains(u, "4"):
 			bpp = 0.5
+			has4Bit = true
 		}
 		totalBytes += float64(count) * bpp
 	}
@@ -138,7 +134,9 @@ func safetensorsNativeGB(st *SafetensorsInfo) (float64, string) {
 		totalBytes = float64(st.Total) * 2
 	}
 	fmtLabel := "BF16"
-	if hasFP8 {
+	if has4Bit {
+		fmtLabel = "4-bit"
+	} else if hasFP8 {
 		fmtLabel = "FP8"
 	}
 	return totalBytes / 1e9, fmtLabel

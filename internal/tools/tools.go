@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -48,7 +49,7 @@ func checkColabAPI(ctx context.Context, client *http.Client) ui.CheckItem {
 	if err != nil {
 		return ui.CheckItem{
 			Name: "GOOGLE COLAB", Status: "FAIL",
-			Detail: err.Error(),
+			Detail: shortNetErr(err),
 			Fix:    "check your internet connection or proxy",
 		}
 	}
@@ -56,14 +57,30 @@ func checkColabAPI(ctx context.Context, client *http.Client) ui.CheckItem {
 	return ui.CheckItem{Name: "GOOGLE COLAB", Status: "OK", Detail: "connected"}
 }
 
+func shortNetErr(err error) string {
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "x509"), strings.Contains(msg, "tls"):
+		return "TLS check failed (check system certs or proxy)"
+	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
+		return "connection timed out"
+	case strings.Contains(msg, "no such host"):
+		return "cannot reach host (check internet connection)"
+	}
+	r := []rune(err.Error())
+	if len(r) > 55 {
+		return string(r[:52]) + "..."
+	}
+	return err.Error()
+}
+
 func checkBinary(label, bin, fix string, optional bool) ui.CheckItem {
 	path, err := exec.LookPath(bin)
 	if err != nil {
-		detail := "not installed"
 		if optional {
-			detail = "not installed (optional)"
+			return ui.CheckItem{Name: label, Status: "INFO", Detail: "not installed (optional)"}
 		}
-		return ui.CheckItem{Name: label, Status: "WARN", Detail: detail, Fix: fix}
+		return ui.CheckItem{Name: label, Status: "WARN", Detail: "not installed", Fix: fix}
 	}
 	return ui.CheckItem{Name: label, Status: "OK", Detail: path}
 }
@@ -78,46 +95,71 @@ func checkPort(port int) ui.CheckItem {
 	return ui.CheckItem{Name: fmt.Sprintf("PORT %d", port), Status: "OK", Detail: addr + " available"}
 }
 
-// Snippet builds copy-paste export/CLI setup lines for coding tools.
-func Snippet(modelID, tool string, port int) (string, []string, error) {
+// Snippet builds copy-paste env/CLI setup lines for coding tools.
+func Snippet(modelID, tool, shell string, port int) (string, []string, error) {
 	if port <= 0 {
 		port = 18100
+	}
+	sh, err := resolveShell(shell)
+	if err != nil {
+		return "", nil, err
 	}
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	switch strings.ToLower(strings.TrimSpace(tool)) {
 	case "claude", "claude-code":
-		return "CLAUDE CODE", claudeLines(base, modelID), nil
+		return "CLAUDE CODE", claudeLines(sh, base, modelID), nil
 	case "codex":
-		return "CODEX", openaiLines(base, modelID, "codex --model "), nil
+		return "CODEX", openaiLines(sh, base, modelID, "codex --model "), nil
 	case "opencode":
-		return "OPENCODE", openaiLines(base, modelID, "opencode -m "), nil
+		return "OPENCODE", openaiLines(sh, base, modelID, "opencode -m "), nil
 	case "all", "":
 		var lines []string
 		lines = append(lines, "# Claude Code")
-		lines = append(lines, claudeLines(base, modelID)...)
+		lines = append(lines, claudeLines(sh, base, modelID)...)
 		lines = append(lines, "", "# Codex")
-		lines = append(lines, openaiLines(base, modelID, "codex --model ")...)
+		lines = append(lines, openaiLines(sh, base, modelID, "codex --model ")...)
 		lines = append(lines, "", "# OpenCode")
-		lines = append(lines, openaiLines(base, modelID, "opencode -m ")...)
+		lines = append(lines, openaiLines(sh, base, modelID, "opencode -m ")...)
 		return "ALL TOOLS", lines, nil
 	default:
 		return "", nil, fmt.Errorf("unknown tool %q (choose: claude, codex, opencode, or all)", tool)
 	}
 }
 
-func claudeLines(base, modelID string) []string {
+func resolveShell(shell string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(shell))
+	if s == "" {
+		if runtime.GOOS == "windows" {
+			return "pwsh", nil
+		}
+		return "sh", nil
+	}
+	if s != "sh" && s != "pwsh" {
+		return "", fmt.Errorf("unknown shell %q (choose: sh or pwsh)", shell)
+	}
+	return s, nil
+}
+
+func envLine(shell, key, val string) string {
+	if shell == "pwsh" {
+		return fmt.Sprintf("$env:%s=%q", key, val)
+	}
+	return fmt.Sprintf("export %s=%s", key, val)
+}
+
+func claudeLines(shell, base, modelID string) []string {
 	return []string{
-		"export ANTHROPIC_BASE_URL=" + base,
-		"export ANTHROPIC_AUTH_TOKEN=colabllm",
-		"export ANTHROPIC_MODEL=" + modelID,
+		envLine(shell, "ANTHROPIC_BASE_URL", base),
+		envLine(shell, "ANTHROPIC_AUTH_TOKEN", "colabllm"),
+		envLine(shell, "ANTHROPIC_MODEL", modelID),
 		"claude",
 	}
 }
 
-func openaiLines(base, modelID, cmdPrefix string) []string {
+func openaiLines(shell, base, modelID, cmdPrefix string) []string {
 	return []string{
-		"export OPENAI_BASE_URL=" + base + "/v1",
-		"export OPENAI_API_KEY=colabllm",
+		envLine(shell, "OPENAI_BASE_URL", base+"/v1"),
+		envLine(shell, "OPENAI_API_KEY", "colabllm"),
 		cmdPrefix + modelID,
 	}
 }

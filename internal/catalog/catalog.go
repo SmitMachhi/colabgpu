@@ -40,6 +40,9 @@ type PlanInfo struct {
 
 // DescribePlan maps a Colab subscription tier and CU balance to a readable plan summary.
 func DescribePlan(tier string, balance float64) PlanInfo {
+	if tier == "SIMULATED" {
+		return PlanInfo{"Preview", "offline sim"}
+	}
 	if balance > 1200 {
 		return PlanInfo{"AI Ultra 20x", "2,000 CU / mo"}
 	}

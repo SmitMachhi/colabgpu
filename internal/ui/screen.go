@@ -13,16 +13,19 @@ import (
 type StatusView struct {
 	Tier          string
 	Balance       float64
-	BurnRate      float64
 	Assignments   int
 	EligibleCodes []string
 	Matches       []catalog.ModelMatch
+	ShowHF        bool
+	HFQuery       string
+	HFRows        []HFModelRow
+	HFErr         string
 	Color         bool
 }
 
 // RenderStatus draws the retro-futuristic modular GPU and model screen to w.
 func RenderStatus(w io.Writer, v StatusView) {
-	p := NewPalette(v.Color)
+	p := newPalette(v.Color)
 	badge := p.Mint + "[LIVE]" + p.Reset
 	if v.Tier == "SIMULATED" {
 		badge = p.Amber + "[PREVIEW]" + p.Reset
@@ -30,27 +33,40 @@ func RenderStatus(w io.Writer, v StatusView) {
 	left := p.Orange + "∿ " + p.White + p.Bold + "COLABLLM" + p.Reset
 
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  "+PadRight(left, contentWidth-VisibleLen(badge))+badge)
+	fmt.Fprintln(w, "  "+padRight(left, contentWidth-visibleLen(badge))+badge)
 	fmt.Fprintln(w)
-	RenderTiles(w, p, buildSummaryTiles(p, v))
+	renderTiles(w, p, buildSummaryTiles(v, p))
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, Rule(p))
+	fmt.Fprintln(w, rule(p))
 	fmt.Fprintln(w)
 	renderGPUs(w, p, v)
 	fmt.Fprintln(w)
 	renderModelRows(w, p, v.Matches)
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, Rule(p))
-	if len(v.Matches) > 0 {
-		fmt.Fprintf(w, "  %sNEXT%s  colabllm snippet %s --tool claude\n", p.Orange+p.Bold, p.Reset, v.Matches[0].Model.ID)
+	if v.ShowHF {
+		fmt.Fprintln(w)
+		renderHFSection(w, p, v.HFRows, v.HFQuery, v.HFErr)
 	}
 	fmt.Fprintln(w)
+	fmt.Fprintln(w, rule(p))
+	fmt.Fprintf(w, "  %sNEXT%s  %s\n\n", p.Orange+p.Bold, p.Reset, nextHint(v))
 }
 
-func buildSummaryTiles(p Palette, v StatusView) []Tile {
+func nextHint(v StatusView) string {
+	if v.Tier == "SIMULATED" {
+		return "colabllm login"
+	}
+	if !v.ShowHF {
+		return "colabllm status --hf"
+	}
+	return "colabllm doctor"
+}
+
+func buildSummaryTiles(v StatusView, p palette) []tile {
 	plan := catalog.DescribePlan(v.Tier, v.Balance)
 	unitsSub := "free tier"
-	if v.Balance > 0 {
+	if v.Tier == "SIMULATED" {
+		unitsSub = "simulated"
+	} else if v.Balance > 0 {
 		unitsSub = "included"
 	}
 	best, hasBest := strongestGPU(v.EligibleCodes)
@@ -66,7 +82,7 @@ func buildSummaryTiles(p Palette, v StatusView) []Tile {
 	} else if len(v.Matches) > 0 {
 		timeSub = fmt.Sprintf("%d tok/s max", v.Matches[0].Model.EstTokPerSec)
 	}
-	return []Tile{
+	return []tile{
 		{p.Cyan, "YOUR PLAN", trimStr(plan.Name, 14), plan.Allowance},
 		{p.Amber, "UNITS LEFT", fmt.Sprintf("%.1f CU", v.Balance), unitsSub},
 		{p.Mint, "BEST GPU", bestVal, bestSub},
@@ -92,7 +108,7 @@ func strongestGPU(codes []string) (catalog.GPU, bool) {
 	return best, found
 }
 
-func renderGPUs(w io.Writer, p Palette, v StatusView) {
+func renderGPUs(w io.Writer, p palette, v StatusView) {
 	fmt.Fprintln(w, "  "+p.Orange+"INCLUDED GPUS"+p.Reset)
 	if len(v.EligibleCodes) == 0 {
 		fmt.Fprintln(w, "  "+p.Slate+"No GPUs found on this account."+p.Reset)
@@ -108,19 +124,21 @@ func renderGPUs(w io.Writer, p Palette, v StatusView) {
 		}
 	}
 	sort.SliceStable(known, func(i, j int) bool { return known[i].VRAMGB > known[j].VRAMGB })
-	fmt.Fprintln(w, "  "+p.Slate+"CODE  NAME                    VRAM                UNITS/HR   TIME LEFT"+p.Reset)
-	for _, g := range known {
-		bar := MiniBar(float64(g.VRAMGB)/96.0, 10, p, p.Cyan)
-		hrs := catalog.HoursRemaining(v.Balance, g.CUPerHour)
-		fmt.Fprintf(w, "  %s%-4s%s  %-22s  %s  %2d GB   %5.2f CU   %s%5.1f hrs%s\n",
-			p.Cyan+p.Bold, g.Code, p.Reset, trimStr(g.Name, 22), bar, g.VRAMGB, g.CUPerHour, p.Mint, hrs, p.Reset)
+	if len(known) > 0 {
+		fmt.Fprintln(w, "  "+p.Slate+"CODE  NAME                    VRAM                UNITS/HR   TIME LEFT"+p.Reset)
+		for _, g := range known {
+			bar := miniBar(float64(g.VRAMGB)/96.0, 10, p, p.Cyan)
+			hrs := catalog.HoursRemaining(v.Balance, g.CUPerHour)
+			fmt.Fprintf(w, "  %s%-4s%s  %-22s  %s  %2d GB   %5.2f CU   %s%5.1f hrs%s\n",
+				p.Cyan+p.Bold, g.Code, p.Reset, trimStr(g.Name, 22), bar, g.VRAMGB, g.CUPerHour, p.Mint, hrs, p.Reset)
+		}
 	}
 	for _, code := range unknown {
-		fmt.Fprintf(w, "  %-4s  %sUnknown GPU%s\n", code, p.Slate, p.Reset)
+		fmt.Fprintf(w, "  %-6s  %sUnknown GPU (valid: T4, L4, A100, H100, G4)%s\n", code, p.Slate, p.Reset)
 	}
 }
 
-func renderModelRows(w io.Writer, p Palette, matches []catalog.ModelMatch) {
+func renderModelRows(w io.Writer, p palette, matches []catalog.ModelMatch) {
 	fmt.Fprintln(w, "  "+p.Orange+"MODELS"+p.Reset)
 	if len(matches) == 0 {
 		fmt.Fprintln(w, "  "+p.Slate+"No models fit the available GPUs."+p.Reset)
@@ -142,29 +160,30 @@ func renderModelRows(w io.Writer, p Palette, matches []catalog.ModelMatch) {
 }
 
 func trimStr(s string, max int) string {
-	if len(s) <= max {
+	r := []rune(s)
+	if len(r) <= max {
 		return s
 	}
-	return s[:max-1] + "…"
+	return string(r[:max-1]) + "…"
 }
 
 // RenderModels draws the model list for filtered GPU matches or all catalog models.
 func RenderModels(w io.Writer, matches []catalog.ModelMatch, all []catalog.ModelSpec, color bool) {
-	p := NewPalette(color)
+	p := newPalette(color)
 	fmt.Fprintln(w)
 	if len(matches) > 0 {
 		fmt.Fprintf(w, "  %s∿ %sCOLABLLM · MODELS%s  %s[FILTERED]%s\n", p.Orange, p.White+p.Bold, p.Reset, p.Amber, p.Reset)
-		fmt.Fprintln(w, Rule(p))
+		fmt.Fprintln(w, rule(p))
 		renderModelRows(w, p, matches)
-		fmt.Fprintln(w, Rule(p))
+		fmt.Fprintln(w, rule(p))
 		return
 	}
 	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · ALL MODELS%s  %s[%d TOTAL]%s\n", p.Orange, p.White+p.Bold, p.Reset, p.Slate, len(all), p.Reset)
-	fmt.Fprintln(w, Rule(p))
-	fmt.Fprintln(w, "  "+p.Slate+"MODEL                       VRAM/RAM  CONTEXT  SPEED      RUNNER"+p.Reset)
+	fmt.Fprintln(w, rule(p))
+	fmt.Fprintln(w, "  "+p.Slate+"MODEL                       VRAM     TOTAL   CONTEXT  SPEED      RUNNER"+p.Reset)
 	for _, m := range all {
-		fmt.Fprintf(w, "  %-26s  %2dG/%3dG  %4dK    %s%3d tok/s%s  %s\n",
+		fmt.Fprintf(w, "  %-26s  %2d GB   %3d GB   %4dK    %s%3d tok/s%s  %s\n",
 			m.ID, m.MinVRAMGB, m.MinTotalGB, m.ContextK, p.Mint, m.EstTokPerSec, p.Reset, m.Engine)
 	}
-	fmt.Fprintln(w, Rule(p))
+	fmt.Fprintln(w, rule(p))
 }

@@ -75,6 +75,7 @@ func TestDescribePlan(t *testing.T) {
 		want    string
 	}{
 		{"FREE", 0, "Colab Free"},
+		{"SIMULATED", 200, "Preview"},
 		{"PRO", 200, "Google AI Pro"},
 		{"PRO_PLUS", 1000, "AI Ultra 5x"},
 		{"PRO_PLUS", 2000, "AI Ultra 20x"},

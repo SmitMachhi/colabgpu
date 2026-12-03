@@ -71,8 +71,8 @@ colabllm/
 2. Or run `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory` (`colabllm status` reads it automatically).
 3. Or set `COLABLLM_ACCESS_TOKEN`.
 
-## Current limits (v0.2.0)
+## Current limits (v0.1.0)
 
-- v0.2 checks your plan, GPUs, and matching models, runs setup checks, and prints tool configs. Launching and stopping Colab GPUs comes next.
+- `v0.1` checks your plan, GPUs, built-in and Hugging Face model fits (`status`, `status --hf`), runs setup checks (`doctor`), signs in (`login`), and prints OS-matched tool configs (`snippet`). Launching and stopping Colab GPUs (`run`/`stop`) comes next.
 - Google restricts the `colaboratory` login scope to approved OAuth clients or `gcloud` login.
 - Memory requirements and token speeds in the built-in list are estimates.

@@ -1,5 +1,5 @@
 // colabllm - a simple CLI to run open LLMs on the Colab GPUs in your Google AI plan.
-// Honest limits: v0.2 covers account discovery, setup checks, and tool snippets (`run`/`stop` next).
+// Honest limits: v0.1 covers account discovery, setup checks, and tool snippets (`run`/`stop` next).
 package main
 
 import (
@@ -14,13 +14,12 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/tools"
 	"github.com/SmitMachhi/colabllm/internal/ui"
 )
 
-const version = "v0.2.0"
+const version = "v0.1.0"
 
 var errAuthHandled = errors.New("")
 
@@ -43,7 +42,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 		fmt.Fprintf(out, "colabllm %s\n", version)
 		return nil
 	case "login":
-		return runLogin(ctx, args[1:], out)
+		return runLogin(ctx, args[1:], out, errOut)
 	case "status":
 		return runStatus(ctx, args[1:], out, errOut)
 	case "doctor":
@@ -51,8 +50,7 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	case "snippet":
 		return runSnippet(args[1:], out)
 	default:
-		ui.RenderUsage(errOut, version, ui.UseColor(errOut, false))
-		return fmt.Errorf("unknown command %q", args[0])
+		return fmt.Errorf("unknown command %q (run \"colabllm help\" for commands)", args[0])
 	}
 }
 
@@ -60,7 +58,7 @@ func authCfg(oauthPath string, timeout time.Duration) auth.Config {
 	return auth.Config{OAuthConfigPath: oauthPath, AccessTokenEnv: os.Getenv("COLABLLM_ACCESS_TOKEN"), HTTPClient: &http.Client{Timeout: timeout}}
 }
 
-func runLogin(ctx context.Context, args []string, out io.Writer) error {
+func runLogin(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
 	if err := fs.Parse(args); err != nil {
@@ -68,6 +66,11 @@ func runLogin(ctx context.Context, args []string, out io.Writer) error {
 	}
 	cfg := authCfg(*oauthPath, 15*time.Second)
 	if err := auth.Login(ctx, cfg, out); err != nil {
+		var noCfg *auth.NoOAuthConfigError
+		if errors.As(err, &noCfg) {
+			ui.RenderLoginSetup(errOut, noCfg.Path, ui.UseColor(errOut, false))
+			return errAuthHandled
+		}
 		return err
 	}
 	if tok, err := auth.GetAccessToken(ctx, cfg); err == nil {
@@ -78,73 +81,6 @@ func runLogin(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	return nil
-}
-
-func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	raw := fs.Bool("raw", false, "Print raw JSON from Google Colab endpoints")
-	plain := fs.Bool("plain", false, "Plain text output without colors")
-	all := fs.Bool("all", false, "Show all curated models in the catalog")
-	hfFlag := fs.Bool("hf", false, "Fetch trending models from Hugging Face")
-	query := fs.String("query", "", "Filter Hugging Face search (with --hf)")
-	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
-	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
-	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	color := ui.UseColor(out, *plain)
-	if *all {
-		ui.RenderModels(out, nil, catalog.Models(), color)
-		return nil
-	}
-	if strings.TrimSpace(*gpuFlag) != "" {
-		codes := catalog.ParseGPUList(*gpuFlag)
-		ui.RenderStatus(out, ui.StatusView{Tier: "SIMULATED", Balance: *cuFlag, BurnRate: -1, EligibleCodes: codes, Matches: catalog.MatchModels(codes), Color: color})
-		if *hfFlag {
-			runHFDiscovery(ctx, out, errOut, codes, *query, color)
-		}
-		return nil
-	}
-	cfg := authCfg(*oauthPath, 15*time.Second)
-	tok, err := auth.GetAccessToken(ctx, cfg)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotAuthenticated) {
-			ui.RenderAuthHint(errOut, ui.UseColor(errOut, *plain))
-			return errAuthHandled
-		}
-		return err
-	}
-	st, err := colab.FetchAccountStatus(ctx, cfg.HTTPClient, colab.UserInfoURL, colab.CCUInfoURL, tok)
-	if err != nil {
-		return err
-	}
-	printLiveStatus(out, errOut, st, color, *raw)
-	if *hfFlag {
-		runHFDiscovery(ctx, out, errOut, st.EligibleGPUs(), *query, color)
-	}
-	return nil
-}
-
-func printLiveStatus(out, errOut io.Writer, st colab.AccountStatus, color, raw bool) {
-	for _, werr := range []error{st.UserInfoErr, st.CCUInfoErr} {
-		if werr != nil {
-			fmt.Fprintf(errOut, "warning: %v\n", werr)
-		}
-	}
-	tier := string(st.UserInfo.SubscriptionTier)
-	if tier == "" {
-		tier = "UNKNOWN"
-	}
-	rate, assign := -1.0, 0
-	if st.CCUInfoErr == nil {
-		rate, assign = st.CCUInfo.ConsumptionRateHourly, st.CCUInfo.AssignmentsCount
-	}
-	codes := st.EligibleGPUs()
-	ui.RenderStatus(out, ui.StatusView{Tier: tier, Balance: st.EffectiveBalance(), BurnRate: rate, Assignments: assign, EligibleCodes: codes, Matches: catalog.MatchModels(codes), Color: color})
-	if raw {
-		fmt.Fprintf(out, "\n--- raw user-info ---\n%s\n\n--- raw ccu-info ---\n%s\n", st.RawUserInfo, st.RawCCUInfo)
-	}
 }
 
 func runDoctor(ctx context.Context, args []string, out io.Writer) error {
@@ -163,8 +99,9 @@ func runSnippet(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("snippet", flag.ContinueOnError)
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	tool := fs.String("tool", "all", "Target tool: claude, codex, opencode, or all")
+	shell := fs.String("shell", "", "Shell format: sh or pwsh (auto-detected if empty)")
 	port := fs.Int("port", 18100, "Local tunnel port")
-	ordered := reorderFlags(args, map[string]bool{"tool": true, "port": true})
+	ordered := reorderFlags(args, map[string]bool{"tool": true, "shell": true, "port": true})
 	if err := fs.Parse(ordered); err != nil {
 		return err
 	}
@@ -172,7 +109,7 @@ func runSnippet(args []string, out io.Writer) error {
 	if fs.NArg() > 0 {
 		modelID = fs.Arg(0)
 	}
-	title, lines, err := tools.Snippet(modelID, *tool, *port)
+	title, lines, err := tools.Snippet(modelID, *tool, *shell, *port)
 	if err != nil {
 		return err
 	}

@@ -21,6 +21,13 @@ import (
 	"time"
 )
 
+// NoOAuthConfigError reports the expected path when no Google OAuth Desktop JSON is found.
+type NoOAuthConfigError struct{ Path string }
+
+func (e *NoOAuthConfigError) Error() string {
+	return "no Google login config found at " + e.Path
+}
+
 type oauthClientConfig struct {
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret"`
@@ -42,7 +49,7 @@ func resolveOAuthConfigPath(cfg Config) (string, error) {
 		}
 	}
 	dir, _ := defaultConfigDir()
-	return "", fmt.Errorf("no Google login config found at %s (see README Authentication section)", filepath.Join(dir, "oauth.json"))
+	return "", &NoOAuthConfigError{Path: filepath.Join(dir, "oauth.json")}
 }
 
 func loadOAuthClientConfig(path string) (oauthClientConfig, error) {
@@ -171,10 +178,7 @@ func Login(ctx context.Context, cfg Config, out io.Writer) error {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
-	form := url.Values{
-		"code": {code}, "client_id": {cc.ClientID},
-		"redirect_uri": {redirectURI}, "grant_type": {"authorization_code"}, "code_verifier": {verifier},
-	}
+	form := url.Values{"code": {code}, "client_id": {cc.ClientID}, "redirect_uri": {redirectURI}, "grant_type": {"authorization_code"}, "code_verifier": {verifier}}
 	if cc.ClientSecret != "" {
 		form.Set("client_secret", cc.ClientSecret)
 	}
@@ -186,8 +190,7 @@ func Login(ctx context.Context, cfg Config, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	cached := cachedToken{tok.AccessToken, tok.RefreshToken, time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second), cc.ClientID, cc.ClientSecret, cc.TokenURI}
-	if err := writeCachedToken(cachePath, cached); err != nil {
+	if err := writeCachedToken(cachePath, cachedToken{tok.AccessToken, tok.RefreshToken, time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second), cc.ClientID, cc.ClientSecret, cc.TokenURI}); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "Token saved to %s\n", cachePath)
