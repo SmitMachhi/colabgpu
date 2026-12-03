@@ -37,7 +37,7 @@ func RenderStatus(w io.Writer, v StatusView) {
 }
 
 func renderDeck(w io.Writer, p Palette, v StatusView) {
-	c := NewCanvas(21, 4)
+	c := NewCanvas(42, 4)
 	c.DrawAxis()
 	c.DrawSine(2.5, 0.4, 0.85)
 	waveLines := c.Lines()

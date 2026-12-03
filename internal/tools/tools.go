@@ -107,11 +107,14 @@ func Snippet(modelID, tool string, port int) (string, []string, error) {
 	case "all", "":
 		return "ALL HARNESSES", []string{
 			"# Claude Code",
-			"ANTHROPIC_BASE_URL=" + base + " ANTHROPIC_AUTH_TOKEN=colabllm ANTHROPIC_MODEL=" + modelID + " claude",
+			"ANTHROPIC_BASE_URL=" + base + " ANTHROPIC_AUTH_TOKEN=colabllm",
+			"ANTHROPIC_MODEL=" + modelID + " claude",
 			"# Codex",
-			"OPENAI_BASE_URL=" + base + "/v1 OPENAI_API_KEY=colabllm codex --model " + modelID,
+			"OPENAI_BASE_URL=" + base + "/v1 OPENAI_API_KEY=colabllm",
+			"codex --model " + modelID,
 			"# OpenCode",
-			"OPENAI_BASE_URL=" + base + "/v1 OPENAI_API_KEY=colabllm opencode -m " + modelID,
+			"OPENAI_BASE_URL=" + base + "/v1 OPENAI_API_KEY=colabllm",
+			"opencode -m " + modelID,
 		}, nil
 	default:
 		return "", nil, fmt.Errorf("unknown tool %q (use claude, codex, opencode, or all)", tool)
