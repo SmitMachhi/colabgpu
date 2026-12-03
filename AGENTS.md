@@ -10,4 +10,4 @@
 - Verify every change with `go vet ./...`, `go test ./...`, and `go build -o colabllm.exe .`.
 - Commit each verified change. Stage only the changed files.
 - Use lowercase commit messages of six words or fewer, with no trailers.
-- Never push or merge `main` without explicit permission.
+- Never push or merge `master` without explicit permission.
