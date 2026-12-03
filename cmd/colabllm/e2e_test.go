@@ -173,6 +173,10 @@ func TestE2EMissingAndUnauthColabCLI(t *testing.T) {
 			t.Fatalf("%v without colab expected INSTALL COLAB CLI + exit 1, got err=%v\n%s", args, err, out)
 		}
 	}
+	pickOut, err := noColab.run("1\n", map[string]string{"ISOLATE_PATH": "1"}, "pick")
+	if err != nil || !strings.Contains(pickOut, "[PREVIEW]") || !strings.Contains(pickOut, "Preview mode") || !strings.Contains(pickOut, "[DRY RUN]") {
+		t.Fatalf("zero-flag pick without colab expected instant preview, got err=%v\n%s", err, pickOut)
+	}
 
 	unauth := setupE2E(t, true)
 	out, err := unauth.run("", map[string]string{"FAKE_UNAUTH": "1"}, "status")

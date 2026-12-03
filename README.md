@@ -28,13 +28,13 @@ Verify any downloaded binary against its GitHub Build Attestation (and SHA-256 `
 gh attestation verify colabllm_windows_amd64.exe --repo SmitMachhi/colabllm
 ```
 
-## Try it (no sign-in required)
+## Try it (one command)
 
 ```sh
-colabllm pick --gpu T4,L4,A100,G4 --cu 200
-colabllm status --gpu T4,L4,A100,G4 --cu 200
-colabllm run qwen3-coder-70b-q4 --dry-run
+colabllm
 ```
+
+Works right away with zero flags (shows preview GPUs & models when Google's `colab` CLI isn't installed yet; override anytime with `colabllm pick --gpu T4 --cu 100`).
 
 ## Security & Privacy
 
