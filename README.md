@@ -2,7 +2,7 @@
 
 A simple CLI to run open LLMs on the Colab GPUs included with your Google AI plan.
 
-Google AI Pro and Ultra plans come with Colab Compute Units, up to 96 GB RTX PRO 6000 Blackwell (G4) GPUs. `colabllm` checks your remaining hours and eligible GPUs, then lists the open models that fit.
+Google AI Pro and Ultra plans include Colab compute units, up to 96 GB RTX PRO 6000 Blackwell (G4) GPUs. `colabllm` checks your remaining hours and available GPUs, then lists the open models that fit.
 
 ## Install
 
@@ -27,15 +27,15 @@ go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
 ## Quickstart
 
 ```powershell
-# Preview the status dashboard offline
+# Preview offline without signing in
 colabllm status --gpu T4,L4,A100,G4 --cu 200
 colabllm status --all
 
-# Check your setup and print harness snippets
+# Check your setup and print tool configs
 colabllm doctor
 colabllm snippet glm-5.3-flash-2.51bpw --tool claude
 
-# Sign in and check your live Google AI / Colab account
+# Sign in and check your Google AI account
 colabllm login
 colabllm status
 ```
@@ -47,15 +47,15 @@ colabllm/
 ├── .github/workflows/     Release builds for Windows, macOS, Linux
 ├── cmd/colabllm/          CLI entrypoint
 ├── internal/
-│   ├── auth/              Loopback PKCE OAuth2 + token/ADC cache
-│   ├── catalog/           Pure GPU & open-weight LLM matcher
-│   ├── colab/             Colab control-plane API client
-│   ├── tools/             Doctor checks & harness snippet generator
-│   └── ui/                Terminal UI and sine graphic
+│   ├── auth/              Google login and saved token
+│   ├── catalog/           GPU and model matcher
+│   ├── colab/             Google Colab client
+│   ├── tools/             Setup checks and tool configs
+│   └── ui/                Terminal layout and graphics
 ├── AGENTS.md
 ├── LICENSE
 ├── README.md
-├── go.mod                 Go standard library, zero external packages
+├── go.mod                 Go standard library only
 ├── install.ps1
 ├── install.sh
 └── skill-issues.md
@@ -63,14 +63,14 @@ colabllm/
 
 ## Authentication
 
-`colabllm` signs in through Google OAuth2 using Go's standard library (no bundled third-party secrets):
+`colabllm` signs in with Google using Go's standard library (no bundled third-party secrets):
 
 1. Save a Google OAuth Desktop client JSON to `<UserConfigDir>\colabllm\oauth.json` (or pass `--oauth-config` / set `COLABLLM_OAUTH_CONFIG`), then run `colabllm login`.
-2. Or run `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory` (`colabllm status` reads ADC).
+2. Or run `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory` (`colabllm status` reads it automatically).
 3. Or set `COLABLLM_ACCESS_TOKEN`.
 
 ## Current limits (v0.2.0)
 
-- v0.2 covers account discovery, diagnostics, harness snippets, and the OLED UI. Remote launch and teardown come next.
-- Google restricts the `colaboratory` OAuth scope to approved OAuth clients or `gcloud` ADC.
-- VRAM requirements and decode speeds in the built-in catalog are estimates.
+- v0.2 checks your plan, GPUs, and matching models, runs setup checks, and prints tool configs. Launching and stopping Colab GPUs comes next.
+- Google restricts the `colaboratory` login scope to approved OAuth clients or `gcloud` login.
+- Memory requirements and token speeds in the built-in list are estimates.

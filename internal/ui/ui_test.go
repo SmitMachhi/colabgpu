@@ -61,7 +61,7 @@ func TestRenderStatusAlignmentAndUntruncated(t *testing.T) {
 			t.Fatalf("plain mode emitted ANSI escape sequence")
 		}
 		if !strings.Contains(out, "deepseek-r1-distill-32b-q4") || !strings.Contains(out, "Maya+DF2") {
-			t.Fatalf("expected untruncated model ID and engine: %s", out)
+			t.Fatalf("expected untruncated model ID and runner: %s", out)
 		}
 		if !strings.Contains(out, "G4 · 96 GB VRAM · 176 GB RAM") {
 			t.Fatalf("expected G4 spec header: %s", out)
@@ -74,8 +74,8 @@ func TestRenderStatusIdleFlatline(t *testing.T) {
 	var buf bytes.Buffer
 	RenderStatus(&buf, StatusView{Tier: "SIMULATED", Balance: 0, BurnRate: -1, Color: false})
 	out := buf.String()
-	if !strings.Contains(out, "IDLE · NO GPU") {
-		t.Fatalf("expected idle header: %s", out)
+	if !strings.Contains(out, "NO GPU") {
+		t.Fatalf("expected NO GPU header: %s", out)
 	}
 	assertBoxAligned(t, out)
 }
@@ -95,10 +95,11 @@ func TestRenderAuthHintDoctorAndSnippet(t *testing.T) {
 
 	var doc bytes.Buffer
 	RenderDoctor(&doc, []CheckItem{
-		{Name: "AUTH", Status: "WARN", Detail: "not signed in", Fix: "colabllm login"},
-		{Name: "PORT", Status: "OK", Detail: "127.0.0.1:18100 free"},
+		{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"},
+		{Name: "PORT 18100", Status: "OK", Detail: "127.0.0.1:18100 available"},
 	}, false)
-	if !strings.Contains(doc.String(), "FIX: colabllm login") {
+	assertBoxAligned(t, doc.String())
+	if !strings.Contains(doc.String(), "FIX: run: colabllm login") {
 		t.Fatalf("doctor output missing fix hint: %s", doc.String())
 	}
 

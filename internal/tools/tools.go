@@ -14,13 +14,13 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/ui"
 )
 
-// RunDoctor checks auth, Colab API reachability, ssh, gcloud, and local port availability.
+// RunDoctor checks login, Google Colab reachability, ssh, gcloud, and local port availability.
 func RunDoctor(ctx context.Context, cfg auth.Config, port int) []ui.CheckItem {
 	return []ui.CheckItem{
 		checkAuth(ctx, cfg),
 		checkColabAPI(ctx, cfg.HTTPClient),
-		checkBinary("SSH", "ssh", "install OpenSSH client for local tunneling"),
-		checkBinary("GCLOUD", "gcloud", "optional: install Google Cloud CLI for ADC login"),
+		checkBinary("SSH", "ssh", "install OpenSSH to connect to Colab GPUs", false),
+		checkBinary("GCLOUD", "gcloud", "", true),
 		checkPort(port),
 	}
 }
@@ -29,13 +29,9 @@ func checkAuth(ctx context.Context, cfg auth.Config) ui.CheckItem {
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	if _, err := auth.GetAccessToken(cctx, cfg); err != nil {
-		return ui.CheckItem{
-			Name: "AUTH", Status: "WARN",
-			Detail: "no cached OAuth token or gcloud ADC found",
-			Fix:    "colabllm login (or gcloud auth application-default login)",
-		}
+		return ui.CheckItem{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"}
 	}
-	return ui.CheckItem{Name: "AUTH", Status: "OK", Detail: "access token ready"}
+	return ui.CheckItem{Name: "LOGIN", Status: "OK", Detail: "signed in"}
 }
 
 func checkColabAPI(ctx context.Context, client *http.Client) ui.CheckItem {
@@ -46,24 +42,28 @@ func checkColabAPI(ctx context.Context, client *http.Client) ui.CheckItem {
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodHead, "https://colab.pa.googleapis.com", nil)
 	if err != nil {
-		return ui.CheckItem{Name: "COLAB API", Status: "FAIL", Detail: err.Error()}
+		return ui.CheckItem{Name: "GOOGLE COLAB", Status: "FAIL", Detail: err.Error()}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return ui.CheckItem{
-			Name: "COLAB API", Status: "FAIL",
+			Name: "GOOGLE COLAB", Status: "FAIL",
 			Detail: err.Error(),
-			Fix:    "check internet / proxy access to colab.pa.googleapis.com",
+			Fix:    "check your internet connection or proxy",
 		}
 	}
 	resp.Body.Close()
-	return ui.CheckItem{Name: "COLAB API", Status: "OK", Detail: fmt.Sprintf("reachable (HTTP %d)", resp.StatusCode)}
+	return ui.CheckItem{Name: "GOOGLE COLAB", Status: "OK", Detail: "connected"}
 }
 
-func checkBinary(label, bin, fix string) ui.CheckItem {
+func checkBinary(label, bin, fix string, optional bool) ui.CheckItem {
 	path, err := exec.LookPath(bin)
 	if err != nil {
-		return ui.CheckItem{Name: label, Status: "WARN", Detail: bin + " not found in PATH", Fix: fix}
+		detail := "not installed"
+		if optional {
+			detail = "not installed (optional)"
+		}
+		return ui.CheckItem{Name: label, Status: "WARN", Detail: detail, Fix: fix}
 	}
 	return ui.CheckItem{Name: label, Status: "OK", Detail: path}
 }
@@ -72,13 +72,13 @@ func checkPort(port int) ui.CheckItem {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return ui.CheckItem{Name: fmt.Sprintf("PORT %d", port), Status: "WARN", Detail: addr + " in use", Fix: "pass --port <other>"}
+		return ui.CheckItem{Name: fmt.Sprintf("PORT %d", port), Status: "WARN", Detail: addr + " already in use", Fix: "use --port <number>"}
 	}
 	_ = ln.Close()
-	return ui.CheckItem{Name: fmt.Sprintf("PORT %d", port), Status: "OK", Detail: addr + " free"}
+	return ui.CheckItem{Name: fmt.Sprintf("PORT %d", port), Status: "OK", Detail: addr + " available"}
 }
 
-// Snippet builds copy-paste export/CLI setup lines for coding harnesses.
+// Snippet builds copy-paste export/CLI setup lines for coding tools.
 func Snippet(modelID, tool string, port int) (string, []string, error) {
 	if port <= 0 {
 		port = 18100
@@ -99,9 +99,9 @@ func Snippet(modelID, tool string, port int) (string, []string, error) {
 		lines = append(lines, openaiLines(base, modelID, "codex --model ")...)
 		lines = append(lines, "", "# OpenCode")
 		lines = append(lines, openaiLines(base, modelID, "opencode -m ")...)
-		return "ALL HARNESSES", lines, nil
+		return "ALL TOOLS", lines, nil
 	default:
-		return "", nil, fmt.Errorf("unknown tool %q (use claude, codex, opencode, or all)", tool)
+		return "", nil, fmt.Errorf("unknown tool %q (choose: claude, codex, opencode, or all)", tool)
 	}
 }
 

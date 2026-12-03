@@ -23,7 +23,7 @@ const (
 )
 
 // ErrNotAuthenticated is returned when no env token, cache, or ADC exists.
-var ErrNotAuthenticated = errors.New("not authenticated: run `colabllm login` or `gcloud auth application-default login` with colaboratory scope")
+var ErrNotAuthenticated = errors.New("not signed in (run: colabllm login)")
 
 // Config configures token resolution and OAuth login without global state.
 type Config struct {

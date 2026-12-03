@@ -17,7 +17,7 @@ func TestSnippetFlagsAfterPositionalArg(t *testing.T) {
 	if !strings.Contains(got, "CLAUDE CODE") {
 		t.Fatalf("expected CLAUDE CODE header, got:\n%s", got)
 	}
-	if strings.Contains(got, "ALL HARNESSES") || strings.Contains(got, "CODEX") {
+	if strings.Contains(got, "ALL TOOLS") || strings.Contains(got, "CODEX") {
 		t.Fatalf("tool flag after model was ignored, got:\n%s", got)
 	}
 }

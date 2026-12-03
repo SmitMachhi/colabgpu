@@ -17,7 +17,7 @@ func TestSnippetModes(t *testing.T) {
 		{"claude", "CLAUDE CODE", "export ANTHROPIC_BASE_URL=http://127.0.0.1:18100"},
 		{"codex", "CODEX", "codex --model glm-5.3-flash-2.51bpw"},
 		{"opencode", "OPENCODE", "opencode -m glm-5.3-flash-2.51bpw"},
-		{"all", "ALL HARNESSES", "# OpenCode"},
+		{"all", "ALL TOOLS", "# OpenCode"},
 	} {
 		title, lines, err := Snippet("glm-5.3-flash-2.51bpw", tc.tool, 18100)
 		if err != nil {
@@ -46,7 +46,7 @@ func TestRunDoctor(t *testing.T) {
 	if len(checks) != 5 {
 		t.Fatalf("len(checks) = %d, want 5", len(checks))
 	}
-	if checks[0].Name != "AUTH" || checks[0].Status != "OK" {
-		t.Fatalf("AUTH check = %+v, want OK", checks[0])
+	if checks[0].Name != "LOGIN" || checks[0].Status != "OK" {
+		t.Fatalf("LOGIN check = %+v, want OK", checks[0])
 	}
 }

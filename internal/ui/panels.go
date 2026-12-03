@@ -1,4 +1,4 @@
-// panels.go renders usage, auth hints, diagnostics, and snippets in the TE OLED style.
+// panels.go renders usage, auth hints, diagnostics, and snippets.
 package ui
 
 import (
@@ -12,7 +12,7 @@ type CheckItem struct {
 	Name, Status, Detail, Fix string
 }
 
-// RenderUsage prints the TE-styled CLI help screen.
+// RenderUsage prints the CLI help screen.
 func RenderUsage(w io.Writer, version string, color bool) {
 	p := NewPalette(color)
 	c := NewCanvas(20, 3)
@@ -22,19 +22,19 @@ func RenderUsage(w io.Writer, version string, color bool) {
 
 	fmt.Fprintln(w, TopBorder(p, "COLABLLM "+version, ""))
 	cmds := []string{
-		p.White + p.Bold + "Run open LLMs on your Google AI Colab GPUs." + p.Reset,
-		p.Orange + "status  " + p.Reset + "[--gpu G4 --cu 200]  Plan, CU & matching LLMs",
-		p.Orange + "status  " + p.Reset + "[--all]              Full catalog across GPUs",
+		p.White + p.Bold + "Run open LLMs on the GPUs in your Google AI plan." + p.Reset,
+		p.Orange + "status " + p.Reset + "[--gpu G4 --cu 200]  Preview GPUs & models",
+		p.Orange + "status " + p.Reset + "[--all]              Show all models",
 	}
 	for i := 0; i < 3; i++ {
 		fmt.Fprintln(w, BoxRow(p, PadRight(p.Cyan+wave[i]+p.Reset, 22)+cmds[i]))
 	}
 	fmt.Fprintln(w, MidBorder(p, "COMMANDS"))
 	more := []struct{ cmd, desc string }{
-		{"login   [--oauth-config]", "Sign in with Google OAuth2 PKCE"},
-		{"snippet <model> [--tool]", "Print Claude Code, Codex, or OpenCode setup"},
-		{"doctor  [--port 18100]", "Check auth, Colab API, ssh, and local port"},
-		{"version", "Print CLI version (pass --plain for raw ASCII)"},
+		{"login   [--oauth-config]", "Sign in with your Google account"},
+		{"snippet <model> [--tool]", "Print setup for Claude Code, Codex, OpenCode"},
+		{"doctor  [--port 18100]", "Check login, connection, and local setup"},
+		{"version", "Show version"},
 	}
 	for _, m := range more {
 		fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %s%-25s%s %s", p.Orange, m.cmd, p.Reset, m.desc)))
@@ -42,24 +42,24 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintln(w, BottomBorder(p))
 }
 
-// RenderAuthHint prints a clean prompt when `status` runs unauthenticated.
+// RenderAuthHint prints a clear prompt when `status` runs unauthenticated.
 func RenderAuthHint(w io.Writer, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // SIGN IN", "[▲ AUTH]"))
-	fmt.Fprintln(w, BoxRow(p, "Sign in with one of these options:"))
-	fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %s1.%s colabllm login", p.Orange, p.Reset)))
-	fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %s2.%s gcloud auth application-default login (with colaboratory scope)", p.Orange, p.Reset)))
-	fmt.Fprintln(w, BoxRow(p, p.Slate+"Offline preview: colabllm status --gpu T4,L4,A100,G4 --cu 200"+p.Reset))
+	fmt.Fprintln(w, TopBorder(p, "SIGN IN", ""))
+	fmt.Fprintln(w, BoxRow(p, "You are not signed in yet. Run:"))
+	fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %scolabllm login%s", p.Orange, p.Reset)))
+	fmt.Fprintln(w, BoxRow(p, "Or preview offline without signing in:"))
+	fmt.Fprintln(w, BoxRow(p, p.Slate+"  colabllm status --gpu T4,L4,A100,G4 --cu 200"+p.Reset))
 	fmt.Fprintln(w, BottomBorder(p))
 }
 
-// RenderDoctor draws the diagnostics screen with OK/WARN/FAIL badges.
+// RenderDoctor draws the setup check screen with OK/WARN/FAIL badges.
 func RenderDoctor(w io.Writer, checks []CheckItem, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // DOCTOR", "[CHECK]"))
+	fmt.Fprintln(w, TopBorder(p, "SETUP CHECK", ""))
 	for _, ch := range checks {
 		badge := statusBadge(p, ch.Status)
-		fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("%s  %s%-11s%s %s", badge, p.White+p.Bold, ch.Name, p.Reset, trimStr(ch.Detail, 52))))
+		fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("%s  %s%-12s%s %s", badge, p.White+p.Bold, ch.Name, p.Reset, trimStr(ch.Detail, 51))))
 		if ch.Fix != "" {
 			fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("          %sFIX:%s %s", p.Orange, p.Reset, trimStr(ch.Fix, 58))))
 		}
@@ -78,10 +78,10 @@ func statusBadge(p Palette, status string) string {
 	}
 }
 
-// RenderSnippet prints a TE header followed by raw copy-pasteable shell commands.
+// RenderSnippet prints a header followed by raw copy-pasteable shell commands.
 func RenderSnippet(w io.Writer, modelID, title string, lines []string, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "SNIPPET // "+title, "["+trimStr(modelID, 22)+"]"))
+	fmt.Fprintln(w, TopBorder(p, "SETUP · "+title, "["+trimStr(modelID, 22)+"]"))
 	for _, line := range lines {
 		fmt.Fprintln(w, line)
 	}

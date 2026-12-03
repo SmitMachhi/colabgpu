@@ -74,7 +74,7 @@ func runLogin(ctx context.Context, args []string, out io.Writer) error {
 		if st, err := colab.FetchAccountStatus(ctx, cfg.HTTPClient, colab.UserInfoURL, colab.CCUInfoURL, tok); err != nil {
 			fmt.Fprintf(out, "Login succeeded, but account check returned: %v\n", err)
 		} else {
-			fmt.Fprintf(out, "Verified: tier=%s, balance=%.2f CU, gpus=%s\n", st.UserInfo.SubscriptionTier, st.EffectiveBalance(), strings.Join(st.EligibleGPUs(), ","))
+			fmt.Fprintf(out, "Signed in: plan=%s, units=%.1f CU, gpus=%s\n", st.UserInfo.SubscriptionTier, st.EffectiveBalance(), strings.Join(st.EligibleGPUs(), ","))
 		}
 	}
 	return nil
@@ -83,7 +83,7 @@ func runLogin(ctx context.Context, args []string, out io.Writer) error {
 func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	raw := fs.Bool("raw", false, "Print raw JSON from Google Colab endpoints")
-	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
+	plain := fs.Bool("plain", false, "Plain text output without colors")
 	all := fs.Bool("all", false, "Show all curated models in the catalog")
 	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
 	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
@@ -141,7 +141,7 @@ func printLiveStatus(out, errOut io.Writer, st colab.AccountStatus, color, raw b
 
 func runDoctor(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
+	plain := fs.Bool("plain", false, "Plain text output without colors")
 	port := fs.Int("port", 18100, "Local port to check for tunneling")
 	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
 	if err := fs.Parse(args); err != nil {
@@ -153,8 +153,8 @@ func runDoctor(ctx context.Context, args []string, out io.Writer) error {
 
 func runSnippet(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("snippet", flag.ContinueOnError)
-	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
-	tool := fs.String("tool", "all", "Target harness: claude, codex, opencode, or all")
+	plain := fs.Bool("plain", false, "Plain text output without colors")
+	tool := fs.String("tool", "all", "Target tool: claude, codex, opencode, or all")
 	port := fs.Int("port", 18100, "Local tunnel port")
 	ordered := reorderFlags(args, map[string]bool{"tool": true, "port": true})
 	if err := fs.Parse(ordered); err != nil {

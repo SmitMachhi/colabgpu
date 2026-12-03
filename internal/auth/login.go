@@ -42,10 +42,7 @@ func resolveOAuthConfigPath(cfg Config) (string, error) {
 		}
 	}
 	dir, _ := defaultConfigDir()
-	return "", fmt.Errorf(
-		"no OAuth client config found.\nSave a Google OAuth Desktop JSON to %s and rerun `colabllm login`,\nor run: gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory",
-		filepath.Join(dir, "oauth.json"),
-	)
+	return "", fmt.Errorf("no Google login config found at %s (see README Authentication section)", filepath.Join(dir, "oauth.json"))
 }
 
 func loadOAuthClientConfig(path string) (oauthClientConfig, error) {
@@ -94,7 +91,7 @@ func oauthCallbackMux(state string, codeCh chan<- string, errCh chan<- error) ht
 			errCh <- errors.New("oauth callback invalid state or missing code")
 			return
 		}
-		_, _ = io.WriteString(w, "colabllm login complete. Return to your terminal.\n")
+		_, _ = io.WriteString(w, "Signed in. You can close this tab and return to your terminal.\n")
 		codeCh <- q.Get("code")
 	})
 	return mux
