@@ -27,6 +27,7 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 	query := fs.String("query", "", "Filter Hugging Face search (with --hf)")
 	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
 	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
+	refresh := fs.Bool("refresh", false, "Re-probe eligible GPUs instead of reading cache")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -55,6 +56,7 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 		}
 		return err
 	}
+	st.EligibleGPUs, _ = c.DiscoverGPUs(ctx, st, colab.DefaultGPUCachePath(), *refresh)
 	printLiveStatus(ctx, out, st, *hfFlag, *query, color, *raw)
 	return nil
 }
@@ -110,6 +112,7 @@ func fetchHFRows(ctx context.Context, gpuCodes []string, query string) ([]ui.HFM
 			Size:   fmt.Sprintf("%.1f GB", m.SizeGB),
 			Format: m.Format,
 			Fit:    m.FitKind,
+			EstTPS: m.EstTPS,
 		})
 	}
 	return rows, nil

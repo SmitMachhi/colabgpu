@@ -40,7 +40,7 @@ func TestRenderStatusStrongestFirstAndHF(t *testing.T) {
 			Tier: "SIMULATED", Balance: 200,
 			EligibleCodes: codes, Matches: matches,
 			ShowHF: true,
-			HFRows: []HFModelRow{{ID: "prism-ml/Ternary-27B-GGUF", GPU: "T4", Size: "9.0 GB", Format: "GGUF", Fit: "GPU"}},
+			HFRows: []HFModelRow{{ID: "prism-ml/Ternary-27B-GGUF", GPU: "T4", Size: "9.0 GB", Format: "GGUF", Fit: "GPU", EstTPS: 24}},
 			Color:  color,
 		})
 		out := buf.String()
@@ -55,7 +55,7 @@ func TestRenderStatusStrongestFirstAndHF(t *testing.T) {
 			"UNITS LEFT", "simulated", "BEST GPU", "RUN TIME",
 			"INCLUDED GPUS", "UNITS/HR",
 			"glm-5.3-flash-2.51bpw", "deepseek-r1-distill-32b-q4",
-			"HUGGING FACE", "RUNS ON", "prism-ml/Ternary-27B-GGUF",
+			"HUGGING FACE", "EST SPEED", "~ 24 tok/s", "prism-ml/Ternary-27B-GGUF",
 			"colabllm run glm-5.3-flash-2.51bpw --dry-run",
 		} {
 			if !strings.Contains(out, want) {
@@ -133,5 +133,15 @@ func TestRenderPanels(t *testing.T) {
 	}
 	if !strings.Contains(snip.String(), "export ANTHROPIC_BASE_URL=http://127.0.0.1:18100") {
 		t.Fatalf("snippet missing URL: %s", snip.String())
+	}
+
+	var pickBuf bytes.Buffer
+	RenderPicker(&pickBuf, "SIMULATED", 200, []string{"T4", "G4"}, []PickerItem{
+		{ID: "Qwen/Qwen3-32B-Instruct-GGUF", GPU: "G4", Size: "18.6 GB", Format: "GGUF", Fit: "GPU", Hours: "19.9 hrs", EstTPS: 66},
+	}, "", false)
+	for _, want := range []string{"[PREVIEW]", "PICK A MODEL", "01", "Qwen/Qwen3-32B-Instruct-GGUF", "~ 66 tok/s", "19.9 hrs"} {
+		if !strings.Contains(pickBuf.String(), want) {
+			t.Fatalf("picker missing %q:\n%s", want, pickBuf.String())
+		}
 	}
 }

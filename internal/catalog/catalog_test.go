@@ -100,3 +100,26 @@ func TestLookupModel(t *testing.T) {
 		t.Fatal("expected LookupModel to return false for unknown ID")
 	}
 }
+
+func TestEstimateTPS(t *testing.T) {
+	t4, _ := LookupGPU("T4")
+	g4, _ := LookupGPU("G4")
+	a100, _ := LookupGPU("A100")
+	h100, _ := LookupGPU("H100")
+
+	if got := EstimateTPS(t4, 9, "GPU"); got != 24 {
+		t.Fatalf("EstimateTPS(T4, 9GB, GPU) = %d, want 24", got)
+	}
+	if got := EstimateTPS(g4, 20, "GPU"); got != 61 {
+		t.Fatalf("EstimateTPS(G4, 20GB, GPU) = %d, want 61", got)
+	}
+	if got := EstimateTPS(a100, 42, "GPU"); got != 33 {
+		t.Fatalf("EstimateTPS(A100, 42GB, GPU) = %d, want 33", got)
+	}
+	if got := EstimateTPS(h100, 42, "GPU"); got != 54 {
+		t.Fatalf("EstimateTPS(H100, 42GB, GPU) = %d, want 54", got)
+	}
+	if got := EstimateTPS(g4, 100, "GPU+RAM"); got != 5 {
+		t.Fatalf("EstimateTPS(G4, 100GB, GPU+RAM) = %d, want 5", got)
+	}
+}

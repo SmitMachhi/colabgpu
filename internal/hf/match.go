@@ -2,13 +2,14 @@
 package hf
 
 import (
+	"math"
 	"sort"
 	"strings"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
 
-// FitMatch pairs a Hugging Face model with the best-value eligible GPU.
+// FitMatch pairs a Hugging Face model with the best-value eligible GPU and estimated speed.
 type FitMatch struct {
 	ID        string
 	ParamsB   float64
@@ -17,11 +18,13 @@ type FitMatch struct {
 	Format    string
 	FitKind   string
 	BestGPU   catalog.GPU
+	EstTPS    int
+	Score     float64
 	Downloads int
 	Trending  float64
 }
 
-// MatchHardware filters Hugging Face models that fit the given eligible GPUs.
+// MatchHardware filters Hugging Face models that fit the given eligible GPUs, ranked Best -> Worst.
 func MatchHardware(models []Model, eligibleGPUCodes []string, maxResults int) []FitMatch {
 	gpus := resolveGPUs(eligibleGPUCodes)
 	if len(gpus) == 0 {
@@ -37,11 +40,8 @@ func MatchHardware(models []Model, eligibleGPUCodes []string, maxResults int) []
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].FitKind != out[j].FitKind {
-			return out[i].FitKind == "GPU"
-		}
-		if out[i].Trending != out[j].Trending {
-			return out[i].Trending > out[j].Trending
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
 		}
 		return out[i].Downloads > out[j].Downloads
 	})
@@ -64,16 +64,16 @@ func resolveGPUs(codes []string) []catalog.GPU {
 }
 
 func matchOne(m Model, gpus []catalog.GPU) (FitMatch, bool) {
-	if isUnsupported(m) {
+	if hasAnyKeyword(m, []string{"mlx", "coreml", "onnx", "openvino"}, true) {
 		return FitMatch{}, false
 	}
 	paramsB, sizeGB, ctxK, format, ok := estimateModelSize(m)
-	if !ok || paramsB < 1.0 {
+	if !ok || paramsB < 2.0 {
 		return FitMatch{}, false
 	}
-	moe := isMoE(m)
+	moe := hasAnyKeyword(m, []string{"moe", "-a", "mixtral", "deepseek-v", "glm-5"}, false)
 	var bestGPU catalog.GPU
-	bestFit := ""
+	bestFit, bestTPS := "", 0
 	for _, g := range gpus {
 		fit := ""
 		if sizeGB*1.15 <= float64(g.VRAMGB) {
@@ -84,14 +84,52 @@ func matchOne(m Model, gpus []catalog.GPU) (FitMatch, bool) {
 		if fit == "" {
 			continue
 		}
-		if bestFit == "" || (bestFit != "GPU" && fit == "GPU") || (fit == bestFit && g.CUPerHour < bestGPU.CUPerHour) {
-			bestGPU, bestFit = g, fit
+		tps := catalog.EstimateTPS(g, sizeGB, fit)
+		if betterFit(fit, bestFit, tps, bestTPS, g.CUPerHour, bestGPU.CUPerHour) {
+			bestGPU, bestFit, bestTPS = g, fit, tps
 		}
 	}
 	if bestFit == "" {
 		return FitMatch{}, false
 	}
-	return FitMatch{m.ID, paramsB, sizeGB, ctxK, format, bestFit, bestGPU, m.Downloads, m.TrendingScore}, true
+	score := rankScore(m, paramsB, bestFit, bestTPS)
+	return FitMatch{m.ID, paramsB, sizeGB, ctxK, format, bestFit, bestGPU, bestTPS, score, m.Downloads, m.TrendingScore}, true
+}
+
+func betterFit(candFit, bestFit string, candTPS, bestTPS int, candCU, bestCU float64) bool {
+	if bestFit == "" {
+		return true
+	}
+	if candFit != bestFit {
+		return candFit == "GPU"
+	}
+	candFast, bestFast := candTPS >= 25, bestTPS >= 25
+	if candFast != bestFast {
+		return candFast
+	}
+	if candFast {
+		return candCU < bestCU
+	}
+	if candTPS != bestTPS {
+		return candTPS > bestTPS
+	}
+	return candCU < bestCU
+}
+
+func rankScore(m Model, paramsB float64, fitKind string, tps int) float64 {
+	score := math.Log2(paramsB+1)*12.0 + math.Min(float64(tps), 80.0)*0.25
+	score += math.Log10(float64(m.Downloads)+10)*4.0 + math.Log10(math.Max(m.TrendingScore, 0)+10)*6.0
+	if fitKind == "GPU" {
+		score += 40.0
+	}
+	low := strings.ToLower(m.ID)
+	for _, kw := range []string{"instruct", "coder", "chat", "-it", "r1", "thinking", "flash"} {
+		if strings.Contains(low, kw) {
+			score += 8.0
+			break
+		}
+	}
+	return score
 }
 
 func estimateModelSize(m Model) (float64, float64, int, string, bool) {
@@ -118,55 +156,37 @@ func safetensorsNativeGB(st *SafetensorsInfo) (float64, string) {
 	for dtype, count := range st.Parameters {
 		u := strings.ToUpper(dtype)
 		bpp := 2.0
-		switch {
-		case u == "F32":
+		if u == "F32" {
 			bpp = 4.0
-		case strings.Contains(u, "8"):
-			bpp = 1.0
-			hasFP8 = true
-		case strings.Contains(u, "4"):
-			bpp = 0.5
-			has4Bit = true
+		} else if strings.Contains(u, "8") {
+			bpp, hasFP8 = 1.0, true
+		} else if strings.Contains(u, "4") {
+			bpp, has4Bit = 0.5, true
 		}
 		totalBytes += float64(count) * bpp
 	}
 	if totalBytes <= 0 {
 		totalBytes = float64(st.Total) * 2
 	}
-	fmtLabel := "BF16"
 	if has4Bit {
-		fmtLabel = "4-bit"
-	} else if hasFP8 {
-		fmtLabel = "FP8"
+		return totalBytes / 1e9, "4-bit"
 	}
-	return totalBytes / 1e9, fmtLabel
+	if hasFP8 {
+		return totalBytes / 1e9, "FP8"
+	}
+	return totalBytes / 1e9, "BF16"
 }
 
-func isUnsupported(m Model) bool {
-	lowerID := strings.ToLower(m.ID)
-	for _, bad := range []string{"mlx", "coreml", "onnx", "openvino"} {
-		if strings.Contains(lowerID, bad) {
+func hasAnyKeyword(m Model, kws []string, exactTagOnly bool) bool {
+	low := strings.ToLower(m.ID)
+	for _, kw := range kws {
+		if strings.Contains(low, kw) {
 			return true
 		}
 		for _, tag := range m.Tags {
-			if strings.EqualFold(tag, bad) {
+			if strings.EqualFold(tag, kw) && (exactTagOnly || kw == "moe") {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-func isMoE(m Model) bool {
-	lowerID := strings.ToLower(m.ID)
-	for _, kw := range []string{"moe", "-a", "mixtral", "deepseek-v", "glm-5"} {
-		if strings.Contains(lowerID, kw) {
-			return true
-		}
-	}
-	for _, tag := range m.Tags {
-		if strings.EqualFold(tag, "moe") {
-			return true
 		}
 	}
 	return false

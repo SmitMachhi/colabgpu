@@ -21,6 +21,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintln(w, rule(p))
 	fmt.Fprintln(w, "  "+p.Orange+"COMMANDS"+p.Reset)
 	cmds := []struct{ cmd, desc string }{
+		{"pick    [--gpu ... --dry-run]", "Pick a ranked model and launch it right away"},
 		{"status  [--hf] [--gpu ...]", "Show your plan, GPUs, and matching models"},
 		{"run     <model> [--gpu ...]", "Start a Colab GPU and serve a model locally"},
 		{"stop    [--session name]", "Stop a running Colab GPU session"},
@@ -29,7 +30,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 		{"doctor  [--port 18100]", "Check Colab CLI, login, ssh, and local port"},
 	}
 	for _, c := range cmds {
-		fmt.Fprintf(w, "  %s%-28s%s %s\n", p.Cyan, c.cmd, p.Reset, c.desc)
+		fmt.Fprintf(w, "  %s%-30s%s %s\n", p.Cyan, c.cmd, p.Reset, c.desc)
 	}
 	fmt.Fprintln(w, rule(p))
 	fmt.Fprintf(w, "  %sNEXT%s  colabllm status --gpu T4,L4,A100,G4 --cu 200\n\n", p.Orange+p.Bold, p.Reset)

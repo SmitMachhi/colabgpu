@@ -79,8 +79,29 @@ func resolveRunnerAndGPU(id, gpuOverride string) (runner, remoteCmd, gpu string)
 		cmd := fmt.Sprintf("llama-server -hf %s --host 127.0.0.1 --port 8000 -c 32768 --jinja", id)
 		return "llama.cpp", cmd, gpu
 	}
-	cmd := fmt.Sprintf("vllm serve %s --host 127.0.0.1 --port 8000 --enable-auto-tool-choice", id)
+	cmd := fmt.Sprintf("command -v vllm >/dev/null || pip install -q vllm; vllm serve %s --host 127.0.0.1 --port 8000 --enable-auto-tool-choice", id)
 	return "vLLM", cmd, gpu
+}
+
+// FallbackGPUs orders primary first followed by other eligible GPUs with at least minVRAM GB.
+func FallbackGPUs(primary string, eligible []string, minVRAM int) []string {
+	var out []string
+	seen := make(map[string]bool)
+	if p := strings.ToUpper(strings.TrimSpace(primary)); p != "" {
+		seen[p] = true
+		out = append(out, p)
+	}
+	for _, c := range eligible {
+		u := strings.ToUpper(strings.TrimSpace(c))
+		if u == "" || seen[u] {
+			continue
+		}
+		if g, ok := catalog.LookupGPU(u); ok && g.VRAMGB >= minVRAM {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 func cheapestFittingGPU(modelID string) string {
@@ -96,7 +117,7 @@ func presetServeCmd(spec catalog.ModelSpec) string {
 	ctx := spec.ContextK * 1024
 	switch spec.Engine {
 	case "vLLM":
-		return fmt.Sprintf("vllm serve %s --host 127.0.0.1 --port 8000 --max-model-len %d --enable-auto-tool-choice", spec.HFRepo, ctx)
+		return fmt.Sprintf("command -v vllm >/dev/null || pip install -q vllm; vllm serve %s --host 127.0.0.1 --port 8000 --max-model-len %d --enable-auto-tool-choice", spec.HFRepo, ctx)
 	case "llama.cpp":
 		return fmt.Sprintf("llama-server -hf %s --host 127.0.0.1 --port 8000 -c %d --jinja", spec.HFRepo, ctx)
 	default:

@@ -9,7 +9,7 @@ import (
 
 func TestSnippetFlagsAndShell(t *testing.T) {
 	var shOut, shErr bytes.Buffer
-	if err := run(context.Background(), []string{"snippet", "glm-5.3-flash-2.51bpw", "--tool", "claude", "--shell", "sh", "--plain"}, &shOut, &shErr); err != nil {
+	if err := run(context.Background(), []string{"snippet", "glm-5.3-flash-2.51bpw", "--tool", "claude", "--shell", "sh", "--plain"}, strings.NewReader(""), &shOut, &shErr); err != nil {
 		t.Fatalf("run snippet sh failed: %v", err)
 	}
 	got := shOut.String()
@@ -21,7 +21,7 @@ func TestSnippetFlagsAndShell(t *testing.T) {
 	}
 
 	var pwOut, pwErr bytes.Buffer
-	if err := run(context.Background(), []string{"snippet", "glm-5.3-flash-2.51bpw", "--tool", "claude", "--shell", "pwsh", "--plain"}, &pwOut, &pwErr); err != nil {
+	if err := run(context.Background(), []string{"snippet", "glm-5.3-flash-2.51bpw", "--tool", "claude", "--shell", "pwsh", "--plain"}, strings.NewReader(""), &pwOut, &pwErr); err != nil {
 		t.Fatalf("run snippet pwsh failed: %v", err)
 	}
 	if !strings.Contains(pwOut.String(), `$env:ANTHROPIC_BASE_URL="http://127.0.0.1:18100"`) {
@@ -31,7 +31,7 @@ func TestSnippetFlagsAndShell(t *testing.T) {
 
 func TestRunDryRunAndUnknownCommand(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := run(context.Background(), []string{"status", "--gpu", "RTX4090", "--cu", "-5", "--plain"}, &out, &errOut); err != nil {
+	if err := run(context.Background(), []string{"status", "--gpu", "RTX4090", "--cu", "-5", "--plain"}, strings.NewReader(""), &out, &errOut); err != nil {
 		t.Fatalf("status preview failed: %v", err)
 	}
 	got := out.String()
@@ -40,7 +40,7 @@ func TestRunDryRunAndUnknownCommand(t *testing.T) {
 	}
 
 	var vllmOut, vllmErr bytes.Buffer
-	if err := run(context.Background(), []string{"run", "qwen3-coder-70b-q4", "--dry-run", "--plain"}, &vllmOut, &vllmErr); err != nil {
+	if err := run(context.Background(), []string{"run", "qwen3-coder-70b-q4", "--dry-run", "--plain"}, strings.NewReader(""), &vllmOut, &vllmErr); err != nil {
 		t.Fatalf("dry-run qwen3-coder-70b-q4 failed: %v", err)
 	}
 	for _, want := range []string{"[DRY RUN]", "colab new -s colabllm --gpu G4", "vllm serve Qwen/Qwen3-Coder-70B-Instruct", "127.0.0.1:18100:127.0.0.1:8000", "colab stop -s colabllm"} {
@@ -50,7 +50,7 @@ func TestRunDryRunAndUnknownCommand(t *testing.T) {
 	}
 
 	var t4Out, t4Err bytes.Buffer
-	if err := run(context.Background(), []string{"run", "qwen2.5-coder-14b-q4", "--dry-run", "--plain"}, &t4Out, &t4Err); err != nil {
+	if err := run(context.Background(), []string{"run", "qwen2.5-coder-14b-q4", "--dry-run", "--plain"}, strings.NewReader(""), &t4Out, &t4Err); err != nil {
 		t.Fatalf("dry-run qwen2.5-coder-14b-q4 failed: %v", err)
 	}
 	if !strings.Contains(t4Out.String(), "GPU: T4") || !strings.Contains(t4Out.String(), "llama-server") {
@@ -58,11 +58,32 @@ func TestRunDryRunAndUnknownCommand(t *testing.T) {
 	}
 
 	var badOut, badErr bytes.Buffer
-	err := run(context.Background(), []string{"bogus"}, &badOut, &badErr)
+	err := run(context.Background(), []string{"bogus"}, strings.NewReader(""), &badOut, &badErr)
 	if err == nil || !strings.Contains(err.Error(), `unknown command "bogus"`) {
 		t.Fatalf("expected unknown command error, got %v", err)
 	}
 	if badOut.Len() != 0 || badErr.Len() != 0 {
 		t.Fatalf("unknown command should not dump usage wall, got out=%q err=%q", badOut.String(), badErr.String())
+	}
+}
+
+func TestPickInteractiveAndQuit(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run(context.Background(), []string{"pick", "--gpu", "T4,L4,A100,G4", "--cu", "200", "--plain"}, strings.NewReader("1\n"), &out, &errOut); err != nil {
+		t.Fatalf("pick failed: %v", err)
+	}
+	got := out.String()
+	for _, want := range []string{"PICK A MODEL", "01", "tok/s", "Pick [1-", "[DRY RUN]", "colab new -s colabllm"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("pick output missing %q:\n%s", want, got)
+		}
+	}
+
+	var qOut, qErr bytes.Buffer
+	if err := run(context.Background(), []string{"pick", "--gpu", "T4", "--cu", "100", "--plain"}, strings.NewReader("q\n"), &qOut, &qErr); err != nil {
+		t.Fatalf("pick quit failed: %v", err)
+	}
+	if strings.Contains(qOut.String(), "[DRY RUN]") {
+		t.Fatalf("expected quit to skip launch plan:\n%s", qOut.String())
 	}
 }

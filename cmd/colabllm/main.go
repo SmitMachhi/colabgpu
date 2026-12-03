@@ -22,7 +22,7 @@ const version = "v0.1.0"
 var errAuthHandled = errors.New("")
 
 func main() {
-	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr); err != nil {
+	if err := run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		if !errors.Is(err, errAuthHandled) {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		}
@@ -30,8 +30,15 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, args []string, out, errOut io.Writer) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
+	if len(args) == 0 {
+		if isInteractive(in) {
+			return runPick(ctx, nil, in, out, errOut)
+		}
+		ui.RenderUsage(out, version, ui.UseColor(out, false))
+		return nil
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		ui.RenderUsage(out, version, ui.UseColor(out, false))
 		return nil
 	}
@@ -39,6 +46,8 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	case "version", "-v", "--version":
 		fmt.Fprintf(out, "colabllm %s\n", version)
 		return nil
+	case "pick":
+		return runPick(ctx, args[1:], in, out, errOut)
 	case "login":
 		return runLogin(ctx, args[1:], out, errOut)
 	case "status":
@@ -54,6 +63,15 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	default:
 		return fmt.Errorf("unknown command %q (run \"colabllm help\" for commands)", args[0])
 	}
+}
+
+func isInteractive(in io.Reader) bool {
+	f, ok := in.(*os.File)
+	if !ok {
+		return false
+	}
+	fi, err := f.Stat()
+	return err == nil && (fi.Mode()&os.ModeCharDevice) != 0
 }
 
 func runLogin(ctx context.Context, args []string, out, errOut io.Writer) error {

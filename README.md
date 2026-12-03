@@ -6,7 +6,7 @@ Single binary · Zero third-party dependencies ([Go stdlib only](go.mod)) · Ver
 
 ![colabllm terminal preview](docs/preview.svg)
 
-Google AI Pro and Ultra plans include Colab Compute Units (up to 96 GB RTX PRO 6000 Blackwell `G4` GPUs). `colabllm` picks the right model for your GPUs, launches it over Google's official [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli), and forwards it to `127.0.0.1` for Claude Code, Codex, and OpenCode.
+Google AI Pro and Ultra plans include Colab Compute Units (up to 96 GB RTX PRO 6000 Blackwell `G4` GPUs). Run `colabllm` to check your account's exact GPUs, rank the best fitting Hugging Face models with estimated `~tok/s` speed and remaining hours, pick `[1-10]`, and launch over Google's official [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) to `127.0.0.1` for Claude Code, Codex, and OpenCode.
 
 ## Install
 
@@ -31,6 +31,7 @@ gh attestation verify colabllm_windows_amd64.exe --repo SmitMachhi/colabllm
 ## Try it (no sign-in required)
 
 ```sh
+colabllm pick --gpu T4,L4,A100,G4 --cu 200
 colabllm status --gpu T4,L4,A100,G4 --cu 200
 colabllm run qwen3-coder-70b-q4 --dry-run
 ```
@@ -45,6 +46,7 @@ colabllm run qwen3-coder-70b-q4 --dry-run
 
 | Command | What it does |
 |---|---|
+| `colabllm` / `colabllm pick` | Check your GPUs, rank Best → Worst models (`~tok/s`), pick & launch |
 | `colabllm status [--hf] [--gpu ...]` | Show your plan, GPUs, and matching models |
 | `colabllm run <model> [--gpu ...]` | Start a Colab GPU and serve a model locally |
 | `colabllm stop [--session name]` | Stop a running Colab GPU session |
@@ -60,12 +62,10 @@ colabllm run qwen3-coder-70b-q4 --dry-run
 uv tool install google-colab-cli
 ```
 
-2. Sign in and launch a model:
+2. Launch in one flow (signs in, checks your exact GPUs, lets you pick `1-10`, and serves locally):
 
 ```sh
-colabllm login
-colabllm status
-colabllm run qwen3-coder-70b-q4
+colabllm
 ```
 
 *(On Windows, offline `--gpu` preview, `--hf` discovery, `--dry-run`, and `snippet` work natively; live GPU sessions require WSL because `google-colab-cli` supports macOS/Linux.)*
@@ -75,12 +75,12 @@ colabllm run qwen3-coder-70b-q4
 ```
 colabllm/
 ├── .github/workflows/     Verified release builds & build attestations
-├── cmd/colabllm/          CLI entrypoint, status, run, and stop
+├── cmd/colabllm/          CLI entrypoint, picker, status, run, and stop
 ├── docs/                  Terminal preview SVG
 ├── internal/
-│   ├── catalog/           GPU and model matcher
-│   ├── colab/             Official google-colab-cli wrapper & launch planner
-│   ├── hf/                Hugging Face discovery and fit check
+│   ├── catalog/           GPU bandwidth/TPS physics and built-in matcher
+│   ├── colab/             Official google-colab-cli wrapper, GPU probe, launch planner
+│   ├── hf/                2-slice Hugging Face discovery and Best -> Worst ranking
 │   ├── tools/             Setup checks and tool configs
 │   └── ui/                Terminal layout and TrueColor theme
 ├── AGENTS.md

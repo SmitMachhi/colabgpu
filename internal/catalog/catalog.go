@@ -3,16 +3,18 @@
 package catalog
 
 import (
+	"math"
 	"sort"
 	"strings"
 )
 
 type GPU struct {
-	Code      string
-	Name      string
-	VRAMGB    int
-	RAMGB     int
-	CUPerHour float64
+	Code         string
+	Name         string
+	VRAMGB       int
+	RAMGB        int
+	CUPerHour    float64
+	BandwidthGBs float64
 }
 
 type ModelSpec struct {
@@ -58,11 +60,11 @@ func DescribePlan(tier string, balance float64) PlanInfo {
 
 func gpuCatalog() []GPU {
 	return []GPU{
-		{"T4", "Tesla T4", 16, 51, 1.96},
-		{"L4", "Ada L4", 24, 53, 4.82},
-		{"A100", "Ampere A100", 80, 167, 11.77},
-		{"H100", "Hopper H100", 80, 167, 18.05},
-		{"G4", "RTX PRO 6000 Blackwell", 96, 176, 10.05},
+		{"T4", "Tesla T4", 16, 51, 1.96, 320},
+		{"L4", "Ada L4", 24, 53, 4.82, 300},
+		{"A100", "Ampere A100", 80, 167, 11.77, 2039},
+		{"H100", "Hopper H100", 80, 167, 18.05, 3350},
+		{"G4", "RTX PRO 6000 Blackwell", 96, 176, 10.05, 1792},
 	}
 }
 
@@ -131,6 +133,21 @@ func HoursRemaining(balance, cuPerHour float64) float64 {
 		return 0
 	}
 	return balance / cuPerHour
+}
+
+// EstimateTPS computes approximate single-user decode speed from GPU memory bandwidth.
+func EstimateTPS(g GPU, sizeGB float64, fitKind string) int {
+	if sizeGB <= 0 || g.BandwidthGBs <= 0 {
+		return 0
+	}
+	if fitKind == "GPU+RAM" {
+		active := sizeGB * 0.25
+		if active < 1 {
+			active = 1
+		}
+		return max(1, int(math.Round(120.0/active)))
+	}
+	return max(1, int(math.Round((g.BandwidthGBs*0.68)/sizeGB)))
 }
 
 // MatchModels returns catalog models that fit the given eligible GPU codes.

@@ -63,27 +63,56 @@ func FetchModels(ctx context.Context, client *http.Client, apiURL, query, cacheP
 		limit = 40
 	}
 	query = strings.TrimSpace(query)
-	if query == "" && cachePath != "" {
+	if query != "" {
+		return fetchRemote(ctx, client, buildURL(apiURL, query, "", limit))
+	}
+	if cachePath != "" {
 		if models, ok := readCache(cachePath); ok {
 			return models, nil
 		}
 	}
-	models, err := fetchRemote(ctx, client, buildURL(apiURL, query, limit))
+	models, err := fetchTwoSlices(ctx, client, apiURL, limit)
 	if err != nil {
 		return nil, err
 	}
-	if query == "" && cachePath != "" {
+	if cachePath != "" {
 		_ = writeCache(cachePath, models)
 	}
 	return models, nil
 }
 
-func buildURL(apiURL, query string, limit int) string {
+func fetchTwoSlices(ctx context.Context, client *http.Client, apiURL string, limit int) ([]Model, error) {
+	gguf, err1 := fetchRemote(ctx, client, buildURL(apiURL, "", "gguf", limit))
+	safe, err2 := fetchRemote(ctx, client, buildURL(apiURL, "", "safetensors", limit))
+	if err1 != nil && err2 != nil {
+		return nil, err1
+	}
+	return mergeModels(gguf, safe), nil
+}
+
+func mergeModels(a, b []Model) []Model {
+	seen := make(map[string]bool, len(a)+len(b))
+	out := make([]Model, 0, len(a)+len(b))
+	for _, list := range [][]Model{a, b} {
+		for _, m := range list {
+			if m.ID != "" && !seen[m.ID] {
+				seen[m.ID] = true
+				out = append(out, m)
+			}
+		}
+	}
+	return out
+}
+
+func buildURL(apiURL, query, filter string, limit int) string {
 	q := url.Values{
 		"pipeline_tag": {"text-generation"},
 		"sort":         {"trendingScore"},
 		"limit":        {strconv.Itoa(limit)},
 		"expand[]":     {"safetensors", "gguf", "downloads", "tags", "trendingScore"},
+	}
+	if filter != "" {
+		q.Set("filter", filter)
 	}
 	if query != "" {
 		q.Set("search", query)

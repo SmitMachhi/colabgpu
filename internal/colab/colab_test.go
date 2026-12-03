@@ -3,6 +3,7 @@ package colab
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -51,7 +52,7 @@ func TestClientCommandsAndTunnelArgs(t *testing.T) {
 	}
 
 	st, err := c.FetchUsage(context.Background())
-	if err != nil || st.Balance != 150.0 || len(st.EligibleGPUs) != 4 {
+	if err != nil || st.Balance != 150.0 || len(st.EligibleGPUs) != 0 {
 		t.Fatalf("FetchUsage = (%+v, %v)", st, err)
 	}
 	if err := c.NewSession(context.Background(), "colabllm", "G4"); err != nil {
@@ -109,5 +110,43 @@ func TestBuildLaunchPlan(t *testing.T) {
 
 	if _, err := BuildLaunchPlan("qwen3-coder-70b-q4", "RTX4090", "", 0); err == nil {
 		t.Fatal("expected error for unknown GPU override")
+	}
+
+	fb := FallbackGPUs("G4", []string{"T4", "L4", "A100", "G4"}, 44)
+	if !reflect.DeepEqual(fb, []string{"G4", "A100"}) {
+		t.Fatalf("FallbackGPUs = %v, want [G4 A100]", fb)
+	}
+}
+
+func TestDiscoverGPUsProbeAndCache(t *testing.T) {
+	var probes []string
+	c := &Client{
+		Bin: "colab",
+		Run: func(_ context.Context, args ...string) ([]byte, error) {
+			if args[0] == "new" {
+				gpu := args[len(args)-1]
+				probes = append(probes, gpu)
+				if gpu == "G4" || gpu == "H100" {
+					return []byte("capacity limit"), errors.New("exit 1")
+				}
+			}
+			return []byte("ok"), nil
+		},
+	}
+
+	cachePath := filepath.Join(t.TempDir(), "gpus-cache.json")
+	st := AccountStatus{Tier: "PRO", Balance: 200}
+	gpus, fromCache := c.DiscoverGPUs(context.Background(), st, cachePath, false)
+	if fromCache || !reflect.DeepEqual(gpus, []string{"A100", "L4", "T4"}) {
+		t.Fatalf("first DiscoverGPUs = (%v, %v), want [A100 L4 T4], false", gpus, fromCache)
+	}
+	if len(probes) != 5 {
+		t.Fatalf("expected 5 probe attempts, got %v", probes)
+	}
+
+	probes = nil
+	gpus2, fromCache2 := c.DiscoverGPUs(context.Background(), st, cachePath, false)
+	if !fromCache2 || !reflect.DeepEqual(gpus2, []string{"A100", "L4", "T4"}) || len(probes) != 0 {
+		t.Fatalf("cached DiscoverGPUs = (%v, %v, probes=%v)", gpus2, fromCache2, probes)
 	}
 }

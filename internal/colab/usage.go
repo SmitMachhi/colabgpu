@@ -103,9 +103,6 @@ func parseUsageText(raw string, st *AccountStatus) {
 }
 
 func fillUsageDefaults(st *AccountStatus) {
-	if len(st.EligibleGPUs) == 0 && st.Balance > 0 {
-		st.EligibleGPUs = []string{"T4", "L4", "A100", "G4"}
-	}
 	if st.Tier == "" {
 		if st.Balance > 0 {
 			st.Tier = "PRO"
