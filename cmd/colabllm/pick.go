@@ -17,6 +17,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/hf"
+	"github.com/SmitMachhi/colabllm/internal/tools"
 	"github.com/SmitMachhi/colabllm/internal/ui"
 )
 
@@ -28,9 +29,18 @@ func runPick(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 	port := fs.Int("port", 18100, "Local loopback proxy port")
 	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
+	tool := fs.String("tool", "", "Auto-launch coding tool (claude, codex, opencode)")
+	claude := fs.Bool("claude", false, "Auto-launch Claude Code once model is ready")
+	codex := fs.Bool("codex", false, "Auto-launch Codex once model is ready")
+	opencode := fs.Bool("opencode", false, "Auto-launch OpenCode once model is ready")
+	noBoot := fs.Bool("no-boot", false, "Skip remote Jupyter runner auto-boot")
 	dryRun := fs.Bool("dry-run", false, "Print resolved launch plan instead of creating runtime")
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	toolName, err := tools.ResolveToolFlag(*tool, *claude, *codex, *opencode)
+	if err != nil {
 		return err
 	}
 	cfg := authCfg(*oauthPath, *project, 15*time.Second)
@@ -53,10 +63,11 @@ func runPick(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 		return err
 	}
 	if *dryRun || forceDry {
-		ui.RenderRunPlan(out, plan.ModelID, plan.GPU, plan.Runner, plan.LocalPort, plan.Steps, true, color)
+		printDryPlan(out, plan, toolName, color)
 		return nil
 	}
-	return launchLive(ctx, cfg, out, errOut, plan, gpus, false, *plain, color)
+	opts := launchOpts{tool: toolName, skipBoot: *noBoot, forcedGPU: false, plain: *plain, color: color, in: in}
+	return launchLive(ctx, cfg, out, errOut, plan, gpus, opts)
 }
 
 func resolvePickHardware(ctx context.Context, cfg auth.Config, gpuFlag string, cu float64, plain bool, in io.Reader, out, errOut io.Writer) (string, float64, []string, bool, error) {

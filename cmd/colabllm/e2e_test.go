@@ -90,9 +90,18 @@ func TestE2ENativeOfflineAndHelp(t *testing.T) {
 		t.Fatalf("snippet sh failed: err=%v\n%s", err, snSh)
 	}
 
-	dryOut, err := e.run("", false, "run", "qwen3-coder-70b-q4", "--dry-run")
-	if err != nil || !strings.Contains(dryOut, "[DRY RUN]") || !strings.Contains(dryOut, "POST /v1beta/runtimes") {
-		t.Fatalf("dry-run failed: err=%v\n%s", err, dryOut)
+	dryOut, err := e.run("", false, "run", "qwen3-coder-70b-q4", "--claude", "--dry-run")
+	if err != nil || !strings.Contains(dryOut, "[DRY RUN]") || !strings.Contains(dryOut, "POST /v1beta/runtimes") || !strings.Contains(dryOut, "CLAUDE CODE") {
+		t.Fatalf("dry-run --claude failed: err=%v\n%s", err, dryOut)
+	}
+
+	flagPickOut, err := e.run("1\n", false, "--codex", "--gpu", "T4,L4,A100,G4", "--cu", "200")
+	if err != nil || !strings.Contains(flagPickOut, "[DRY RUN]") || !strings.Contains(flagPickOut, "CODEX") {
+		t.Fatalf("flag-first --codex failed: err=%v\n%s", err, flagPickOut)
+	}
+
+	if _, err := e.run("", false, "run", "qwen3-coder-70b-q4", "--claude", "--codex", "--dry-run"); err == nil {
+		t.Fatal("conflicting tool flags should fail")
 	}
 }
 

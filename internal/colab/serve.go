@@ -55,11 +55,27 @@ func BuildLaunchPlan(modelID, gpuOverride string, localPort int) (LaunchPlan, er
 	}, nil
 }
 
+// PortProxyURL rewrites Colab's 8080-* runtime proxy host to expose a target remote port.
+func PortProxyURL(baseURL string, remotePort int) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("invalid runtime connection URL %q", baseURL)
+	}
+	if remotePort > 0 && strings.HasPrefix(u.Host, "8080-") {
+		u.Host = fmt.Sprintf("%d-%s", remotePort, strings.TrimPrefix(u.Host, "8080-"))
+	}
+	return u.String(), nil
+}
+
 // StartLocalProxy binds strictly on 127.0.0.1 and injects X-Colab-Runtime-Proxy-Token upstream.
 func StartLocalProxy(ctx context.Context, conn ConnectionInfo, localPort int) (*http.Server, string, error) {
-	target, err := url.Parse(strings.TrimSpace(conn.URL))
-	if err != nil || target.Scheme == "" || target.Host == "" {
-		return nil, "", fmt.Errorf("invalid runtime connection URL %q", conn.URL)
+	proxyURL, err := PortProxyURL(conn.URL, 8000)
+	if err != nil {
+		return nil, "", err
+	}
+	target, err := url.Parse(proxyURL)
+	if err != nil {
+		return nil, "", fmt.Errorf("parse proxy URL %q: %w", proxyURL, err)
 	}
 	if localPort < 0 {
 		localPort = 18100

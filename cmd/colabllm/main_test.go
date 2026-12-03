@@ -86,4 +86,17 @@ func TestPickInteractiveAndQuit(t *testing.T) {
 	if strings.Contains(qOut.String(), "[DRY RUN]") {
 		t.Fatalf("expected quit to skip launch plan:\n%s", qOut.String())
 	}
+
+	var clOut, clErr bytes.Buffer
+	if err := run(context.Background(), []string{"--claude", "--gpu", "T4", "--cu", "100", "--plain"}, strings.NewReader("1\n"), &clOut, &clErr); err != nil {
+		t.Fatalf("flag-first --claude pick failed: %v", err)
+	}
+	if !strings.Contains(clOut.String(), "CLAUDE CODE") || !strings.Contains(clOut.String(), "ANTHROPIC_MODEL") {
+		t.Fatalf("expected tool snippet on --claude dry-run, got:\n%s", clOut.String())
+	}
+
+	var badToolOut, badToolErr bytes.Buffer
+	if err := run(context.Background(), []string{"run", "qwen3-coder-70b-q4", "--claude", "--codex", "--dry-run"}, strings.NewReader(""), &badToolOut, &badToolErr); err == nil {
+		t.Fatal("expected error for conflicting --claude --codex flags")
+	}
 }

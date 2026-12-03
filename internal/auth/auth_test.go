@@ -1,12 +1,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -121,4 +123,47 @@ func TestOAuthCallbackMux(t *testing.T) {
 		t.Fatalf("codeCh = %q, want auth-code-9", got)
 	}
 	_ = os.RemoveAll(t.TempDir())
+}
+
+func TestConfigureGcloudProject(t *testing.T) {
+	t.Setenv("COLAB_QUOTA_PROJECT", "")
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "")
+
+	var calls [][]string
+	mockRun := func(_ context.Context, args ...string) (string, error) {
+		calls = append(calls, append([]string(nil), args...))
+		switch args[0] {
+		case "config":
+			return "(unset)", nil
+		case "projects":
+			return "auto-proj-123\n", nil
+		default:
+			return "", nil
+		}
+	}
+
+	var out bytes.Buffer
+	got := configureGcloudProject(context.Background(), mockRun, "", &out)
+	if got != "auto-proj-123" || !strings.Contains(out.String(), "Configured quota project: auto-proj-123") {
+		t.Fatalf("got=%q out=%q", got, out.String())
+	}
+	wantCalls := [][]string{
+		{"config", "get-value", "core/project", "--quiet"},
+		{"projects", "list", "--format=value(projectId)", "--limit=1", "--quiet"},
+		{"auth", "application-default", "set-quota-project", "auto-proj-123", "--quiet"},
+		{"services", "enable", "colaboratory.googleapis.com", "--project", "auto-proj-123", "--quiet"},
+	}
+	if !reflect.DeepEqual(calls, wantCalls) {
+		t.Fatalf("calls = %v, want %v", calls, wantCalls)
+	}
+
+	calls = nil
+	out.Reset()
+	emptyRun := func(_ context.Context, args ...string) (string, error) {
+		calls = append(calls, args)
+		return "", nil
+	}
+	if got := configureGcloudProject(context.Background(), emptyRun, "", &out); got != "" || !strings.Contains(out.String(), "No Google Cloud project found") {
+		t.Fatalf("expected empty project hint, got=%q out=%q", got, out.String())
+	}
 }

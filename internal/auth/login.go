@@ -43,10 +43,7 @@ func Login(ctx context.Context, cfg Config, in io.Reader, out, errOut io.Writer)
 	oauthPath, ok := resolveOAuthConfigPath(cfg)
 	if !ok {
 		if gcloud, err := exec.LookPath("gcloud"); err == nil {
-			scopes := "openid,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory"
-			cmd := exec.CommandContext(ctx, gcloud, "auth", "application-default", "login", "--scopes="+scopes)
-			cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
-			return cmd.Run()
+			return loginWithGcloud(ctx, gcloud, cfg.QuotaProject, in, out, errOut)
 		}
 		dir, _ := defaultConfigDir()
 		return &NoOAuthConfigError{Path: filepath.Join(dir, "oauth.json"), HasGcloud: false}

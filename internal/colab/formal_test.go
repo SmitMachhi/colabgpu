@@ -111,6 +111,15 @@ func TestFormalLoopbackIsolation(t *testing.T) {
 			t.Logf("counterexample RemoteCmd not loopback-bound: %s", plan.RemoteCmd)
 			return false
 		}
+		frame, ferr := buildTerminalStdinPayload(plan.RemoteCmd)
+		if ferr != nil || !strings.Contains(string(frame), "--host 127.0.0.1 --port 8000") || strings.Contains(string(frame), "0.0.0.0") {
+			t.Logf("counterexample terminal payload violated isolation: %s err=%v", string(frame), ferr)
+			return false
+		}
+		if pURL, perr := PortProxyURL("https://8080-m-s-test.prod.colab.dev", plan.RemotePort); perr != nil || !strings.HasPrefix(pURL, "https://8000-m-s-test.prod.colab.dev") {
+			t.Logf("counterexample PortProxyURL=%q err=%v", pURL, perr)
+			return false
+		}
 		return true
 	}
 	if err := quick.Check(prop, cfg); err != nil {

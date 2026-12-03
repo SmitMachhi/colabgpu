@@ -21,11 +21,11 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintln(w, rule(p))
 	fmt.Fprintln(w, "  "+p.Orange+"COMMANDS"+p.Reset)
 	cmds := []struct{ cmd, desc string }{
-		{"pick    [--gpu ...]", "Start interactive model picker (same as bare colabllm)"},
+		{"pick    [--claude|--codex]", "Pick model & launch runtime (+ optional CLI tool)"},
 		{"status  [--hf] [--gpu ...]", "Show your plan, GPUs, and matching models"},
-		{"run     <model> [--gpu ...]", "Start a Colab GPU and serve a model locally"},
+		{"run     <model> [--claude]", "Boot model on Colab GPU & proxy locally"},
 		{"stop    [--runtime name]", "Stop active Colab GPU runtimes"},
-		{"login   [--project id]", "Sign in with Google and set quota project"},
+		{"login   [--project id]", "Sign in, enable API, and configure quota project"},
 		{"snippet <model> [--tool]", "Print setup for Claude Code, Codex, OpenCode"},
 		{"doctor  [--port 18100]", "Check login, quota project, Colab API, and port"},
 	}
@@ -33,7 +33,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 		fmt.Fprintf(w, "  %s%-30s%s %s\n", p.Cyan, c.cmd, p.Reset, c.desc)
 	}
 	fmt.Fprintln(w, rule(p))
-	fmt.Fprintf(w, "  %sNEXT%s  colabllm\n\n", p.Orange+p.Bold, p.Reset)
+	fmt.Fprintf(w, "  %sNEXT%s  colabllm --claude\n\n", p.Orange+p.Bold, p.Reset)
 }
 
 // RenderAuthHint prints a clear prompt when running unauthenticated.

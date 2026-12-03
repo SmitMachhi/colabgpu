@@ -44,10 +44,14 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 		ui.RenderUsage(out, version, ui.UseColor(out, false))
 		return nil
 	}
-	switch args[0] {
-	case "version", "-v", "--version":
+	if args[0] == "version" || args[0] == "-v" || args[0] == "--version" {
 		fmt.Fprintf(out, "colabllm %s\n", version)
 		return nil
+	}
+	if strings.HasPrefix(args[0], "-") {
+		return runPick(ctx, args, in, out, errOut)
+	}
+	switch args[0] {
 	case "pick":
 		return runPick(ctx, args[1:], in, out, errOut)
 	case "login":
@@ -55,7 +59,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	case "status":
 		return runStatus(ctx, args[1:], out, errOut)
 	case "run":
-		return runModel(ctx, args[1:], out, errOut)
+		return runModel(ctx, args[1:], in, out, errOut)
 	case "stop":
 		return runStop(ctx, args[1:], out, errOut)
 	case "doctor":

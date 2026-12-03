@@ -28,25 +28,21 @@ Verify any downloaded binary against its GitHub Build Attestation (and SHA-256 `
 gh attestation verify colabllm_windows_amd64.exe --repo SmitMachhi/colabllm
 ```
 
-## Setup & Run (1-time Google Cloud enable)
+## Quickstart (2 steps)
 
-1. Enable Google's official Colab API on a Google Cloud project you own and sign in:
-
-```sh
-gcloud services enable colaboratory.googleapis.com --project YOUR_PROJECT_ID
-gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
-gcloud auth application-default set-quota-project YOUR_PROJECT_ID
-```
-
-*(Prefer your own OAuth Desktop JSON instead of `gcloud`? Save it to `<UserConfigDir>/colabllm/oauth.json` and run `colabllm login --project YOUR_PROJECT_ID`.)*
-
-2. Run `colabllm`:
+1. Sign in once (auto-enables `colaboratory.googleapis.com` and configures your `gcloud` quota project, or uses `<UserConfigDir>/colabllm/oauth.json`):
 
 ```sh
-colabllm
+colabllm login
 ```
 
-It detects your account's exact GPUs from `/v1beta/runtimespecs`, ranks matching Hugging Face models Best → Worst with estimated `~tok/s`, and launches whichever number you pick (`Ctrl+C` deletes the runtime automatically).
+2. Pick a model and launch directly into Claude Code, Codex, or OpenCode:
+
+```sh
+colabllm --claude
+```
+
+It detects your account's exact GPUs from `/v1beta/runtimespecs`, ranks matching Hugging Face models Best → Worst with `~tok/s`, provisions the GPU runtime, auto-boots `vllm` / `llama-server` over the runtime's Jupyter terminal API, proxies `127.0.0.1:18100`, opens Claude Code, and deletes the runtime on exit (`Ctrl+C` or closing the tool).
 
 *(Optional offline test without signing in: `colabllm pick --gpu T4,L4,A100,G4 --cu 200`.)*
 
@@ -60,11 +56,11 @@ It detects your account's exact GPUs from `/v1beta/runtimespecs`, ranks matching
 
 | Command | What it does |
 |---|---|
-| `colabllm` / `colabllm pick` | Check your GPUs, rank Best → Worst models (`~tok/s`), pick & launch |
+| `colabllm [--claude]` | Check your GPUs, rank Best → Worst models (`~tok/s`), boot & launch tool |
 | `colabllm status [--hf] [--gpu ...]` | Show your plan, GPUs, and matching models |
-| `colabllm run <model> [--gpu ...]` | Create a Colab runtime and proxy locally on `127.0.0.1` |
+| `colabllm run <model> [--claude]` | Create a Colab runtime, auto-boot runner, proxy on `127.0.0.1` |
 | `colabllm stop [--runtime name]` | Delete active Colab GPU runtimes |
-| `colabllm login [--project id]` | Sign in with Google and set quota project |
+| `colabllm login [--project id]` | Sign in, enable Colab API, and configure quota project |
 | `colabllm snippet <model> [--tool]` | Print setup for Claude Code, Codex, OpenCode |
 | `colabllm doctor [--port 18100]` | Check login, quota project, Colab API, and port |
 
@@ -91,6 +87,6 @@ colabllm/
 
 ## Current limits (v0.1.0)
 
-- Live account checks require a Google Cloud project with `colaboratory.googleapis.com` enabled (`--project` or `COLAB_QUOTA_PROJECT`) and OAuth scope `https://www.googleapis.com/auth/colaboratory`.
-- `colabllm run` handles official runtime creation (`POST /v1beta/runtimes`), `127.0.0.1` proxy forwarding, and `DeleteRuntime` cleanup; Jupyter kernel auto-bootstrapping (`vllm`/`llama-server` startup inside the runtime) is printed in the launch plan steps.
+- Live account checks require a Google Cloud project with `colaboratory.googleapis.com` enabled (auto-configured by `colabllm login` when `gcloud` is installed, or via `--project` / `COLAB_QUOTA_PROJECT`) and OAuth scope `https://www.googleapis.com/auth/colaboratory`.
+- Colab `X-Colab-Runtime-Proxy-Token` tokens expire after ~1 hour.
 - Memory requirements and token speeds in the built-in catalog are estimates.
