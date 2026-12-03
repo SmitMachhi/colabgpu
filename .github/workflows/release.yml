@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build:
@@ -27,15 +29,25 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/colabllm_windows_amd64.exe ./cmd/colabllm
-          GOOS=windows GOARCH=arm64 go build -ldflags="-s -w" -o dist/colabllm_windows_arm64.exe ./cmd/colabllm
-          GOOS=darwin  GOARCH=arm64 go build -ldflags="-s -w" -o dist/colabllm_darwin_arm64     ./cmd/colabllm
-          GOOS=darwin  GOARCH=amd64 go build -ldflags="-s -w" -o dist/colabllm_darwin_amd64     ./cmd/colabllm
-          GOOS=linux   GOARCH=amd64 go build -ldflags="-s -w" -o dist/colabllm_linux_amd64      ./cmd/colabllm
-          GOOS=linux   GOARCH=arm64 go build -ldflags="-s -w" -o dist/colabllm_linux_arm64      ./cmd/colabllm
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/colabllm_windows_amd64.exe ./cmd/colabllm
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/colabllm_windows_arm64.exe ./cmd/colabllm
+          GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/colabllm_darwin_arm64     ./cmd/colabllm
+          GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/colabllm_darwin_amd64     ./cmd/colabllm
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/colabllm_linux_amd64      ./cmd/colabllm
+          GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/colabllm_linux_arm64      ./cmd/colabllm
           (cd dist && sha256sum * > checksums.txt)
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "dist/*"
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes
+          fi

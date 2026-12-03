@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 664" width="760" height="664" role="img" aria-label="colabllm status preview showing Preview plan, 200.0 CU balance, Google Colab GPUs, and matching open LLM models">
+  <rect x="1" y="1" width="758" height="662" rx="12" fill="#0D1117" stroke="#21262D" stroke-width="1.5"/>
+  <circle cx="22" cy="19" r="5.5" fill="#FF5F56"/>
+  <circle cx="40" cy="19" r="5.5" fill="#FFBD2E"/>
+  <circle cx="58" cy="19" r="5.5" fill="#27C93F"/>
+  <text x="732" y="23" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#606A74">colabllm — v0.1.0</text>
+  <line x1="1" y1="38" x2="759" y2="38" stroke="#21262D" stroke-width="1"/>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13">
+    <text x="28" y="66" fill="#F2F4F8"><tspan fill="#FF5500">$</tspan> colabllm status --gpu T4,L4,A100,G4 --cu 200</text>
+
+    <text x="28" y="98" font-size="15" font-weight="700" fill="#F2F4F8"><tspan fill="#FF5500">&#x223F;</tspan> COLABLLM</text>
+    <text x="732" y="98" text-anchor="end" font-size="13" fill="#FFD400">[PREVIEW]</text>
+
+    <!-- Summary Tiles -->
+    <g>
+      <rect x="28" y="118" width="164" height="80" rx="6" fill="#11161E" stroke="#30363D" stroke-width="1"/>
+      <circle cx="43" cy="137" r="3.5" fill="#00D4FF"/>
+      <text x="53" y="141" font-size="11.5" fill="#606A74">YOUR PLAN</text>
+      <text x="41" y="165" font-size="14.5" font-weight="700" fill="#F2F4F8">Preview</text>
+      <text x="41" y="185" font-size="12" fill="#606A74">offline sim</text>
+
+      <rect x="208" y="118" width="164" height="80" rx="6" fill="#11161E" stroke="#30363D" stroke-width="1"/>
+      <circle cx="223" cy="137" r="3.5" fill="#FFD400"/>
+      <text x="233" y="141" font-size="11.5" fill="#606A74">UNITS LEFT</text>
+      <text x="221" y="165" font-size="14.5" font-weight="700" fill="#F2F4F8">200.0 CU</text>
+      <text x="221" y="185" font-size="12" fill="#606A74">simulated</text>
+
+      <rect x="388" y="118" width="164" height="80" rx="6" fill="#11161E" stroke="#30363D" stroke-width="1"/>
+      <circle cx="403" cy="137" r="3.5" fill="#39FF88"/>
+      <text x="413" y="141" font-size="11.5" fill="#606A74">BEST GPU</text>
+      <text x="401" y="165" font-size="14.5" font-weight="700" fill="#F2F4F8">RTX PRO 6000</text>
+      <text x="401" y="185" font-size="12" fill="#606A74">G4 · 96 GB</text>
+
+      <rect x="568" y="118" width="164" height="80" rx="6" fill="#11161E" stroke="#30363D" stroke-width="1"/>
+      <circle cx="583" cy="137" r="3.5" fill="#FF5500"/>
+      <text x="593" y="141" font-size="11.5" fill="#606A74">RUN TIME</text>
+      <text x="581" y="165" font-size="14.5" font-weight="700" fill="#F2F4F8">19.9 hrs</text>
+      <text x="581" y="185" font-size="12" fill="#606A74">102 tok/s max</text>
+    </g>
+
+    <line x1="28" y1="218" x2="732" y2="218" stroke="#30363D" stroke-width="1"/>
+
+    <!-- INCLUDED GPUS -->
+    <text x="28" y="244" font-size="12.5" font-weight="700" fill="#FF5500">INCLUDED GPUS</text>
+    <g font-size="12" fill="#606A74">
+      <text x="28" y="265">CODE</text>
+      <text x="82" y="265">NAME</text>
+      <text x="306" y="265">VRAM</text>
+      <text x="598" y="265" text-anchor="end">UNITS/HR</text>
+      <text x="732" y="265" text-anchor="end">TIME LEFT</text>
+    </g>
+
+    <!-- G4: 10/10 -->
+    <text x="28" y="287" font-weight="700" fill="#00D4FF">G4</text>
+    <text x="82" y="287" fill="#F2F4F8">RTX PRO 6000 Blackwell</text>
+    <g transform="translate(306,278)">
+      <rect x="0" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="10" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="20" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="30" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="40" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="50" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="60" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="70" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="80" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="90" y="0" width="7" height="7" rx="1" fill="#00D4FF"/>
+    </g>
+    <text x="458" y="287" text-anchor="end" fill="#F2F4F8">96 GB</text>
+    <text x="598" y="287" text-anchor="end" fill="#F2F4F8">10.05 CU</text>
+    <text x="732" y="287" text-anchor="end" fill="#39FF88">19.9 hrs</text>
+
+    <!-- A100: 8/10 -->
+    <text x="28" y="309" font-weight="700" fill="#00D4FF">A100</text>
+    <text x="82" y="309" fill="#F2F4F8">Ampere A100</text>
+    <g transform="translate(306,300)">
+      <rect x="0" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="10" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="20" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="30" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="40" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="50" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="60" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="70" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="80" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="90" y="0" width="7" height="7" rx="1" fill="#2D333B"/>
+    </g>
+    <text x="458" y="309" text-anchor="end" fill="#F2F4F8">80 GB</text>
+    <text x="598" y="309" text-anchor="end" fill="#F2F4F8">11.77 CU</text>
+    <text x="732" y="309" text-anchor="end" fill="#39FF88">17.0 hrs</text>
+
+    <!-- L4: 3/10 -->
+    <text x="28" y="331" font-weight="700" fill="#00D4FF">L4</text>
+    <text x="82" y="331" fill="#F2F4F8">Ada L4</text>
+    <g transform="translate(306,322)">
+      <rect x="0" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="10" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="20" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="30" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="40" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="50" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="60" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="70" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="80" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="90" y="0" width="7" height="7" rx="1" fill="#2D333B"/>
+    </g>
+    <text x="458" y="331" text-anchor="end" fill="#F2F4F8">24 GB</text>
+    <text x="598" y="331" text-anchor="end" fill="#F2F4F8">4.82 CU</text>
+    <text x="732" y="331" text-anchor="end" fill="#39FF88">41.5 hrs</text>
+
+    <!-- T4: 2/10 -->
+    <text x="28" y="353" font-weight="700" fill="#00D4FF">T4</text>
+    <text x="82" y="353" fill="#F2F4F8">Tesla T4</text>
+    <g transform="translate(306,344)">
+      <rect x="0" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="10" y="0" width="7" height="7" rx="1" fill="#00D4FF"/><rect x="20" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="30" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="40" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="50" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="60" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="70" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="80" y="0" width="7" height="7" rx="1" fill="#2D333B"/><rect x="90" y="0" width="7" height="7" rx="1" fill="#2D333B"/>
+    </g>
+    <text x="458" y="353" text-anchor="end" fill="#F2F4F8">16 GB</text>
+    <text x="598" y="353" text-anchor="end" fill="#F2F4F8">1.96 CU</text>
+    <text x="732" y="353" text-anchor="end" fill="#39FF88">102.0 hrs</text>
+
+    <!-- MODELS -->
+    <text x="28" y="388" font-size="12.5" font-weight="700" fill="#FF5500">MODELS</text>
+    <g font-size="12" fill="#606A74">
+      <text x="44" y="409">MODEL</text>
+      <text x="306" y="409">GPU</text>
+      <text x="418" y="409" text-anchor="end">CONTEXT</text>
+      <text x="522" y="409" text-anchor="end">SPEED</text>
+      <text x="546" y="409">RUNNER</text>
+    </g>
+
+    <text x="28" y="431" fill="#FF5500">&#x25B8;</text>
+    <text x="44" y="431" font-weight="700" fill="#F2F4F8">glm-5.3-flash-2.51bpw</text>
+    <text x="306" y="431" fill="#00D4FF">G4</text>
+    <text x="418" y="431" text-anchor="end" fill="#F2F4F8">131K</text>
+    <text x="522" y="431" text-anchor="end" fill="#39FF88">102 tok/s</text>
+    <text x="546" y="431" fill="#F2F4F8">Maya+DF2</text>
+    <text x="732" y="431" text-anchor="end" fill="#606A74">(top pick)</text>
+
+    <text x="44" y="452" fill="#F2F4F8">glm-5.3-flash-3.05bpw</text>
+    <text x="306" y="452" fill="#00D4FF">G4</text>
+    <text x="418" y="452" text-anchor="end" fill="#F2F4F8">131K</text>
+    <text x="522" y="452" text-anchor="end" fill="#39FF88">89 tok/s</text>
+    <text x="546" y="452" fill="#F2F4F8">Maya+DF2</text>
+
+    <text x="44" y="473" fill="#F2F4F8">glm-5.3-flash-4.05bpw</text>
+    <text x="306" y="473" fill="#00D4FF">G4</text>
+    <text x="418" y="473" text-anchor="end" fill="#F2F4F8">131K</text>
+    <text x="522" y="473" text-anchor="end" fill="#39FF88">72 tok/s</text>
+    <text x="546" y="473" fill="#F2F4F8">Maya+DF2</text>
+
+    <text x="44" y="494" fill="#F2F4F8">qwen3-coder-70b-q4</text>
+    <text x="306" y="494" fill="#00D4FF">G4</text>
+    <text x="418" y="494" text-anchor="end" fill="#F2F4F8">128K</text>
+    <text x="522" y="494" text-anchor="end" fill="#39FF88">38 tok/s</text>
+    <text x="546" y="494" fill="#F2F4F8">vLLM</text>
+
+    <text x="44" y="515" fill="#F2F4F8">llama-3.3-70b-q4</text>
+    <text x="306" y="515" fill="#00D4FF">G4</text>
+    <text x="418" y="515" text-anchor="end" fill="#F2F4F8">128K</text>
+    <text x="522" y="515" text-anchor="end" fill="#39FF88">40 tok/s</text>
+    <text x="546" y="515" fill="#F2F4F8">vLLM</text>
+
+    <text x="44" y="536" fill="#F2F4F8">qwen2.5-coder-32b-q4</text>
+    <text x="306" y="536" fill="#00D4FF">L4</text>
+    <text x="418" y="536" text-anchor="end" fill="#F2F4F8">64K</text>
+    <text x="522" y="536" text-anchor="end" fill="#39FF88">38 tok/s</text>
+    <text x="546" y="536" fill="#F2F4F8">llama.cpp</text>
+
+    <text x="44" y="557" fill="#F2F4F8">deepseek-r1-distill-32b-q4</text>
+    <text x="306" y="557" fill="#00D4FF">L4</text>
+    <text x="418" y="557" text-anchor="end" fill="#F2F4F8">64K</text>
+    <text x="522" y="557" text-anchor="end" fill="#39FF88">38 tok/s</text>
+    <text x="546" y="557" fill="#F2F4F8">llama.cpp</text>
+
+    <text x="44" y="578" fill="#F2F4F8">qwen2.5-coder-14b-q4</text>
+    <text x="306" y="578" fill="#00D4FF">T4</text>
+    <text x="418" y="578" text-anchor="end" fill="#F2F4F8">32K</text>
+    <text x="522" y="578" text-anchor="end" fill="#39FF88">45 tok/s</text>
+    <text x="546" y="578" fill="#F2F4F8">llama.cpp</text>
+
+    <text x="44" y="599" fill="#F2F4F8">gemma-3-12b-q4</text>
+    <text x="306" y="599" fill="#00D4FF">T4</text>
+    <text x="418" y="599" text-anchor="end" fill="#F2F4F8">128K</text>
+    <text x="522" y="599" text-anchor="end" fill="#39FF88">50 tok/s</text>
+    <text x="546" y="599" fill="#F2F4F8">llama.cpp</text>
+
+    <line x1="28" y1="620" x2="732" y2="620" stroke="#30363D" stroke-width="1"/>
+    <text x="28" y="644" font-weight="700" fill="#FF5500">NEXT</text>
+    <text x="76" y="644" fill="#F2F4F8">colabllm login</text>
+  </g>
+</svg>
