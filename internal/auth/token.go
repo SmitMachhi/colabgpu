@@ -22,6 +22,9 @@ const (
 	defaultGoogleTokenURI = "https://oauth2.googleapis.com/token"
 )
 
+// ErrNotAuthenticated is returned when no env token, cache, or ADC exists.
+var ErrNotAuthenticated = errors.New("not authenticated: run `colabllm login` or `gcloud auth application-default login` with colaboratory scope")
+
 // Config configures token resolution and OAuth login without global state.
 type Config struct {
 	OAuthConfigPath, TokenCachePath, AccessTokenEnv string
@@ -81,7 +84,7 @@ func GetAccessToken(ctx context.Context, cfg Config) (string, error) {
 	if tok, ok, err := readADCToken(ctx, client); err != nil || ok {
 		return tok, err
 	}
-	return "", errors.New("not authenticated: run `colabllm login` or `gcloud auth application-default login` with colaboratory scope")
+	return "", ErrNotAuthenticated
 }
 
 func readOrRefreshCached(ctx context.Context, client *http.Client, path string) (string, bool, error) {

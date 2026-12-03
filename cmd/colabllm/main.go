@@ -1,15 +1,15 @@
 // colabllm - a simple CLI to run open LLMs on the Colab GPUs in your Google AI plan.
-// Honest limits: v0.2 is discovery, diagnostics, snippets, and OLED wave UI (`run`/`stop` next).
+// Honest limits: v0.2 is discovery, diagnostics, snippets, and OLED UI (`run`/`stop` next).
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
 	"time"
 
@@ -22,9 +22,13 @@ import (
 
 const version = "v0.2.0"
 
+var errAuthHandled = errors.New("")
+
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		if !errors.Is(err, errAuthHandled) {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		}
 		os.Exit(1)
 	}
 }
@@ -42,14 +46,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 		return runLogin(ctx, args[1:], out)
 	case "status":
 		return runStatus(ctx, args[1:], out, errOut)
-	case "models":
-		return runModels(args[1:], out)
 	case "doctor":
 		return runDoctor(ctx, args[1:], out)
 	case "snippet":
 		return runSnippet(args[1:], out)
-	case "wave":
-		return runWave(ctx, args[1:], out)
 	default:
 		ui.RenderUsage(errOut, version, ui.UseColor(errOut, false))
 		return fmt.Errorf("unknown command %q", args[0])
@@ -84,6 +84,7 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	raw := fs.Bool("raw", false, "Print raw JSON from Google Colab endpoints")
 	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
+	all := fs.Bool("all", false, "Show all curated models in the catalog")
 	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
 	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
 	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
@@ -91,6 +92,10 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 		return err
 	}
 	color := ui.UseColor(out, *plain)
+	if *all {
+		ui.RenderModels(out, nil, catalog.Models(), color)
+		return nil
+	}
 	if strings.TrimSpace(*gpuFlag) != "" {
 		codes := catalog.ParseGPUList(*gpuFlag)
 		ui.RenderStatus(out, ui.StatusView{Tier: "SIMULATED", Balance: *cuFlag, BurnRate: -1, EligibleCodes: codes, Matches: catalog.MatchModels(codes), Color: color})
@@ -99,6 +104,10 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 	cfg := authCfg(*oauthPath, 15*time.Second)
 	tok, err := auth.GetAccessToken(ctx, cfg)
 	if err != nil {
+		if errors.Is(err, auth.ErrNotAuthenticated) {
+			ui.RenderAuthHint(errOut, ui.UseColor(errOut, *plain))
+			return errAuthHandled
+		}
 		return err
 	}
 	st, err := colab.FetchAccountStatus(ctx, cfg.HTTPClient, colab.UserInfoURL, colab.CCUInfoURL, tok)
@@ -130,26 +139,6 @@ func printLiveStatus(out, errOut io.Writer, st colab.AccountStatus, color, raw b
 	}
 }
 
-func runModels(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("models", flag.ContinueOnError)
-	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
-	gpuFlag := fs.String("gpu", "", "Filter models fitting comma-separated GPU codes")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	color := ui.UseColor(out, *plain)
-	if strings.TrimSpace(*gpuFlag) == "" {
-		ui.RenderModels(out, nil, catalog.Models(), color)
-		return nil
-	}
-	if matches := catalog.MatchModels(catalog.ParseGPUList(*gpuFlag)); len(matches) == 0 {
-		fmt.Fprintf(out, "No catalog models fit GPU(s): %s\n", *gpuFlag)
-	} else {
-		ui.RenderModels(out, matches, nil, color)
-	}
-	return nil
-}
-
 func runDoctor(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
@@ -167,7 +156,8 @@ func runSnippet(args []string, out io.Writer) error {
 	plain := fs.Bool("plain", false, "Disable ANSI TrueColor output")
 	tool := fs.String("tool", "all", "Target harness: claude, codex, opencode, or all")
 	port := fs.Int("port", 18100, "Local tunnel port")
-	if err := fs.Parse(args); err != nil {
+	ordered := reorderFlags(args, map[string]bool{"tool": true, "port": true})
+	if err := fs.Parse(ordered); err != nil {
 		return err
 	}
 	modelID := "glm-5.3-flash-2.51bpw"
@@ -182,15 +172,20 @@ func runSnippet(args []string, out io.Writer) error {
 	return nil
 }
 
-func runWave(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("wave", flag.ContinueOnError)
-	plain := fs.Bool("plain", false, "Render one static ASCII/Braille frame")
-	fps := fs.Int("fps", 24, "Animation frames per second")
-	sec := fs.Float64("sec", 3.0, "Duration in seconds (0 for infinite until Ctrl+C)")
-	if err := fs.Parse(args); err != nil {
-		return err
+func reorderFlags(args []string, valueFlags map[string]bool) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") || a == "-" {
+			pos = append(pos, a)
+			continue
+		}
+		flags = append(flags, a)
+		name := strings.TrimLeft(a, "-")
+		if !strings.Contains(name, "=") && valueFlags[name] && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
 	}
-	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
-	defer stop()
-	return ui.AnimateWave(sigCtx, out, ui.UseColor(out, *plain), *fps, time.Duration(*sec*float64(time.Second)))
+	return append(flags, pos...)
 }

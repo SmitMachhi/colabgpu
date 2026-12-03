@@ -2,10 +2,8 @@ package ui
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
@@ -34,42 +32,67 @@ func TestCanvasBrailleSine(t *testing.T) {
 	}
 }
 
-func TestRenderStatusAlignmentAndPlain(t *testing.T) {
-	codes := []string{"T4", "G4"}
+func assertBoxAligned(t *testing.T, out string) {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	wantWidth := VisibleLen(lines[0])
+	if wantWidth != boxWidth+2 {
+		t.Fatalf("top border VisibleLen = %d, want %d", wantWidth, boxWidth+2)
+	}
+	for i, line := range lines {
+		if got := VisibleLen(line); got != wantWidth {
+			t.Fatalf("line %d width=%d, want %d: %q", i, got, wantWidth, line)
+		}
+	}
+}
+
+func TestRenderStatusAlignmentAndUntruncated(t *testing.T) {
+	codes := []string{"T4", "L4", "A100", "G4"}
 	matches := catalog.MatchModels(codes)
 
 	for _, color := range []bool{false, true} {
 		var buf bytes.Buffer
 		RenderStatus(&buf, StatusView{
-			Tier:          "SIMULATED",
-			Balance:       200,
-			BurnRate:      -1,
-			Assignments:   0,
-			EligibleCodes: codes,
-			Matches:       matches,
-			Color:         color,
+			Tier: "SIMULATED", Balance: 200, BurnRate: -1,
+			EligibleCodes: codes, Matches: matches, Color: color,
 		})
 		out := buf.String()
 		if !color && strings.Contains(out, "\x1b") {
 			t.Fatalf("plain mode emitted ANSI escape sequence")
 		}
-		if !strings.Contains(out, "glm-5.3-flash-2.51bpw") || !strings.Contains(out, "G4") {
-			t.Fatalf("status output missing expected model/GPU: %s", out)
+		if !strings.Contains(out, "deepseek-r1-distill-32b-q4") || !strings.Contains(out, "Maya+DF2") {
+			t.Fatalf("expected untruncated model ID and engine: %s", out)
 		}
-		lines := strings.Split(strings.TrimSpace(out), "\n")
-		wantWidth := VisibleLen(lines[0])
-		if wantWidth != boxWidth+2 {
-			t.Fatalf("top border VisibleLen = %d, want %d", wantWidth, boxWidth+2)
+		if !strings.Contains(out, "OSC // G4 3.0Hz") {
+			t.Fatalf("expected G4 frequency readout: %s", out)
 		}
-		for i, line := range lines {
-			if got := VisibleLen(line); got != wantWidth {
-				t.Fatalf("color=%v line %d width=%d, want %d: %q", color, i, got, wantWidth, line)
-			}
-		}
+		assertBoxAligned(t, out)
 	}
 }
 
-func TestRenderDoctorAndSnippet(t *testing.T) {
+func TestRenderStatusIdleFlatline(t *testing.T) {
+	var buf bytes.Buffer
+	RenderStatus(&buf, StatusView{Tier: "SIMULATED", Balance: 0, BurnRate: -1, Color: false})
+	out := buf.String()
+	if !strings.Contains(out, "OSC // IDLE  0.0Hz") {
+		t.Fatalf("expected idle oscillator header: %s", out)
+	}
+	assertBoxAligned(t, out)
+}
+
+func TestRenderUsageAlignment(t *testing.T) {
+	for _, color := range []bool{false, true} {
+		var buf bytes.Buffer
+		RenderUsage(&buf, "v0.2.0", color)
+		assertBoxAligned(t, buf.String())
+	}
+}
+
+func TestRenderAuthHintDoctorAndSnippet(t *testing.T) {
+	var authBuf bytes.Buffer
+	RenderAuthHint(&authBuf, false)
+	assertBoxAligned(t, authBuf.String())
+
 	var doc bytes.Buffer
 	RenderDoctor(&doc, []CheckItem{
 		{Name: "AUTH", Status: "WARN", Detail: "not signed in", Fix: "colabllm login"},
@@ -80,18 +103,11 @@ func TestRenderDoctorAndSnippet(t *testing.T) {
 	}
 
 	var snip bytes.Buffer
-	RenderSnippet(&snip, "glm-5.3-flash-2.51bpw", "CLAUDE CODE", []string{"ANTHROPIC_BASE_URL=http://127.0.0.1:18100"}, false)
-	if !strings.Contains(snip.String(), "ANTHROPIC_BASE_URL=http://127.0.0.1:18100") {
+	RenderSnippet(&snip, "glm-5.3-flash-2.51bpw", "CLAUDE CODE", []string{"export ANTHROPIC_BASE_URL=http://127.0.0.1:18100"}, false)
+	if strings.Contains(snip.String(), "│ export") {
+		t.Fatalf("snippet command lines should not have │ borders: %s", snip.String())
+	}
+	if !strings.Contains(snip.String(), "export ANTHROPIC_BASE_URL=http://127.0.0.1:18100") {
 		t.Fatalf("snippet output missing URL: %s", snip.String())
-	}
-}
-
-func TestAnimateWaveStatic(t *testing.T) {
-	var buf bytes.Buffer
-	if err := AnimateWave(context.Background(), &buf, false, 24, 50*time.Millisecond); err != nil {
-		t.Fatalf("AnimateWave plain failed: %v", err)
-	}
-	if !strings.Contains(buf.String(), "OSC // SINE") {
-		t.Fatalf("AnimateWave missing header: %s", buf.String())
 	}
 }

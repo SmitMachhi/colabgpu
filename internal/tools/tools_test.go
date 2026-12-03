@@ -14,7 +14,7 @@ func TestSnippetModes(t *testing.T) {
 	for _, tc := range []struct {
 		tool, wantTitle, wantSub string
 	}{
-		{"claude", "CLAUDE CODE", "ANTHROPIC_BASE_URL=http://127.0.0.1:18100"},
+		{"claude", "CLAUDE CODE", "export ANTHROPIC_BASE_URL=http://127.0.0.1:18100"},
 		{"codex", "CODEX", "codex --model glm-5.3-flash-2.51bpw"},
 		{"opencode", "OPENCODE", "opencode -m glm-5.3-flash-2.51bpw"},
 		{"all", "ALL HARNESSES", "# OpenCode"},

@@ -2,12 +2,8 @@
 package ui
 
 import (
-	"context"
-	"fmt"
-	"io"
 	"math"
 	"strings"
-	"time"
 )
 
 // Canvas is a 2x4 sub-pixel Braille raster grid.
@@ -47,10 +43,17 @@ func (c *Canvas) DrawAxis() {
 	}
 }
 
-// DrawSine plots a continuous sine wave across the canvas with vertical fill.
+// DrawSine plots a continuous sine wave (or flatline when amp <= 0).
 func (c *Canvas) DrawSine(cycles, phase, amp float64) {
 	w, h := c.cols*2, c.rows*4
 	if w == 0 || h == 0 {
+		return
+	}
+	if amp <= 0 {
+		midY := h / 2
+		for x := 0; x < w; x++ {
+			c.Set(x, midY)
+		}
 		return
 	}
 	mid := float64(h-1) / 2.0
@@ -85,60 +88,4 @@ func (c *Canvas) Lines() []string {
 		out[r] = b.String()
 	}
 	return out
-}
-
-// AnimateWave plays a live TE OLED sine oscilloscope until dur elapses or ctx cancels.
-func AnimateWave(ctx context.Context, w io.Writer, color bool, fps int, dur time.Duration) error {
-	if !color {
-		c := NewCanvas(42, 6)
-		c.DrawAxis()
-		c.DrawSine(2.5, 0.4, 0.85)
-		p := NewPalette(false)
-		fmt.Fprintln(w, TopBorder(p, "OSC // SINE 2.5Hz", "[STATIC]"))
-		for _, line := range c.Lines() {
-			fmt.Fprintln(w, BoxRow(p, "  "+line))
-		}
-		fmt.Fprintln(w, BottomBorder(p))
-		return nil
-	}
-	return runWaveLoop(ctx, w, fps, dur)
-}
-
-func runWaveLoop(ctx context.Context, w io.Writer, fps int, dur time.Duration) error {
-	if fps <= 0 {
-		fps = 24
-	}
-	p := NewPalette(true)
-	fmt.Fprint(w, "\x1b[?25l")
-	defer fmt.Fprint(w, "\x1b[?25h")
-
-	ticker := time.NewTicker(time.Second / time.Duration(fps))
-	defer ticker.Stop()
-	start := time.Now()
-	phase := 0.0
-	first := true
-	for {
-		c := NewCanvas(42, 6)
-		c.DrawAxis()
-		c.DrawSine(2.5, phase, 0.85)
-		if !first {
-			fmt.Fprint(w, "\x1b[8A")
-		}
-		first = false
-		badge := fmt.Sprintf("[● %.1f rad]", phase)
-		fmt.Fprintln(w, TopBorder(p, "OSC // SINE 2.5Hz", badge))
-		for _, line := range c.Lines() {
-			fmt.Fprintln(w, BoxRow(p, p.Cyan+"  "+line+p.Reset))
-		}
-		fmt.Fprintln(w, BottomBorder(p))
-		if dur > 0 && time.Since(start) >= dur {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			phase += 0.22
-		}
-	}
 }

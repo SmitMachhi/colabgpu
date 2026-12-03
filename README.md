@@ -29,8 +29,7 @@ go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
 ```powershell
 # Preview the TE OLED dashboard offline
 colabllm status --gpu T4,L4,A100,G4 --cu 200
-colabllm wave
-colabllm models --gpu T4
+colabllm status --all
 
 # Check your setup and print harness snippets
 colabllm doctor
@@ -72,6 +71,6 @@ colabllm/
 
 ## Current limits (v0.2.0)
 
-- v0.2 covers account discovery, diagnostics, harness snippets, and the OLED sine UI. Remote launch and teardown come next.
+- v0.2 covers account discovery, diagnostics, harness snippets, and the OLED UI. Remote launch and teardown come next.
 - Google restricts the `colaboratory` OAuth scope to approved OAuth clients or `gcloud` ADC.
 - VRAM requirements and decode speeds in the built-in catalog are estimates.

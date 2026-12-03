@@ -35,11 +35,11 @@ type ModelMatch struct {
 
 func gpuCatalog() []GPU {
 	return []GPU{
-		{"T4", "NVIDIA T4", 16, 51, 1.96},
-		{"L4", "NVIDIA L4", 24, 53, 4.82},
-		{"A100", "NVIDIA A100", 80, 167, 11.77},
-		{"H100", "NVIDIA H100", 80, 167, 18.05},
-		{"G4", "NVIDIA RTX PRO 6000 Blackwell", 96, 176, 10.05},
+		{"T4", "Tesla T4", 16, 51, 1.96},
+		{"L4", "Ada L4", 24, 53, 4.82},
+		{"A100", "Ampere A100", 80, 167, 11.77},
+		{"H100", "Hopper H100", 80, 167, 18.05},
+		{"G4", "RTX PRO 6000 Blackwell", 96, 176, 10.05},
 	}
 }
 
@@ -47,15 +47,15 @@ func gpuCatalog() []GPU {
 func Models() []ModelSpec {
 	return []ModelSpec{
 		{"glm-5.3-flash-4.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 4.05 bpw",
-			96, 190, 131, 72, "Project Maya + DFlash2", "153.8 GiB weights + KV"},
+			96, 190, 131, 72, "Maya+DF2", "153.8 GiB weights + KV"},
 		{"glm-5.3-flash-3.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 3.05 bpw",
-			96, 170, 131, 89, "Project Maya + DFlash2", "117.5 GiB weights + KV"},
+			96, 170, 131, 89, "Maya+DF2", "117.5 GiB weights + KV"},
 		{"glm-5.3-flash-2.51bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 2.51 bpw",
-			96, 150, 131, 102, "Project Maya + DFlash2", "Default G4 tier (98.1 GiB)"},
+			96, 150, 131, 102, "Maya+DF2", "Default G4 tier (98.1 GiB)"},
 		{"qwen3-coder-70b-q4", "Qwen3-Coder 70B", "70B", "Q4_K_M",
-			44, 56, 128, 38, "vLLM / llama.cpp", "70B coding model"},
+			44, 56, 128, 38, "vLLM", "70B coding model"},
 		{"llama-3.3-70b-q4", "Llama 3.3 70B Instruct", "70B", "Q4_K_M",
-			42, 54, 128, 40, "vLLM / llama.cpp", "General 70B model"},
+			42, 54, 128, 40, "vLLM", "General 70B model"},
 		{"qwen2.5-coder-32b-q4", "Qwen2.5-Coder 32B", "32B", "Q4_K_M",
 			20, 26, 64, 38, "llama.cpp", "Mid-tier coding model"},
 		{"deepseek-r1-distill-32b-q4", "DeepSeek-R1 Distill 32B", "32B", "Q4_K_M",

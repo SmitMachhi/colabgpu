@@ -78,7 +78,7 @@ func checkPort(port int) ui.CheckItem {
 	return ui.CheckItem{Name: fmt.Sprintf("PORT %d", port), Status: "OK", Detail: addr + " free"}
 }
 
-// Snippet builds copy-paste env/CLI setup lines for coding harnesses.
+// Snippet builds copy-paste export/CLI setup lines for coding harnesses.
 func Snippet(modelID, tool string, port int) (string, []string, error) {
 	if port <= 0 {
 		port = 18100
@@ -86,37 +86,38 @@ func Snippet(modelID, tool string, port int) (string, []string, error) {
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
 	switch strings.ToLower(strings.TrimSpace(tool)) {
 	case "claude", "claude-code":
-		return "CLAUDE CODE", []string{
-			"ANTHROPIC_BASE_URL=" + base,
-			"ANTHROPIC_AUTH_TOKEN=colabllm",
-			"ANTHROPIC_MODEL=" + modelID,
-			"claude",
-		}, nil
+		return "CLAUDE CODE", claudeLines(base, modelID), nil
 	case "codex":
-		return "CODEX", []string{
-			"OPENAI_BASE_URL=" + base + "/v1",
-			"OPENAI_API_KEY=colabllm",
-			"codex --model " + modelID,
-		}, nil
+		return "CODEX", openaiLines(base, modelID, "codex --model "), nil
 	case "opencode":
-		return "OPENCODE", []string{
-			"OPENAI_BASE_URL=" + base + "/v1",
-			"OPENAI_API_KEY=colabllm",
-			"opencode -m " + modelID,
-		}, nil
+		return "OPENCODE", openaiLines(base, modelID, "opencode -m "), nil
 	case "all", "":
-		return "ALL HARNESSES", []string{
-			"# Claude Code",
-			"ANTHROPIC_BASE_URL=" + base + " ANTHROPIC_AUTH_TOKEN=colabllm",
-			"ANTHROPIC_MODEL=" + modelID + " claude",
-			"# Codex",
-			"OPENAI_BASE_URL=" + base + "/v1 OPENAI_API_KEY=colabllm",
-			"codex --model " + modelID,
-			"# OpenCode",
-			"OPENAI_BASE_URL=" + base + "/v1 OPENAI_API_KEY=colabllm",
-			"opencode -m " + modelID,
-		}, nil
+		var lines []string
+		lines = append(lines, "# Claude Code")
+		lines = append(lines, claudeLines(base, modelID)...)
+		lines = append(lines, "", "# Codex")
+		lines = append(lines, openaiLines(base, modelID, "codex --model ")...)
+		lines = append(lines, "", "# OpenCode")
+		lines = append(lines, openaiLines(base, modelID, "opencode -m ")...)
+		return "ALL HARNESSES", lines, nil
 	default:
 		return "", nil, fmt.Errorf("unknown tool %q (use claude, codex, opencode, or all)", tool)
+	}
+}
+
+func claudeLines(base, modelID string) []string {
+	return []string{
+		"export ANTHROPIC_BASE_URL=" + base,
+		"export ANTHROPIC_AUTH_TOKEN=colabllm",
+		"export ANTHROPIC_MODEL=" + modelID,
+		"claude",
+	}
+}
+
+func openaiLines(base, modelID, cmdPrefix string) []string {
+	return []string{
+		"export OPENAI_BASE_URL=" + base + "/v1",
+		"export OPENAI_API_KEY=colabllm",
+		cmdPrefix + modelID,
 	}
 }
