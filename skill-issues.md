@@ -38,7 +38,7 @@ colabllm handles Google OAuth tokens, external Colab HTTP APIs, and paid Compute
 
 # Go CLI (cmd/, internal/, go.mod)
 
-- Keep CLI wiring in cmd/colabllm/ and self-contained packages in internal/ (auth, colab, catalog)
+- Keep CLI wiring in cmd/colabllm/ and self-contained packages in internal/ (auth, colab, catalog, tools, ui)
 - Pass `context.Context`, config structs, `*http.Client`, and `io.Writer` explicitly; no global mutable state or `init()`
 - Plain structs and functions over interfaces, wrappers, or builders with one implementation
 - Define helpers close to first use; keep symbols unexported unless used across files

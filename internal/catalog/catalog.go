@@ -78,6 +78,19 @@ func LookupGPU(code string) (GPU, bool) {
 	return GPU{}, false
 }
 
+// ParseGPUList splits a comma-separated GPU list into unique uppercase codes.
+func ParseGPUList(s string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if code := strings.ToUpper(strings.TrimSpace(p)); code != "" && !seen[code] {
+			seen[code] = true
+			out = append(out, code)
+		}
+	}
+	return out
+}
+
 // HoursRemaining estimates runtime hours left for a Compute Unit balance and rate.
 func HoursRemaining(balance, cuPerHour float64) float64 {
 	if balance <= 0 || cuPerHour <= 0 {
