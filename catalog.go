@@ -1,0 +1,122 @@
+// catalog.go holds the pure hardware-to-model catalog and matching logic.
+// Zero I/O, zero network calls, zero mutable global state.
+package main
+
+import (
+	"sort"
+	"strings"
+)
+
+type GPU struct {
+	Code      string
+	Name      string
+	VRAMGB    int
+	RAMGB     int
+	CUPerHour float64
+}
+
+type ModelSpec struct {
+	ID           string
+	Name         string
+	Params       string
+	Quant        string
+	MinVRAMGB    int
+	MinTotalGB   int
+	ContextK     int
+	EstTokPerSec int
+	Engine       string
+	Notes        string
+}
+
+type ModelMatch struct {
+	Model   ModelSpec
+	BestGPU GPU
+}
+
+func gpuCatalog() []GPU {
+	return []GPU{
+		{"T4", "NVIDIA T4", 16, 51, 1.96},
+		{"L4", "NVIDIA L4", 24, 53, 4.82},
+		{"A100", "NVIDIA A100", 80, 167, 11.77},
+		{"H100", "NVIDIA H100", 80, 167, 18.05},
+		{"G4", "NVIDIA RTX PRO 6000 Blackwell", 96, 176, 10.05},
+	}
+}
+
+func modelCatalog() []ModelSpec {
+	return []ModelSpec{
+		{"glm-5.3-flash-4.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 4.05 bpw",
+			96, 190, 131, 72, "Project Maya + DFlash2", "153.8 GiB weights + KV"},
+		{"glm-5.3-flash-3.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 3.05 bpw",
+			96, 170, 131, 89, "Project Maya + DFlash2", "117.5 GiB weights + KV"},
+		{"glm-5.3-flash-2.51bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 2.51 bpw",
+			96, 150, 131, 102, "Project Maya + DFlash2", "Default G4 tier (98.1 GiB)"},
+		{"qwen3-coder-70b-q4", "Qwen3-Coder 70B", "70B", "Q4_K_M",
+			44, 56, 128, 38, "vLLM / llama.cpp", "70B coding model"},
+		{"llama-3.3-70b-q4", "Llama 3.3 70B Instruct", "70B", "Q4_K_M",
+			42, 54, 128, 40, "vLLM / llama.cpp", "General 70B model"},
+		{"qwen2.5-coder-32b-q4", "Qwen2.5-Coder 32B", "32B", "Q4_K_M",
+			20, 26, 64, 38, "llama.cpp", "Mid-tier coding model"},
+		{"deepseek-r1-distill-32b-q4", "DeepSeek-R1 Distill 32B", "32B", "Q4_K_M",
+			20, 26, 64, 38, "llama.cpp", "Reasoning 32B model"},
+		{"qwen2.5-coder-14b-q4", "Qwen2.5-Coder 14B", "14B", "Q4_K_M",
+			10, 14, 32, 45, "llama.cpp", "Entry T4 tier"},
+		{"gemma-3-12b-q4", "Gemma 3 12B", "12B", "Q4_K_M",
+			9, 12, 128, 50, "llama.cpp", "Long-context 12B for T4+"},
+	}
+}
+
+func lookupGPU(code string) (GPU, bool) {
+	want := strings.ToUpper(strings.TrimSpace(code))
+	for _, g := range gpuCatalog() {
+		if g.Code == want {
+			return g, true
+		}
+	}
+	return GPU{}, false
+}
+
+func hoursRemaining(balance, cuPerHour float64) float64 {
+	if balance <= 0 || cuPerHour <= 0 {
+		return 0
+	}
+	return balance / cuPerHour
+}
+
+func matchModels(eligibleGPUCodes []string) []ModelMatch {
+	var gpus []GPU
+	seen := make(map[string]bool)
+	for _, code := range eligibleGPUCodes {
+		g, ok := lookupGPU(code)
+		if ok && !seen[g.Code] {
+			seen[g.Code] = true
+			gpus = append(gpus, g)
+		}
+	}
+
+	var matches []ModelMatch
+	for _, m := range modelCatalog() {
+		var best GPU
+		found := false
+		for _, g := range gpus {
+			if g.VRAMGB < m.MinVRAMGB || (g.VRAMGB+g.RAMGB) < m.MinTotalGB {
+				continue
+			}
+			if !found || g.CUPerHour < best.CUPerHour {
+				best = g
+				found = true
+			}
+		}
+		if found {
+			matches = append(matches, ModelMatch{Model: m, BestGPU: best})
+		}
+	}
+
+	sort.SliceStable(matches, func(i, j int) bool {
+		if matches[i].Model.MinVRAMGB != matches[j].Model.MinVRAMGB {
+			return matches[i].Model.MinVRAMGB > matches[j].Model.MinVRAMGB
+		}
+		return matches[i].Model.MinTotalGB > matches[j].Model.MinTotalGB
+	})
+	return matches
+}
