@@ -2,13 +2,8 @@ package tools
 
 import (
 	"context"
-	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/SmitMachhi/colabllm/internal/auth"
 )
 
 func TestSnippetModes(t *testing.T) {
@@ -40,27 +35,18 @@ func TestSnippetModes(t *testing.T) {
 	}
 }
 
-func TestRunDoctorAndShortNetErr(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	cfg := auth.Config{AccessTokenEnv: "dummy-tok", HTTPClient: srv.Client()}
-	checks := RunDoctor(context.Background(), cfg, 0)
-	if len(checks) != 5 {
-		t.Fatalf("len(checks) = %d, want 5", len(checks))
+func TestRunDoctor(t *testing.T) {
+	checks := RunDoctor(context.Background(), 0)
+	if len(checks) != 4 {
+		t.Fatalf("len(checks) = %d, want 4", len(checks))
 	}
-	if checks[0].Name != "LOGIN" || checks[0].Status != "OK" {
-		t.Fatalf("LOGIN check = %+v, want OK", checks[0])
+	wantNames := []string{"COLAB CLI", "ACCOUNT", "SSH", "PORT 18100"}
+	for i, want := range wantNames {
+		if checks[i].Name != want {
+			t.Fatalf("checks[%d].Name = %q, want %q", i, checks[i].Name, want)
+		}
 	}
-	if item := checkBinary("MISSING", "definitely-not-installed-xyz", "", true); item.Status != "INFO" {
-		t.Fatalf("optional missing binary status = %q, want INFO", item.Status)
-	}
-	if got := shortNetErr(errors.New("tls: failed to verify certificate: x509: unknown authority")); !strings.Contains(got, "TLS check failed") {
-		t.Fatalf("shortNetErr(x509) = %q", got)
-	}
-	if got := shortNetErr(errors.New(strings.Repeat("a", 80))); len([]rune(got)) > 55 {
-		t.Fatalf("shortNetErr long error len = %d, want <= 55", len([]rune(got)))
+	if acct := checkAccount(context.Background(), nil); acct.Status != "INFO" {
+		t.Fatalf("checkAccount(nil) = %+v, want INFO", acct)
 	}
 }

@@ -52,13 +52,13 @@ func RenderStatus(w io.Writer, v StatusView) {
 }
 
 func nextHint(v StatusView) string {
-	if v.Tier == "SIMULATED" {
-		return "colabllm login"
+	if len(v.Matches) > 0 {
+		if v.Tier == "SIMULATED" {
+			return fmt.Sprintf("colabllm run %s --dry-run", v.Matches[0].Model.ID)
+		}
+		return fmt.Sprintf("colabllm run %s", v.Matches[0].Model.ID)
 	}
-	if !v.ShowHF {
-		return "colabllm status --hf"
-	}
-	return "colabllm doctor"
+	return "colabllm login"
 }
 
 func buildSummaryTiles(v StatusView, p palette) []tile {

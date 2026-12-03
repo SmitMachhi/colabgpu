@@ -56,13 +56,13 @@ func TestRenderStatusStrongestFirstAndHF(t *testing.T) {
 			"INCLUDED GPUS", "UNITS/HR",
 			"glm-5.3-flash-2.51bpw", "deepseek-r1-distill-32b-q4",
 			"HUGGING FACE", "RUNS ON", "prism-ml/Ternary-27B-GGUF",
-			"colabllm login",
+			"colabllm run glm-5.3-flash-2.51bpw --dry-run",
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("status output missing %q:\n%s", want, out)
 			}
 		}
-		if !color && !strings.Contains(out, "NEXT  colabllm login") {
+		if !color && !strings.Contains(out, "NEXT  colabllm run glm-5.3-flash-2.51bpw --dry-run") {
 			t.Fatalf("expected plain NEXT footer:\n%s", out)
 		}
 		if strings.Index(out, "HUGGING FACE") > strings.Index(out, "NEXT") {
@@ -94,13 +94,13 @@ func TestRenderStatusIdleAndUnknownGPU(t *testing.T) {
 }
 
 func TestRenderPanels(t *testing.T) {
-	var usage, authBuf, loginBuf, doc, snip bytes.Buffer
+	var usage, authBuf, setupBuf, runBuf, doc, snip bytes.Buffer
 	RenderUsage(&usage, "v0.1.0", false)
 	if !strings.Contains(usage.String(), "COLABLLM v0.1.0") {
 		t.Fatalf("usage missing header: %s", usage.String())
 	}
-	if strings.Count(usage.String(), "status  [") != 1 {
-		t.Fatalf("expected exactly 1 status row in usage:\n%s", usage.String())
+	if strings.Count(usage.String(), "status  [") != 1 || !strings.Contains(usage.String(), "run     <model>") || !strings.Contains(usage.String(), "stop    [") {
+		t.Fatalf("unexpected usage commands:\n%s", usage.String())
 	}
 
 	RenderAuthHint(&authBuf, false)
@@ -108,17 +108,22 @@ func TestRenderPanels(t *testing.T) {
 		t.Fatalf("auth hint missing login command: %s", authBuf.String())
 	}
 
-	RenderLoginSetup(&loginBuf, `/tmp/oauth.json`, false)
-	if !strings.Contains(loginBuf.String(), "SIGN IN SETUP") || !strings.Contains(loginBuf.String(), `/tmp/oauth.json`) {
-		t.Fatalf("login setup missing expected text: %s", loginBuf.String())
+	RenderColabSetup(&setupBuf, true, false)
+	if !strings.Contains(setupBuf.String(), "INSTALL COLAB CLI") || !strings.Contains(setupBuf.String(), "Windows note:") {
+		t.Fatalf("colab setup missing expected text: %s", setupBuf.String())
+	}
+
+	RenderRunPlan(&runBuf, "qwen3-coder-70b-q4", "G4", "colabllm", "vLLM", 18100, []string{"colab new -s colabllm --gpu G4", "colab stop -s colabllm"}, true, false)
+	if !strings.Contains(runBuf.String(), "[DRY RUN]") || !strings.Contains(runBuf.String(), "http://127.0.0.1:18100") || !strings.Contains(runBuf.String(), "colab new -s colabllm --gpu G4") {
+		t.Fatalf("run plan missing expected text: %s", runBuf.String())
 	}
 
 	RenderDoctor(&doc, []CheckItem{
-		{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"},
-		{Name: "GCLOUD", Status: "INFO", Detail: "not installed (optional)"},
+		{Name: "COLAB CLI", Status: "FAIL", Detail: "not installed", Fix: "uv tool install google-colab-cli"},
+		{Name: "ACCOUNT", Status: "INFO", Detail: "install colab CLI first"},
 		{Name: "PORT 18100", Status: "OK", Detail: "127.0.0.1:18100 available"},
 	}, false)
-	if !strings.Contains(doc.String(), "FIX: run: colabllm login") || !strings.Contains(doc.String(), "[· INFO]") {
+	if !strings.Contains(doc.String(), "FIX: uv tool install") || !strings.Contains(doc.String(), "[· INFO]") {
 		t.Fatalf("doctor missing fix hint or INFO badge: %s", doc.String())
 	}
 

@@ -90,3 +90,13 @@ func hasKey(m map[string]ModelMatch, key string) bool {
 	_, ok := m[key]
 	return ok
 }
+
+func TestLookupModel(t *testing.T) {
+	m, ok := LookupModel("  QWEN3-CODER-70B-Q4 ")
+	if !ok || m.HFRepo != "Qwen/Qwen3-Coder-70B-Instruct" {
+		t.Fatalf("LookupModel got (%+v, %v)", m, ok)
+	}
+	if _, ok := LookupModel("does-not-exist"); ok {
+		t.Fatal("expected LookupModel to return false for unknown ID")
+	}
+}

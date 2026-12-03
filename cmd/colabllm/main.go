@@ -1,5 +1,5 @@
 // colabllm - a simple CLI to run open LLMs on the Colab GPUs in your Google AI plan.
-// Honest limits: v0.1 covers account discovery, setup checks, and tool snippets (`run`/`stop` next).
+// Honest limits: v0.1 runs on Google's official `colab` CLI (macOS/Linux/WSL) with offline preview everywhere.
 package main
 
 import (
@@ -8,12 +8,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
+	"runtime"
 	"strings"
-	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/tools"
 	"github.com/SmitMachhi/colabllm/internal/ui"
@@ -45,6 +43,10 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 		return runLogin(ctx, args[1:], out, errOut)
 	case "status":
 		return runStatus(ctx, args[1:], out, errOut)
+	case "run":
+		return runModel(ctx, args[1:], out, errOut)
+	case "stop":
+		return runStop(ctx, args[1:], out, errOut)
 	case "doctor":
 		return runDoctor(ctx, args[1:], out)
 	case "snippet":
@@ -54,44 +56,31 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	}
 }
 
-func authCfg(oauthPath string, timeout time.Duration) auth.Config {
-	return auth.Config{OAuthConfigPath: oauthPath, AccessTokenEnv: os.Getenv("COLABLLM_ACCESS_TOKEN"), HTTPClient: &http.Client{Timeout: timeout}}
-}
-
 func runLogin(ctx context.Context, args []string, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
+	plain := fs.Bool("plain", false, "Plain text output without colors")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	cfg := authCfg(*oauthPath, 15*time.Second)
-	if err := auth.Login(ctx, cfg, out); err != nil {
-		var noCfg *auth.NoOAuthConfigError
-		if errors.As(err, &noCfg) {
-			ui.RenderLoginSetup(errOut, noCfg.Path, ui.UseColor(errOut, false))
+	c, err := colab.NewClient()
+	if err != nil {
+		if errors.Is(err, colab.ErrCLINotFound) {
+			ui.RenderColabSetup(errOut, runtime.GOOS == "windows", ui.UseColor(errOut, *plain))
 			return errAuthHandled
 		}
 		return err
 	}
-	if tok, err := auth.GetAccessToken(ctx, cfg); err == nil {
-		if st, err := colab.FetchAccountStatus(ctx, cfg.HTTPClient, colab.UserInfoURL, colab.CCUInfoURL, tok); err != nil {
-			fmt.Fprintf(out, "Login succeeded, but account check returned: %v\n", err)
-		} else {
-			fmt.Fprintf(out, "Signed in: plan=%s, units=%.1f CU, gpus=%s\n", st.UserInfo.SubscriptionTier, st.EffectiveBalance(), strings.Join(st.EligibleGPUs(), ","))
-		}
-	}
-	return nil
+	return c.Login(ctx, os.Stdin, out, errOut)
 }
 
 func runDoctor(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	port := fs.Int("port", 18100, "Local port to check for tunneling")
-	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	ui.RenderDoctor(out, tools.RunDoctor(ctx, authCfg(*oauthPath, 4*time.Second), *port), ui.UseColor(out, *plain))
+	ui.RenderDoctor(out, tools.RunDoctor(ctx, *port), ui.UseColor(out, *plain))
 	return nil
 }
 

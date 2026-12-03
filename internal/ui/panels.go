@@ -1,4 +1,4 @@
-// panels.go renders usage, sign-in hint, setup check, and tool snippets.
+// panels.go renders usage, setup prompts, diagnostics, run plans, and tool snippets.
 package ui
 
 import (
@@ -22,10 +22,11 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintln(w, "  "+p.Orange+"COMMANDS"+p.Reset)
 	cmds := []struct{ cmd, desc string }{
 		{"status  [--hf] [--gpu ...]", "Show your plan, GPUs, and matching models"},
-		{"login   [--oauth-config]", "Sign in with your Google account"},
+		{"run     <model> [--gpu ...]", "Start a Colab GPU and serve a model locally"},
+		{"stop    [--session name]", "Stop a running Colab GPU session"},
+		{"login", "Sign in with Google's official Colab CLI"},
 		{"snippet <model> [--tool]", "Print setup for Claude Code, Codex, OpenCode"},
-		{"doctor  [--port 18100]", "Check login, connection, and local setup"},
-		{"version", "Show version"},
+		{"doctor  [--port 18100]", "Check Colab CLI, login, ssh, and local port"},
 	}
 	for _, c := range cmds {
 		fmt.Fprintf(w, "  %s%-28s%s %s\n", p.Cyan, c.cmd, p.Reset, c.desc)
@@ -34,7 +35,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintf(w, "  %sNEXT%s  colabllm status --gpu T4,L4,A100,G4 --cu 200\n\n", p.Orange+p.Bold, p.Reset)
 }
 
-// RenderAuthHint prints a clear prompt when `status` runs unauthenticated.
+// RenderAuthHint prints a clear prompt when `colab` is installed but unauthenticated.
 func RenderAuthHint(w io.Writer, color bool) {
 	p := newPalette(color)
 	fmt.Fprintln(w)
@@ -47,18 +48,40 @@ func RenderAuthHint(w io.Writer, color bool) {
 	fmt.Fprintln(w, rule(p))
 }
 
-// RenderLoginSetup prints Google sign-in options when no OAuth client file exists.
-func RenderLoginSetup(w io.Writer, oauthPath string, color bool) {
+// RenderColabSetup prints how to install Google's official `colab` CLI.
+func RenderColabSetup(w io.Writer, isWindows, color bool) {
 	p := newPalette(color)
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · SIGN IN SETUP%s\n", p.Orange, p.White+p.Bold, p.Reset)
+	fmt.Fprintf(w, "  %s∿ %sCOLABLLM · INSTALL COLAB CLI%s\n", p.Orange, p.White+p.Bold, p.Reset)
 	fmt.Fprintln(w, rule(p))
-	fmt.Fprintln(w, "  Sign in using either method:")
-	fmt.Fprintf(w, "  %s1.%s Sign in via gcloud:\n", p.Orange, p.Reset)
-	fmt.Fprintf(w, "     %sgcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory%s\n\n", p.Cyan, p.Reset)
-	fmt.Fprintf(w, "  %s2.%s Or save a Google OAuth Desktop JSON to:\n", p.Orange, p.Reset)
-	fmt.Fprintf(w, "     %s%s%s\n", p.Slate, oauthPath, p.Reset)
-	fmt.Fprintln(w, "     Then run: colabllm login")
+	fmt.Fprintln(w, "  Live Colab GPUs require Google's official CLI (google-colab-cli):")
+	fmt.Fprintf(w, "    %suv tool install google-colab-cli%s   (or: pip install google-colab-cli)\n", p.Cyan, p.Reset)
+	fmt.Fprintf(w, "    %scolabllm login%s\n", p.Orange, p.Reset)
+	if isWindows {
+		fmt.Fprintf(w, "\n  %sWindows note:%s Google's colab CLI runs in WSL (wsl --install -d Ubuntu).\n", p.Amber, p.Reset)
+	}
+	fmt.Fprintln(w, "\n  Preview models natively offline right now:")
+	fmt.Fprintf(w, "    %scolabllm status --gpu T4,L4,A100,G4 --cu 200%s\n", p.Slate, p.Reset)
+	fmt.Fprintln(w, rule(p))
+}
+
+// RenderRunPlan prints the resolved GPU, runner, local URL, and Colab CLI launch sequence.
+func RenderRunPlan(w io.Writer, modelID, gpu, session, runner string, port int, steps []string, dryRun, color bool) {
+	p := newPalette(color)
+	badge := p.Mint + "[LIVE]" + p.Reset
+	if dryRun {
+		badge = p.Amber + "[DRY RUN]" + p.Reset
+	}
+	left := p.Orange + "∿ " + p.White + p.Bold + "COLABLLM · RUN" + p.Reset
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "  "+padRight(left, contentWidth-visibleLen(badge))+badge)
+	fmt.Fprintln(w, rule(p))
+	fmt.Fprintf(w, "  Model: %s%s%s   GPU: %s%s%s   Runner: %s   Session: %s\n",
+		p.White+p.Bold, modelID, p.Reset, p.Cyan, gpu, p.Reset, runner, session)
+	fmt.Fprintf(w, "  Local URL: %shttp://127.0.0.1:%d%s\n\n", p.Mint, port, p.Reset)
+	for i, s := range steps {
+		fmt.Fprintf(w, "  %s%d.%s %s\n", p.Orange, i+1, p.Reset, s)
+	}
 	fmt.Fprintln(w, rule(p))
 }
 

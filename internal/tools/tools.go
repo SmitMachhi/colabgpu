@@ -5,81 +5,57 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"net/http"
 	"os/exec"
 	"runtime"
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/ui"
 )
 
-// RunDoctor checks login, Google Colab reachability, ssh, gcloud, and local port availability.
-func RunDoctor(ctx context.Context, cfg auth.Config, port int) []ui.CheckItem {
+// RunDoctor checks Google's `colab` CLI, sign-in status, ssh, and local port availability.
+func RunDoctor(ctx context.Context, port int) []ui.CheckItem {
+	if port <= 0 {
+		port = 18100
+	}
+	cliCheck, c := checkColabCLI()
 	return []ui.CheckItem{
-		checkAuth(ctx, cfg),
-		checkColabAPI(ctx, cfg.HTTPClient),
-		checkBinary("SSH", "ssh", "install OpenSSH to connect to Colab GPUs", false),
-		checkBinary("GCLOUD", "gcloud", "", true),
+		cliCheck,
+		checkAccount(ctx, c),
+		checkBinary("SSH", "ssh", "install OpenSSH to connect to Colab GPUs"),
 		checkPort(port),
 	}
 }
 
-func checkAuth(ctx context.Context, cfg auth.Config) ui.CheckItem {
-	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	if _, err := auth.GetAccessToken(cctx, cfg); err != nil {
-		return ui.CheckItem{Name: "LOGIN", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"}
-	}
-	return ui.CheckItem{Name: "LOGIN", Status: "OK", Detail: "signed in"}
-}
-
-func checkColabAPI(ctx context.Context, client *http.Client) ui.CheckItem {
-	if client == nil {
-		client = &http.Client{Timeout: 4 * time.Second}
-	}
-	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(cctx, http.MethodHead, "https://colab.pa.googleapis.com", nil)
+func checkColabCLI() (ui.CheckItem, *colab.Client) {
+	c, err := colab.NewClient()
 	if err != nil {
-		return ui.CheckItem{Name: "GOOGLE COLAB", Status: "FAIL", Detail: err.Error()}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return ui.CheckItem{
-			Name: "GOOGLE COLAB", Status: "FAIL",
-			Detail: shortNetErr(err),
-			Fix:    "check your internet connection or proxy",
+		fix := "uv tool install google-colab-cli"
+		if runtime.GOOS == "windows" {
+			fix = "install in WSL: uv tool install google-colab-cli (macOS/Linux/WSL)"
 		}
+		return ui.CheckItem{Name: "COLAB CLI", Status: "FAIL", Detail: "not installed", Fix: fix}, nil
 	}
-	resp.Body.Close()
-	return ui.CheckItem{Name: "GOOGLE COLAB", Status: "OK", Detail: "connected"}
+	return ui.CheckItem{Name: "COLAB CLI", Status: "OK", Detail: c.Bin}, c
 }
 
-func shortNetErr(err error) string {
-	msg := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(msg, "x509"), strings.Contains(msg, "tls"):
-		return "TLS check failed (check system certs or proxy)"
-	case strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline"):
-		return "connection timed out"
-	case strings.Contains(msg, "no such host"):
-		return "cannot reach host (check internet connection)"
+func checkAccount(ctx context.Context, c *colab.Client) ui.CheckItem {
+	if c == nil {
+		return ui.CheckItem{Name: "ACCOUNT", Status: "INFO", Detail: "install colab CLI first"}
 	}
-	r := []rune(err.Error())
-	if len(r) > 55 {
-		return string(r[:52]) + "..."
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	st, err := c.FetchUsage(cctx)
+	if err != nil {
+		return ui.CheckItem{Name: "ACCOUNT", Status: "WARN", Detail: "not signed in yet", Fix: "run: colabllm login"}
 	}
-	return err.Error()
+	return ui.CheckItem{Name: "ACCOUNT", Status: "OK", Detail: fmt.Sprintf("%.1f CU remaining", st.Balance)}
 }
 
-func checkBinary(label, bin, fix string, optional bool) ui.CheckItem {
+func checkBinary(label, bin, fix string) ui.CheckItem {
 	path, err := exec.LookPath(bin)
 	if err != nil {
-		if optional {
-			return ui.CheckItem{Name: label, Status: "INFO", Detail: "not installed (optional)"}
-		}
 		return ui.CheckItem{Name: label, Status: "WARN", Detail: "not installed", Fix: fix}
 	}
 	return ui.CheckItem{Name: label, Status: "OK", Detail: path}

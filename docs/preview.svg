@@ -159,6 +159,6 @@
 
     <line x1="28" y1="620" x2="732" y2="620" stroke="#30363D" stroke-width="1"/>
     <text x="28" y="644" font-weight="700" fill="#FF5500">NEXT</text>
-    <text x="76" y="644" fill="#F2F4F8">colabllm login</text>
+    <text x="76" y="644" fill="#F2F4F8">colabllm run glm-5.3-flash-2.51bpw --dry-run</text>
   </g>
 </svg>

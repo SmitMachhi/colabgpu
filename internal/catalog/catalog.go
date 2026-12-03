@@ -17,6 +17,7 @@ type GPU struct {
 
 type ModelSpec struct {
 	ID           string
+	HFRepo       string
 	Name         string
 	Params       string
 	Quant        string
@@ -68,25 +69,36 @@ func gpuCatalog() []GPU {
 // Models returns the curated catalog of runnable open-weight LLM presets.
 func Models() []ModelSpec {
 	return []ModelSpec{
-		{"glm-5.3-flash-4.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 4.05 bpw",
+		{"glm-5.3-flash-4.05bpw", "glm-5.3-flash", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 4.05 bpw",
 			96, 190, 131, 72, "Maya+DF2", "153.8 GiB weights + KV"},
-		{"glm-5.3-flash-3.05bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 3.05 bpw",
+		{"glm-5.3-flash-3.05bpw", "glm-5.3-flash", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 3.05 bpw",
 			96, 170, 131, 89, "Maya+DF2", "117.5 GiB weights + KV"},
-		{"glm-5.3-flash-2.51bpw", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 2.51 bpw",
+		{"glm-5.3-flash-2.51bpw", "glm-5.3-flash", "GLM-5.3-Flash Abliterated", "321B-A18B", "EXL3 2.51 bpw",
 			96, 150, 131, 102, "Maya+DF2", "Default G4 tier (98.1 GiB)"},
-		{"qwen3-coder-70b-q4", "Qwen3-Coder 70B", "70B", "Q4_K_M",
+		{"qwen3-coder-70b-q4", "Qwen/Qwen3-Coder-70B-Instruct", "Qwen3-Coder 70B", "70B", "Q4_K_M",
 			44, 56, 128, 38, "vLLM", "70B coding model"},
-		{"llama-3.3-70b-q4", "Llama 3.3 70B Instruct", "70B", "Q4_K_M",
+		{"llama-3.3-70b-q4", "meta-llama/Llama-3.3-70B-Instruct", "Llama 3.3 70B Instruct", "70B", "Q4_K_M",
 			42, 54, 128, 40, "vLLM", "General 70B model"},
-		{"qwen2.5-coder-32b-q4", "Qwen2.5-Coder 32B", "32B", "Q4_K_M",
+		{"qwen2.5-coder-32b-q4", "Qwen/Qwen2.5-Coder-32B-Instruct-GGUF", "Qwen2.5-Coder 32B", "32B", "Q4_K_M",
 			20, 26, 64, 38, "llama.cpp", "Mid-tier coding model"},
-		{"deepseek-r1-distill-32b-q4", "DeepSeek-R1 Distill 32B", "32B", "Q4_K_M",
+		{"deepseek-r1-distill-32b-q4", "unsloth/DeepSeek-R1-Distill-Qwen-32B-GGUF", "DeepSeek-R1 Distill 32B", "32B", "Q4_K_M",
 			20, 26, 64, 38, "llama.cpp", "Reasoning 32B model"},
-		{"qwen2.5-coder-14b-q4", "Qwen2.5-Coder 14B", "14B", "Q4_K_M",
+		{"qwen2.5-coder-14b-q4", "Qwen/Qwen2.5-Coder-14B-Instruct-GGUF", "Qwen2.5-Coder 14B", "14B", "Q4_K_M",
 			10, 14, 32, 45, "llama.cpp", "Entry T4 tier"},
-		{"gemma-3-12b-q4", "Gemma 3 12B", "12B", "Q4_K_M",
+		{"gemma-3-12b-q4", "unsloth/gemma-3-12b-it-GGUF", "Gemma 3 12B", "12B", "Q4_K_M",
 			9, 12, 128, 50, "llama.cpp", "Long-context 12B for T4+"},
 	}
+}
+
+// LookupModel finds a curated model preset by ID (case-insensitive).
+func LookupModel(id string) (ModelSpec, bool) {
+	want := strings.ToLower(strings.TrimSpace(id))
+	for _, m := range Models() {
+		if strings.ToLower(m.ID) == want {
+			return m, true
+		}
+	}
+	return ModelSpec{}, false
 }
 
 // LookupGPU finds a Colab GPU specification by its uppercase or lowercase code.

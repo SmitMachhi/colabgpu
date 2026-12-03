@@ -1,198 +1,133 @@
-// colab.go queries Google Colab's control-plane endpoints for subscription tier,
-// Compute Unit (CU) balance, and eligible GPU accelerators.
-//
-// Honest limits:
-//   - Targets Colab's internal client endpoints (used by google-colab-cli and
-//     colab-vscode); response fields may change without notice.
+// colab.go delegates login, usage, VM lifecycle, and SSH proxy to Google's official `colab` CLI.
+// Honest limits: live commands require `google-colab-cli` installed (macOS, Linux, or Windows WSL).
 package colab
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"os/exec"
 	"strings"
-	"time"
 )
 
-const (
-	UserInfoURL = "https://colab.pa.googleapis.com/v1/user-info"
-	CCUInfoURL  = "https://colab.research.google.com/tun/m/ccu-info?authuser=0"
+var (
+	// ErrCLINotFound is returned when Google's official `colab` CLI is not on PATH.
+	ErrCLINotFound = errors.New("Google Colab CLI (colab) not installed")
+	// ErrNotSignedIn is returned when `colab usage` reports missing credentials.
+	ErrNotSignedIn = errors.New("not signed in to Google Colab (run: colabllm login)")
 )
 
-type SubscriptionTier string
+// Runner executes `colab <args...>` and returns combined output.
+type Runner func(ctx context.Context, args ...string) ([]byte, error)
 
-func (t *SubscriptionTier) UnmarshalJSON(data []byte) error {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		*t = "UNKNOWN"
-		return nil
+// Client wraps Google's official `colab` CLI binary.
+type Client struct {
+	Bin string
+	Run Runner
+}
+
+// NewClient locates the official `colab` CLI on PATH and returns a ready Client.
+func NewClient() (*Client, error) {
+	bin, err := exec.LookPath("colab")
+	if err != nil {
+		return nil, ErrCLINotFound
 	}
-	if trimmed[0] == '"' {
-		var s string
-		if err := json.Unmarshal(trimmed, &s); err != nil {
-			return err
+	return &Client{
+		Bin: bin,
+		Run: func(ctx context.Context, args ...string) ([]byte, error) {
+			return exec.CommandContext(ctx, bin, args...).CombinedOutput()
+		},
+	}, nil
+}
+
+// Login launches `colab login` connected to the caller's terminal streams.
+func (c *Client) Login(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
+	cmd := exec.CommandContext(ctx, c.Bin, "login")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
+	return cmd.Run()
+}
+
+// FetchUsage queries `colab usage` and parses the returned quota and GPU information.
+func (c *Client) FetchUsage(ctx context.Context) (AccountStatus, error) {
+	out, err := c.run(ctx, "usage")
+	raw := string(out)
+	if err != nil {
+		if looksUnauth(raw + " " + err.Error()) {
+			return AccountStatus{}, ErrNotSignedIn
 		}
-		*t = normalizeTierString(s)
-		return nil
+		return AccountStatus{}, fmt.Errorf("colab usage failed: %s", firstLine(raw, err))
 	}
-	var n int
-	if err := json.Unmarshal(trimmed, &n); err != nil {
-		return fmt.Errorf("invalid subscriptionTier %s: %w", string(trimmed), err)
+	if looksUnauth(raw) {
+		return AccountStatus{}, ErrNotSignedIn
 	}
-	tiers := map[int]SubscriptionTier{0: "FREE", 1: "PRO", 2: "PRO_PLUS"}
-	if known, ok := tiers[n]; ok {
-		*t = known
-		return nil
+	return ParseUsage(raw), nil
+}
+
+// NewSession starts a remote Colab runtime with the requested session name and GPU code.
+func (c *Client) NewSession(ctx context.Context, name, gpu string) error {
+	if out, err := c.run(ctx, "new", "-s", name, "--gpu", gpu); err != nil {
+		return fmt.Errorf("colab new failed: %s", firstLine(string(out), err))
 	}
-	*t = SubscriptionTier(fmt.Sprintf("TIER_%d", n))
 	return nil
 }
 
-func normalizeTierString(s string) SubscriptionTier {
-	u := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(s)), "SUBSCRIPTION_TIER_")
-	switch u {
-	case "", "UNSPECIFIED", "NONE", "FREE", "0":
-		return "FREE"
-	case "1", "PRO":
-		return "PRO"
-	case "2", "PRO_PLUS":
-		return "PRO_PLUS"
-	default:
-		return SubscriptionTier(u)
+// StopSession terminates the named remote Colab runtime so Compute Units stop burning.
+func (c *Client) StopSession(ctx context.Context, name string) error {
+	if out, err := c.run(ctx, "stop", "-s", name); err != nil {
+		return fmt.Errorf("colab stop failed: %s", firstLine(string(out), err))
+	}
+	return nil
+}
+
+// ExecSSH runs a remote command on an active Colab session via `colab ssh`.
+func (c *Client) ExecSSH(ctx context.Context, name, remoteCmd string) ([]byte, error) {
+	out, err := c.run(ctx, "ssh", "-s", name, "--", remoteCmd)
+	if err != nil {
+		return out, fmt.Errorf("colab ssh failed: %s", firstLine(string(out), err))
+	}
+	return out, nil
+}
+
+// TunnelArgs builds loopback-only OpenSSH forwarding arguments routed via `colab ssh --proxy-mode`.
+func (c *Client) TunnelArgs(name string, localPort, remotePort int) []string {
+	bin := c.Bin
+	if bin == "" {
+		bin = "colab"
+	}
+	return []string{
+		"-N",
+		"-L", fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", localPort, remotePort),
+		"-o", fmt.Sprintf("ProxyCommand=%s ssh --proxy-mode -s %s", bin, name),
+		"-o", "StrictHostKeyChecking=no",
+		"-o", "UserKnownHostsFile=/dev/null",
+		"-o", "ExitOnForwardFailure=yes",
+		"root@colab",
 	}
 }
 
-type AcceleratorGroup struct {
-	Variant string   `json:"variant"`
-	Models  []string `json:"models"`
+func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
+	if c == nil || c.Run == nil {
+		return nil, ErrCLINotFound
+	}
+	return c.Run(ctx, args...)
 }
 
-type UserInfo struct {
-	SubscriptionTier        SubscriptionTier   `json:"subscriptionTier"`
-	PaidComputeUnitsBalance float64            `json:"paidComputeUnitsBalance"`
-	EligibleAccelerators    []AcceleratorGroup `json:"eligibleAccelerators"`
-	IneligibleAccelerators  []AcceleratorGroup `json:"ineligibleAccelerators"`
-}
-
-type CCUInfo struct {
-	CurrentBalance        float64 `json:"currentBalance"`
-	ConsumptionRateHourly float64 `json:"consumptionRateHourly"`
-	AssignmentsCount      int     `json:"assignmentsCount"`
-}
-
-type AccountStatus struct {
-	UserInfo    UserInfo
-	CCUInfo     CCUInfo
-	UserInfoErr error
-	CCUInfoErr  error
-	RawUserInfo []byte
-	RawCCUInfo  []byte
-}
-
-func stripXSSI(b []byte) []byte {
-	for _, p := range [][]byte{[]byte(")]}'\r\n"), []byte(")]}'\n"), []byte(")]}'")} {
-		if bytes.HasPrefix(b, p) {
-			return bytes.TrimSpace(b[len(p):])
+func looksUnauth(s string) bool {
+	low := strings.ToLower(s)
+	for _, kw := range []string{"not authenticated", "not logged in", "colab login", "no credentials", "invalid token", "unauthorized"} {
+		if strings.Contains(low, kw) {
+			return true
 		}
 	}
-	return bytes.TrimSpace(b)
+	return false
 }
 
-func doColabGET(ctx context.Context, client *http.Client, targetURL, token string) ([]byte, error) {
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Colab-Client-Agent", "colabllm")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
-	}
-	clean := stripXSSI(body)
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return clean, nil
-	}
-	snippet := string(clean)
-	if len(snippet) > 160 {
-		snippet = snippet[:160] + "..."
-	}
-	hint := ""
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		hint = " (check token or colaboratory scope)"
-	}
-	return nil, fmt.Errorf("HTTP %d from %s: %s%s", resp.StatusCode, targetURL, snippet, hint)
-}
-
-// FetchAccountStatus queries Colab's user-info and ccu-info endpoints.
-func FetchAccountStatus(ctx context.Context, client *http.Client, userURL, ccuURL, token string) (AccountStatus, error) {
-	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
-	}
-	var st AccountStatus
-	if raw, err := doColabGET(ctx, client, userURL, token); err != nil {
-		st.UserInfoErr = err
-	} else if err := json.Unmarshal(raw, &st.UserInfo); err != nil {
-		st.RawUserInfo, st.UserInfoErr = raw, fmt.Errorf("decode user-info: %w", err)
-	} else {
-		st.RawUserInfo = raw
-	}
-
-	if raw, err := doColabGET(ctx, client, ccuURL, token); err != nil {
-		st.CCUInfoErr = err
-	} else if err := json.Unmarshal(raw, &st.CCUInfo); err != nil {
-		st.RawCCUInfo, st.CCUInfoErr = raw, fmt.Errorf("decode ccu-info: %w", err)
-	} else {
-		st.RawCCUInfo = raw
-	}
-
-	if st.UserInfoErr != nil && st.CCUInfoErr != nil {
-		return st, errors.Join(st.UserInfoErr, st.CCUInfoErr)
-	}
-	return st, nil
-}
-
-// EffectiveBalance returns the freshest Compute Unit balance across both endpoints.
-func (a AccountStatus) EffectiveBalance() float64 {
-	if a.CCUInfoErr == nil && a.CCUInfo.CurrentBalance > 0 {
-		return a.CCUInfo.CurrentBalance
-	}
-	return a.UserInfo.PaidComputeUnitsBalance
-}
-
-// EligibleGPUs returns unique uppercase GPU codes permitted for the account.
-func (a AccountStatus) EligibleGPUs() []string {
-	seen := make(map[string]bool)
-	var out []string
-	for _, grp := range a.UserInfo.EligibleAccelerators {
-		v := strings.ToUpper(strings.TrimSpace(grp.Variant))
-		if v != "" && v != "GPU" && v != "VARIANT_GPU" && v != "1" {
-			continue
-		}
-		for _, m := range grp.Models {
-			code := strings.ToUpper(strings.TrimSpace(m))
-			if code != "" && code != "NONE" && !seen[code] {
-				seen[code] = true
-				out = append(out, code)
-			}
+func firstLine(s string, err error) string {
+	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			return t
 		}
 	}
-	return out
+	return err.Error()
 }

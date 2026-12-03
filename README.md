@@ -6,7 +6,7 @@ Single binary · Zero third-party dependencies ([Go stdlib only](go.mod)) · Ver
 
 ![colabllm terminal preview](docs/preview.svg)
 
-Google AI Pro and Ultra plans include Colab Compute Units (up to 96 GB RTX PRO 6000 Blackwell `G4` GPUs). `colabllm` checks your remaining hours, included GPUs, and matching built-in or Hugging Face models.
+Google AI Pro and Ultra plans include Colab Compute Units (up to 96 GB RTX PRO 6000 Blackwell `G4` GPUs). `colabllm` picks the right model for your GPUs, launches it over Google's official [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli), and forwards it to `127.0.0.1` for Claude Code, Codex, and OpenCode.
 
 ## Install
 
@@ -32,45 +32,54 @@ gh attestation verify colabllm_windows_amd64.exe --repo SmitMachhi/colabllm
 
 ```sh
 colabllm status --gpu T4,L4,A100,G4 --cu 200
+colabllm run qwen3-coder-70b-q4 --dry-run
 ```
 
 ## Security & Privacy
 
-- **Zero external dependencies:** check [go.mod](go.mod) — standard library only, zero `require` lines.
-- **No pipe-to-shell scripts:** compiled reproducibly (`-trimpath`, `CGO_ENABLED=0`) in [.github/workflows/release.yml](.github/workflows/release.yml) with `checksums.txt` and GitHub Build Provenance Attestations.
-- **Local-only credentials:** tokens are stored locally with `0600` file permissions and sent only to Google Colab / OAuth endpoints (plus the public Hugging Face API when `--hf` is passed).
+- **Official Google seam only:** Zero undocumented Google endpoints or bundled OAuth client secrets; all Google login, quota, VM, and SSH actions run through Google's official [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli).
+- **Paid Compute Units & single-user loopback:** `colabllm run` requires a positive paid Compute Unit balance (free tier disallows remote servers) and forwards only to `127.0.0.1`.
+- **Zero external dependencies:** check [go.mod](go.mod) — standard library only, compiled reproducibly (`-trimpath`, `CGO_ENABLED=0`) in [.github/workflows/release.yml](.github/workflows/release.yml) with GitHub Build Provenance Attestations.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `colabllm status [--hf] [--gpu ...]` | Show your plan, GPUs, and matching models |
-| `colabllm login [--oauth-config]` | Sign in with your Google account |
+| `colabllm run <model> [--gpu ...]` | Start a Colab GPU and serve a model locally |
+| `colabllm stop [--session name]` | Stop a running Colab GPU session |
+| `colabllm login` | Sign in with Google's official Colab CLI |
 | `colabllm snippet <model> [--tool]` | Print setup for Claude Code, Codex, OpenCode |
-| `colabllm doctor [--port 18100]` | Check login, connection, and local setup |
-| `colabllm version` | Show version |
+| `colabllm doctor [--port 18100]` | Check Colab CLI, login, ssh, and local port |
 
-## Sign in (optional)
+## Live Colab setup (optional)
 
-1. Sign in via Google Cloud CLI (`colabllm status` reads Application Default Credentials automatically):
+1. Install Google's official Colab CLI (macOS, Linux, or Windows via WSL):
 
 ```sh
-gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
+uv tool install google-colab-cli
 ```
 
-2. Or save your own Google OAuth Desktop client JSON to `<UserConfigDir>/colabllm/oauth.json` (or pass `--oauth-config` / set `COLABLLM_OAUTH_CONFIG`), then run `colabllm login`. You can also pass `COLABLLM_ACCESS_TOKEN`.
+2. Sign in and launch a model:
+
+```sh
+colabllm login
+colabllm status
+colabllm run qwen3-coder-70b-q4
+```
+
+*(On Windows, offline `--gpu` preview, `--hf` discovery, `--dry-run`, and `snippet` work natively; live GPU sessions require WSL because `google-colab-cli` supports macOS/Linux.)*
 
 ## Project tree
 
 ```
 colabllm/
 ├── .github/workflows/     Verified release builds & build attestations
-├── cmd/colabllm/          CLI entrypoint & status flow
+├── cmd/colabllm/          CLI entrypoint, status, run, and stop
 ├── docs/                  Terminal preview SVG
 ├── internal/
-│   ├── auth/              Google login and cached token (0600)
 │   ├── catalog/           GPU and model matcher
-│   ├── colab/             Google Colab API client
+│   ├── colab/             Official google-colab-cli wrapper & launch planner
 │   ├── hf/                Hugging Face discovery and fit check
 │   ├── tools/             Setup checks and tool configs
 │   └── ui/                Terminal layout and TrueColor theme
@@ -83,6 +92,6 @@ colabllm/
 
 ## Current limits (v0.1.0)
 
-- `v0.1` checks your plan, GPUs, built-in and Hugging Face model fits (`status`, `status --hf`), runs setup checks (`doctor`), signs in (`login`), and prints OS-matched tool configs (`snippet`). Launching and stopping Colab GPUs (`run`/`stop`) comes next.
-- Google restricts the `colaboratory` login scope to approved OAuth clients or `gcloud` login.
-- Memory requirements and token speeds in the built-in list are estimates.
+- Live `login`, `status`, `run`, and `stop` delegate to Google's official `colab` CLI (requires macOS, Linux, or Windows WSL and paid Compute Units).
+- Offline `--gpu` preview, Hugging Face fit checks (`--hf`), `--dry-run` planning, and `snippet` generation work natively on every OS.
+- Memory requirements and token speeds in the built-in catalog are estimates.
