@@ -27,15 +27,15 @@ func RenderStatus(w io.Writer, v StatusView) {
 		badge = p.Amber + "[PREVIEW]" + p.Reset
 	}
 	fmt.Fprintln(w, TopBorder(p, "COLABLLM", badge))
-	renderDeck(w, p, v)
+	renderSummary(w, p, v)
 	fmt.Fprintln(w, MidBorder(p, "GPUS"))
 	renderHardware(w, p, v)
 	fmt.Fprintln(w, MidBorder(p, "MODELS"))
-	renderModelRack(w, p, v.Matches)
+	renderModelRows(w, p, v.Matches)
 	fmt.Fprintln(w, BottomBorder(p))
 }
 
-func renderDeck(w io.Writer, p Palette, v StatusView) {
+func renderSummary(w io.Writer, p Palette, v StatusView) {
 	peakCode, peakVRAM, peakRAM, peakHours := bestGPUStats(v.EligibleCodes, v.Balance)
 	c := NewCanvas(42, 4)
 	c.DrawAxis()
@@ -46,21 +46,21 @@ func renderDeck(w io.Writer, p Palette, v StatusView) {
 		waveColor = p.Slate
 	} else {
 		c.DrawSine(1.0+(float64(peakVRAM)/96.0)*2.0, 0.4, 0.85)
-		leftLabel = fmt.Sprintf("%s · %d GB VRAM · %d GB RAM", peakCode, peakVRAM, peakRAM)
+		leftLabel = fmt.Sprintf("BEST GPU · %s", peakCode)
 	}
 	planLabel := v.Tier
 	if planLabel == "SIMULATED" {
 		planLabel = "PREVIEW"
 	}
-	hoursStr := fmt.Sprintf("%sHOURS%s  %s%5.1f hrs left%s", p.Slate, p.Reset, p.Mint, peakHours, p.Reset)
+	timeStr := fmt.Sprintf("%sTIME%s   %s%5.1f hrs left%s", p.Slate, p.Reset, p.Mint, peakHours, p.Reset)
 	if v.Assignments > 0 {
-		hoursStr = fmt.Sprintf("%sHOURS%s  %s%5.1f hrs%s · %d running", p.Slate, p.Reset, p.Mint, peakHours, p.Reset, v.Assignments)
+		timeStr = fmt.Sprintf("%sTIME%s   %s%5.1f hrs%s · %d running", p.Slate, p.Reset, p.Mint, peakHours, p.Reset, v.Assignments)
 	}
 	right := []string{
 		fmt.Sprintf("%sPLAN%s   %s%-12s%s", p.Slate, p.Reset, p.White+p.Bold, planLabel, p.Reset),
 		fmt.Sprintf("%sUNITS%s  %s%6.1f CU%s  %s", p.Slate, p.Reset, p.Amber, v.Balance, p.Reset, Bar(v.Balance/unitScale(v.Balance), 8, p, p.Amber)),
-		fmt.Sprintf("%sBEST%s   %s%s%s · %d GB VRAM", p.Slate, p.Reset, p.Cyan+p.Bold, peakCode, p.Reset, peakVRAM),
-		hoursStr,
+		fmt.Sprintf("%sMEMORY%s %d GB VRAM · %d GB RAM", p.Slate, p.Reset, peakVRAM, peakRAM),
+		timeStr,
 	}
 	fmt.Fprintln(w, BoxRow(p, PadRight(p.Orange+leftLabel+p.Reset, 44)+p.Slate+"│ "+p.Orange+"ACCOUNT"+p.Reset))
 	for i, line := range c.Lines() {
@@ -94,7 +94,7 @@ func renderHardware(w io.Writer, p Palette, v StatusView) {
 		fmt.Fprintln(w, BoxRow(p, p.Slate+"No GPUs found on this account."+p.Reset))
 		return
 	}
-	fmt.Fprintln(w, BoxRow(p, p.Slate+"GPU   NAME                    VRAM         SIZE    COST      TIME LEFT"+p.Reset))
+	fmt.Fprintln(w, BoxRow(p, p.Slate+"GPU   NAME                    VRAM               COST      TIME LEFT"+p.Reset))
 	for _, code := range v.EligibleCodes {
 		g, ok := catalog.LookupGPU(code)
 		if !ok {
@@ -103,21 +103,21 @@ func renderHardware(w io.Writer, p Palette, v StatusView) {
 		}
 		bar := Bar(float64(g.VRAMGB)/96.0, 10, p, p.Cyan)
 		hrs := catalog.HoursRemaining(v.Balance, g.CUPerHour)
-		row := fmt.Sprintf("%s%-4s%s  %-22s  %s  %2d GB   %5.2f/hr  %s%5.1f hrs%s",
+		row := fmt.Sprintf("%s%-4s%s  %-22s  %s  %2d GB  %5.2f/hr  %s%5.1f hrs%s",
 			p.Cyan+p.Bold, g.Code, p.Reset, trimStr(g.Name, 22), bar, g.VRAMGB, g.CUPerHour, p.Mint, hrs, p.Reset)
 		fmt.Fprintln(w, BoxRow(p, row))
 	}
 }
 
-func renderModelRack(w io.Writer, p Palette, matches []catalog.ModelMatch) {
+func renderModelRows(w io.Writer, p Palette, matches []catalog.ModelMatch) {
 	if len(matches) == 0 {
 		fmt.Fprintln(w, BoxRow(p, p.Slate+"No models fit the available GPUs."+p.Reset))
 		return
 	}
-	fmt.Fprintln(w, BoxRow(p, p.Slate+"#   MODEL                       GPU   CTX   SPEED          RUNNER"+p.Reset))
+	fmt.Fprintln(w, BoxRow(p, p.Slate+"#   MODEL                       GPU   CONTEXT  SPEED          RUNNER"+p.Reset))
 	for i, m := range matches {
 		bar := Bar(float64(m.Model.EstTokPerSec)/110.0, 6, p, p.Mint)
-		row := fmt.Sprintf("%s%02d%s  %-26s  %s%-4s%s  %3dK  %s %s%3dt/s%s  %s",
+		row := fmt.Sprintf("%s%02d%s  %-26s  %s%-4s%s  %4dK    %s %s%3dt/s%s  %s",
 			p.Orange, i+1, p.Reset, m.Model.ID,
 			p.Cyan, m.BestGPU.Code, p.Reset, m.Model.ContextK, bar, p.Mint, m.Model.EstTokPerSec, p.Reset, m.Model.Engine)
 		fmt.Fprintln(w, BoxRow(p, row))
@@ -136,15 +136,15 @@ func RenderModels(w io.Writer, matches []catalog.ModelMatch, all []catalog.Model
 	p := NewPalette(color)
 	if len(matches) > 0 {
 		fmt.Fprintln(w, TopBorder(p, "COLABLLM · MODELS", "[FILTERED]"))
-		renderModelRack(w, p, matches)
+		renderModelRows(w, p, matches)
 		fmt.Fprintln(w, BottomBorder(p))
 		return
 	}
 	fmt.Fprintln(w, TopBorder(p, "COLABLLM · MODELS", fmt.Sprintf("[%d TOTAL]", len(all))))
-	fmt.Fprintln(w, BoxRow(p, p.Slate+"#   MODEL                       VRAM/RAM  CTX   SPEED          RUNNER"+p.Reset))
+	fmt.Fprintln(w, BoxRow(p, p.Slate+"#   MODEL                       VRAM/RAM  CONTEXT  SPEED          RUNNER"+p.Reset))
 	for i, m := range all {
 		bar := Bar(float64(m.EstTokPerSec)/110.0, 6, p, p.Mint)
-		row := fmt.Sprintf("%s%02d%s  %-26s  %2dG/%3dG  %3dK  %s %s%3dt/s%s  %s",
+		row := fmt.Sprintf("%s%02d%s  %-26s  %2dG/%3dG  %4dK    %s %s%3dt/s%s  %s",
 			p.Orange, i+1, p.Reset, m.ID, m.MinVRAMGB, m.MinTotalGB, m.ContextK, bar, p.Mint, m.EstTokPerSec, p.Reset, m.Engine)
 		fmt.Fprintln(w, BoxRow(p, row))
 	}

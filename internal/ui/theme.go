@@ -1,4 +1,4 @@
-// theme.go defines the Teenage Engineering TrueColor palette, bar meters, and OLED bezels.
+// theme.go defines the terminal color palette, bar meters, and box borders.
 package ui
 
 import (
@@ -15,7 +15,7 @@ type Palette struct {
 	Orange, Cyan, Mint, Amber, Red, Slate, White, Bold, Dim, Reset string
 }
 
-// NewPalette builds the TE OP-1 / Field OLED color scheme.
+// NewPalette builds the TrueColor terminal color scheme.
 func NewPalette(color bool) Palette {
 	if !color {
 		return Palette{}
@@ -98,7 +98,7 @@ func Bar(ratio float64, width int, p Palette, fillColor string) string {
 	return fillColor + strings.Repeat("▰", filled) + p.Slate + strings.Repeat("▱", width-filled) + p.Reset
 }
 
-// TopBorder renders the top OLED bezel with left label and right status badge.
+// TopBorder renders the top box border with left label and right status badge.
 func TopBorder(p Palette, leftLabel, rightBadge string) string {
 	left := "┌─ " + p.Orange + p.Bold + leftLabel + p.Reset + p.Slate + " "
 	right := ""
@@ -112,7 +112,7 @@ func TopBorder(p Palette, leftLabel, rightBadge string) string {
 	return p.Slate + left + strings.Repeat("─", fill) + right + "┐" + p.Reset
 }
 
-// MidBorder renders an internal section divider inside the OLED bezel.
+// MidBorder renders an internal section divider inside a box.
 func MidBorder(p Palette, label string) string {
 	head := "├─ " + p.Orange + label + p.Reset + p.Slate + " "
 	fill := boxWidth + 2 - VisibleLen(head) - 1
@@ -122,7 +122,7 @@ func MidBorder(p Palette, label string) string {
 	return p.Slate + head + strings.Repeat("─", fill) + "┤" + p.Reset
 }
 
-// BottomBorder renders the bottom OLED bezel.
+// BottomBorder renders the bottom box border.
 func BottomBorder(p Palette) string {
 	return p.Slate + "└" + strings.Repeat("─", boxWidth) + "┘" + p.Reset
 }

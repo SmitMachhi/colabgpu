@@ -1,4 +1,4 @@
-// braille.go renders smooth Unicode Braille sine-wave graphics for the TE OLED UI.
+// braille.go renders Unicode Braille sine-wave graphics for the terminal UI.
 package ui
 
 import (

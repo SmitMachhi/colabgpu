@@ -1,5 +1,5 @@
 // colabllm - a simple CLI to run open LLMs on the Colab GPUs in your Google AI plan.
-// Honest limits: v0.2 is discovery, diagnostics, snippets, and OLED UI (`run`/`stop` next).
+// Honest limits: v0.2 covers account discovery, setup checks, and tool snippets (`run`/`stop` next).
 package main
 
 import (

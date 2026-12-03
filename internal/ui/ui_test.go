@@ -63,8 +63,8 @@ func TestRenderStatusAlignmentAndUntruncated(t *testing.T) {
 		if !strings.Contains(out, "deepseek-r1-distill-32b-q4") || !strings.Contains(out, "Maya+DF2") {
 			t.Fatalf("expected untruncated model ID and runner: %s", out)
 		}
-		if !strings.Contains(out, "G4 · 96 GB VRAM · 176 GB RAM") {
-			t.Fatalf("expected G4 spec header: %s", out)
+		if !strings.Contains(out, "BEST GPU · G4") || !strings.Contains(out, "96 GB VRAM · 176 GB RAM") {
+			t.Fatalf("expected G4 summary and memory lines: %s", out)
 		}
 		assertBoxAligned(t, out)
 	}
