@@ -22,6 +22,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintln(w, "  "+p.Orange+"COMMANDS"+p.Reset)
 	cmds := []struct{ cmd, desc string }{
 		{"status  [--gpu G4 --cu 200]", "Preview GPUs, hours left, and fitting models"},
+		{"status  [--hf] [--query q]", "Discover trending Hugging Face models"},
 		{"status  [--all]", "Show all built-in models"},
 		{"login   [--oauth-config]", "Sign in with your Google account"},
 		{"snippet <model> [--tool]", "Print setup for Claude Code, Codex, OpenCode"},

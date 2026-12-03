@@ -29,6 +29,7 @@ go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
 ```powershell
 # Preview offline without signing in
 colabllm status --gpu T4,L4,A100,G4 --cu 200
+colabllm status --hf --gpu T4,L4,A100,G4 --cu 200
 colabllm status --all
 
 # Check your setup and print tool configs
@@ -50,6 +51,7 @@ colabllm/
 │   ├── auth/              Google login and saved token
 │   ├── catalog/           GPU and model matcher
 │   ├── colab/             Google Colab client
+│   ├── hf/                Hugging Face discovery and fit check
 │   ├── tools/             Setup checks and tool configs
 │   └── ui/                Terminal layout and graphics
 ├── AGENTS.md

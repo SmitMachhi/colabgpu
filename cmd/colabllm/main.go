@@ -85,6 +85,8 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 	raw := fs.Bool("raw", false, "Print raw JSON from Google Colab endpoints")
 	plain := fs.Bool("plain", false, "Plain text output without colors")
 	all := fs.Bool("all", false, "Show all curated models in the catalog")
+	hfFlag := fs.Bool("hf", false, "Fetch trending models from Hugging Face")
+	query := fs.String("query", "", "Filter Hugging Face search (with --hf)")
 	gpuFlag := fs.String("gpu", "", "Simulate offline with comma-separated GPU codes")
 	cuFlag := fs.Float64("cu", 200, "Compute Units balance used with --gpu")
 	oauthPath := fs.String("oauth-config", "", "Path to Google OAuth Desktop client JSON")
@@ -99,6 +101,9 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 	if strings.TrimSpace(*gpuFlag) != "" {
 		codes := catalog.ParseGPUList(*gpuFlag)
 		ui.RenderStatus(out, ui.StatusView{Tier: "SIMULATED", Balance: *cuFlag, BurnRate: -1, EligibleCodes: codes, Matches: catalog.MatchModels(codes), Color: color})
+		if *hfFlag {
+			runHFDiscovery(ctx, out, errOut, codes, *query, color)
+		}
 		return nil
 	}
 	cfg := authCfg(*oauthPath, 15*time.Second)
@@ -115,6 +120,9 @@ func runStatus(ctx context.Context, args []string, out, errOut io.Writer) error 
 		return err
 	}
 	printLiveStatus(out, errOut, st, color, *raw)
+	if *hfFlag {
+		runHFDiscovery(ctx, out, errOut, st.EligibleGPUs(), *query, color)
+	}
 	return nil
 }
 
