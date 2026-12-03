@@ -20,7 +20,7 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	c.DrawSine(2.0, 0.4, 0.85)
 	wave := c.Lines()
 
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // "+version, "[OP-FIELD]"))
+	fmt.Fprintln(w, TopBorder(p, "COLABLLM "+version, ""))
 	cmds := []string{
 		p.White + p.Bold + "Run open LLMs on your Google AI Colab GPUs." + p.Reset,
 		p.Orange + "status  " + p.Reset + "[--gpu G4 --cu 200]  Plan, CU & matching LLMs",
@@ -42,10 +42,10 @@ func RenderUsage(w io.Writer, version string, color bool) {
 	fmt.Fprintln(w, BottomBorder(p))
 }
 
-// RenderAuthHint prints a clean TE prompt when `status` runs unauthenticated.
+// RenderAuthHint prints a clean prompt when `status` runs unauthenticated.
 func RenderAuthHint(w io.Writer, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // AUTH REQUIRED", "[▲ SIGN IN]"))
+	fmt.Fprintln(w, TopBorder(p, "COLABLLM // SIGN IN", "[▲ AUTH]"))
 	fmt.Fprintln(w, BoxRow(p, "Sign in with one of these options:"))
 	fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %s1.%s colabllm login", p.Orange, p.Reset)))
 	fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("  %s2.%s gcloud auth application-default login (with colaboratory scope)", p.Orange, p.Reset)))
@@ -53,10 +53,10 @@ func RenderAuthHint(w io.Writer, color bool) {
 	fmt.Fprintln(w, BottomBorder(p))
 }
 
-// RenderDoctor draws the TE diagnostics bezel with OK/WARN/FAIL badges.
+// RenderDoctor draws the diagnostics screen with OK/WARN/FAIL badges.
 func RenderDoctor(w io.Writer, checks []CheckItem, color bool) {
 	p := NewPalette(color)
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // DIAGNOSTICS", "[SYS CHECK]"))
+	fmt.Fprintln(w, TopBorder(p, "COLABLLM // DOCTOR", "[CHECK]"))
 	for _, ch := range checks {
 		badge := statusBadge(p, ch.Status)
 		fmt.Fprintln(w, BoxRow(p, fmt.Sprintf("%s  %s%-11s%s %s", badge, p.White+p.Bold, ch.Name, p.Reset, trimStr(ch.Detail, 52))))

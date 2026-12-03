@@ -63,8 +63,8 @@ func TestRenderStatusAlignmentAndUntruncated(t *testing.T) {
 		if !strings.Contains(out, "deepseek-r1-distill-32b-q4") || !strings.Contains(out, "Maya+DF2") {
 			t.Fatalf("expected untruncated model ID and engine: %s", out)
 		}
-		if !strings.Contains(out, "OSC // G4 3.0Hz") {
-			t.Fatalf("expected G4 frequency readout: %s", out)
+		if !strings.Contains(out, "G4 · 96 GB VRAM · 176 GB RAM") {
+			t.Fatalf("expected G4 spec header: %s", out)
 		}
 		assertBoxAligned(t, out)
 	}
@@ -74,8 +74,8 @@ func TestRenderStatusIdleFlatline(t *testing.T) {
 	var buf bytes.Buffer
 	RenderStatus(&buf, StatusView{Tier: "SIMULATED", Balance: 0, BurnRate: -1, Color: false})
 	out := buf.String()
-	if !strings.Contains(out, "OSC // IDLE  0.0Hz") {
-		t.Fatalf("expected idle oscillator header: %s", out)
+	if !strings.Contains(out, "IDLE · NO GPU") {
+		t.Fatalf("expected idle header: %s", out)
 	}
 	assertBoxAligned(t, out)
 }

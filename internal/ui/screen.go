@@ -1,4 +1,4 @@
-// screen.go renders the TE OLED status deck and model tape rack.
+// screen.go renders the status dashboard and runnable model list.
 package ui
 
 import (
@@ -8,7 +8,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
 
-// StatusView carries all telemetry rendered on the main TE status screen.
+// StatusView carries all account, GPU, and model data rendered on status.
 type StatusView struct {
 	Tier          string
 	Balance       float64
@@ -19,46 +19,46 @@ type StatusView struct {
 	Color         bool
 }
 
-// RenderStatus draws the TE OP-Field status dashboard to w.
+// RenderStatus draws the Colab GPU and model status dashboard to w.
 func RenderStatus(w io.Writer, v StatusView) {
 	p := NewPalette(v.Color)
 	badge := p.Mint + "[● LIVE]" + p.Reset
 	if v.Tier == "SIMULATED" {
 		badge = p.Amber + "[◆ SIM]" + p.Reset
 	}
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // FIELD", badge))
+	fmt.Fprintln(w, TopBorder(p, "COLABLLM", badge))
 	renderDeck(w, p, v)
-	fmt.Fprintln(w, MidBorder(p, "HARDWARE PATCH"))
+	fmt.Fprintln(w, MidBorder(p, "GPUS"))
 	renderHardware(w, p, v)
-	fmt.Fprintln(w, MidBorder(p, "MODEL TAPE RACK"))
+	fmt.Fprintln(w, MidBorder(p, "MODELS"))
 	renderModelRack(w, p, v.Matches)
 	fmt.Fprintln(w, BottomBorder(p))
 }
 
 func renderDeck(w io.Writer, p Palette, v StatusView) {
-	peakCode, peakVRAM, peakHours := bestGPUStats(v.EligibleCodes, v.Balance)
+	peakCode, peakVRAM, peakRAM, peakHours := bestGPUStats(v.EligibleCodes, v.Balance)
 	c := NewCanvas(42, 4)
 	c.DrawAxis()
 
 	waveColor := p.Cyan
-	oscLabel := "OSC // IDLE  0.0Hz"
+	leftLabel := "IDLE · NO GPU"
 	if v.Balance <= 0 || peakVRAM == 0 {
 		c.DrawSine(0, 0, 0)
 		waveColor = p.Slate
 	} else {
 		freq := 1.0 + (float64(peakVRAM)/96.0)*2.0
 		c.DrawSine(freq, 0.4, 0.85)
-		oscLabel = fmt.Sprintf("OSC // %s %.1fHz", peakCode, freq)
+		leftLabel = fmt.Sprintf("%s · %d GB VRAM · %d GB RAM", peakCode, peakVRAM, peakRAM)
 	}
 	waveLines := c.Lines()
 
 	right := []string{
 		fmt.Sprintf("%sPLAN%s   %s%-12s%s", p.Slate, p.Reset, p.White+p.Bold, v.Tier, p.Reset),
 		fmt.Sprintf("%sUNITS%s  %s%6.1f CU%s  %s", p.Slate, p.Reset, p.Amber, v.Balance, p.Reset, Bar(v.Balance/unitScale(v.Balance), 8, p, p.Amber)),
-		fmt.Sprintf("%sPEAK%s   %s%s%s · %d GB VRAM", p.Slate, p.Reset, p.Cyan+p.Bold, peakCode, p.Reset, peakVRAM),
-		fmt.Sprintf("%sWINDOW%s %s%5.1f HR%s · %d ACTIVE", p.Slate, p.Reset, p.Mint, peakHours, p.Reset, maxInt(v.Assignments, 0)),
+		fmt.Sprintf("%sBEST%s   %s%s%s · %d GB VRAM", p.Slate, p.Reset, p.Cyan+p.Bold, peakCode, p.Reset, peakVRAM),
+		fmt.Sprintf("%sHOURS%s  %s%5.1f HR%s · %d ACTIVE", p.Slate, p.Reset, p.Mint, peakHours, p.Reset, maxInt(v.Assignments, 0)),
 	}
-	header := PadRight(p.Orange+oscLabel+p.Reset, 44) + p.Slate + "│ " + p.Orange + "TELEMETRY" + p.Reset
+	header := PadRight(p.Orange+leftLabel+p.Reset, 44) + p.Slate + "│ " + p.Orange + "ACCOUNT" + p.Reset
 	fmt.Fprintln(w, BoxRow(p, header))
 	for i := 0; i < 4; i++ {
 		left := waveColor + waveLines[i] + p.Reset
@@ -76,14 +76,15 @@ func unitScale(balance float64) float64 {
 	return 2000.0
 }
 
-func bestGPUStats(codes []string, balance float64) (string, int, float64) {
-	bestCode, bestVRAM, bestHours := "NONE", 0, 0.0
+func bestGPUStats(codes []string, balance float64) (string, int, int, float64) {
+	bestCode, bestVRAM, bestRAM, bestHours := "NONE", 0, 0, 0.0
 	for _, code := range codes {
 		if g, ok := catalog.LookupGPU(code); ok && g.VRAMGB >= bestVRAM {
-			bestCode, bestVRAM, bestHours = g.Code, g.VRAMGB, catalog.HoursRemaining(balance, g.CUPerHour)
+			bestCode, bestVRAM, bestRAM = g.Code, g.VRAMGB, g.RAMGB
+			bestHours = catalog.HoursRemaining(balance, g.CUPerHour)
 		}
 	}
-	return bestCode, bestVRAM, bestHours
+	return bestCode, bestVRAM, bestRAM, bestHours
 }
 
 func maxInt(a, b int) int {
@@ -133,16 +134,16 @@ func trimStr(s string, max int) string {
 	return s[:max-1] + "…"
 }
 
-// RenderModels draws the TE model rack for either filtered GPU matches or all catalog models.
+// RenderModels draws the model list for filtered GPU matches or all catalog models.
 func RenderModels(w io.Writer, matches []catalog.ModelMatch, all []catalog.ModelSpec, color bool) {
 	p := NewPalette(color)
 	if len(matches) > 0 {
-		fmt.Fprintln(w, TopBorder(p, "COLABLLM // MODEL RACK", "[FILTERED]"))
+		fmt.Fprintln(w, TopBorder(p, "COLABLLM // MODELS", "[FILTERED]"))
 		renderModelRack(w, p, matches)
 		fmt.Fprintln(w, BottomBorder(p))
 		return
 	}
-	fmt.Fprintln(w, TopBorder(p, "COLABLLM // CATALOG", fmt.Sprintf("[%d MODELS]", len(all))))
+	fmt.Fprintln(w, TopBorder(p, "COLABLLM // MODELS", fmt.Sprintf("[%d TOTAL]", len(all))))
 	for i, m := range all {
 		bar := Bar(float64(m.EstTokPerSec)/110.0, 6, p, p.Mint)
 		row := fmt.Sprintf("%s%02d%s  %-26s %2dG/%3dG %3dK %s %s%3dt/s%s %s",

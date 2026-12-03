@@ -2,7 +2,7 @@
 
 A simple CLI to run open LLMs on the Colab GPUs included with your Google AI plan.
 
-Google AI Pro and Ultra plans come with Colab Compute Units, up to 96 GB RTX PRO 6000 Blackwell (G4) GPUs. `colabllm` checks your remaining hours and eligible GPUs, then lists the open models that fit in an OP-Field OLED terminal view.
+Google AI Pro and Ultra plans come with Colab Compute Units, up to 96 GB RTX PRO 6000 Blackwell (G4) GPUs. `colabllm` checks your remaining hours and eligible GPUs, then lists the open models that fit.
 
 ## Install
 
@@ -27,7 +27,7 @@ go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
 ## Quickstart
 
 ```powershell
-# Preview the TE OLED dashboard offline
+# Preview the status dashboard offline
 colabllm status --gpu T4,L4,A100,G4 --cu 200
 colabllm status --all
 
@@ -51,7 +51,7 @@ colabllm/
 │   ├── catalog/           Pure GPU & open-weight LLM matcher
 │   ├── colab/             Colab control-plane API client
 │   ├── tools/             Doctor checks & harness snippet generator
-│   └── ui/                TE OP-Field TrueColor OLED + Braille sine UI
+│   └── ui/                Terminal UI and sine graphic
 ├── AGENTS.md
 ├── LICENSE
 ├── README.md
