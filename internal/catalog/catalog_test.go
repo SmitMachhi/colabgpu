@@ -68,6 +68,23 @@ func TestHoursRemaining(t *testing.T) {
 	}
 }
 
+func TestDescribePlan(t *testing.T) {
+	for _, tc := range []struct {
+		tier    string
+		balance float64
+		want    string
+	}{
+		{"FREE", 0, "Colab Free"},
+		{"PRO", 200, "Google AI Pro"},
+		{"PRO_PLUS", 1000, "AI Ultra 5x"},
+		{"PRO_PLUS", 2000, "AI Ultra 20x"},
+	} {
+		if got := DescribePlan(tc.tier, tc.balance).Name; got != tc.want {
+			t.Fatalf("DescribePlan(%q, %.0f) = %q, want %q", tc.tier, tc.balance, got, tc.want)
+		}
+	}
+}
+
 func hasKey(m map[string]ModelMatch, key string) bool {
 	_, ok := m[key]
 	return ok

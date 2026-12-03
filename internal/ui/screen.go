@@ -28,10 +28,9 @@ func RenderStatus(w io.Writer, v StatusView) {
 		badge = p.Amber + "[PREVIEW]" + p.Reset
 	}
 	left := p.Orange + "∿ " + p.White + p.Bold + "COLABLLM" + p.Reset
-	right := fmt.Sprintf("%s %s· %.1f CU%s", badge, p.Slate, v.Balance, p.Reset)
 
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "  "+PadRight(left, contentWidth-VisibleLen(right))+right)
+	fmt.Fprintln(w, "  "+PadRight(left, contentWidth-VisibleLen(badge))+badge)
 	fmt.Fprintln(w)
 	RenderTiles(w, p, buildSummaryTiles(p, v))
 	fmt.Fprintln(w)
@@ -49,42 +48,30 @@ func RenderStatus(w io.Writer, v StatusView) {
 }
 
 func buildSummaryTiles(p Palette, v StatusView) []Tile {
+	plan := catalog.DescribePlan(v.Tier, v.Balance)
+	unitsSub := "free tier"
+	if v.Balance > 0 {
+		unitsSub = "included"
+	}
 	best, hasBest := strongestGPU(v.EligibleCodes)
 	bestVal, bestSub := "NONE", "No GPU"
-	rateSub, timeVal, timeSub := "0.00 / hr", "0.0 hrs", "no units"
+	timeVal, timeSub := "0.0 hrs", "no match"
 	if hasBest {
 		bestVal = trimStr(shortGPU(best.Name), 14)
 		bestSub = fmt.Sprintf("%s · %d GB", best.Code, best.VRAMGB)
-		rateSub = fmt.Sprintf("%.2f / hr", best.CUPerHour)
-		hrs := catalog.HoursRemaining(v.Balance, best.CUPerHour)
-		timeVal = fmt.Sprintf("%.1f hrs", hrs)
-		if v.Assignments > 0 {
-			timeSub = fmt.Sprintf("%d running", v.Assignments)
-		} else if hrs > 0 {
-			timeSub = "on " + best.Code
-		}
+		timeVal = fmt.Sprintf("%.1f hrs", catalog.HoursRemaining(v.Balance, best.CUPerHour))
 	}
-	speedVal, speedSub := "—", "no match"
-	if len(v.Matches) > 0 {
-		top := v.Matches[0].Model
-		speedVal = fmt.Sprintf("%d tok/s", top.EstTokPerSec)
-		speedSub = trimStr(shortModel(top.Name), 14)
+	if v.Assignments > 0 {
+		timeSub = fmt.Sprintf("%d running", v.Assignments)
+	} else if len(v.Matches) > 0 {
+		timeSub = fmt.Sprintf("%d tok/s max", v.Matches[0].Model.EstTokPerSec)
 	}
 	return []Tile{
-		{p.Cyan, "BEST GPU", bestVal, bestSub},
-		{p.Amber, "COMPUTE", fmt.Sprintf("%.1f CU", v.Balance), rateSub},
-		{p.Mint, "RUN TIME", timeVal, timeSub},
-		{p.Orange, "TOP SPEED", speedVal, speedSub},
+		{p.Cyan, "YOUR PLAN", trimStr(plan.Name, 14), plan.Allowance},
+		{p.Amber, "UNITS LEFT", fmt.Sprintf("%.1f CU", v.Balance), unitsSub},
+		{p.Mint, "BEST GPU", bestVal, bestSub},
+		{p.Orange, "RUN TIME", timeVal, timeSub},
 	}
-}
-
-func shortModel(name string) string {
-	for _, s := range []string{" Abliterated", " Instruct"} {
-		if len(name) > len(s) && name[len(name)-len(s):] == s {
-			return name[:len(name)-len(s)]
-		}
-	}
-	return name
 }
 
 func shortGPU(name string) string {
@@ -106,7 +93,7 @@ func strongestGPU(codes []string) (catalog.GPU, bool) {
 }
 
 func renderGPUs(w io.Writer, p Palette, v StatusView) {
-	fmt.Fprintln(w, "  "+p.Orange+"GPUS"+p.Reset)
+	fmt.Fprintln(w, "  "+p.Orange+"INCLUDED GPUS"+p.Reset)
 	if len(v.EligibleCodes) == 0 {
 		fmt.Fprintln(w, "  "+p.Slate+"No GPUs found on this account."+p.Reset)
 		return
@@ -121,11 +108,11 @@ func renderGPUs(w io.Writer, p Palette, v StatusView) {
 		}
 	}
 	sort.SliceStable(known, func(i, j int) bool { return known[i].VRAMGB > known[j].VRAMGB })
-	fmt.Fprintln(w, "  "+p.Slate+"CODE  NAME                    VRAM                COST       TIME LEFT"+p.Reset)
+	fmt.Fprintln(w, "  "+p.Slate+"CODE  NAME                    VRAM                UNITS/HR   TIME LEFT"+p.Reset)
 	for _, g := range known {
 		bar := MiniBar(float64(g.VRAMGB)/96.0, 10, p, p.Cyan)
 		hrs := catalog.HoursRemaining(v.Balance, g.CUPerHour)
-		fmt.Fprintf(w, "  %s%-4s%s  %-22s  %s  %2d GB   %5.2f/hr   %s%5.1f hrs%s\n",
+		fmt.Fprintf(w, "  %s%-4s%s  %-22s  %s  %2d GB   %5.2f CU   %s%5.1f hrs%s\n",
 			p.Cyan+p.Bold, g.Code, p.Reset, trimStr(g.Name, 22), bar, g.VRAMGB, g.CUPerHour, p.Mint, hrs, p.Reset)
 	}
 	for _, code := range unknown {
@@ -141,8 +128,7 @@ func renderModelRows(w io.Writer, p Palette, matches []catalog.ModelMatch) {
 	}
 	fmt.Fprintln(w, "    "+p.Slate+"MODEL                       GPU   CONTEXT  SPEED      RUNNER"+p.Reset)
 	for i, m := range matches {
-		prefix, nameColor := "  ", p.White
-		suffix := ""
+		prefix, nameColor, suffix := "  ", p.White, ""
 		if i == 0 {
 			prefix = p.Orange + "▸ " + p.Reset
 			nameColor = p.White + p.Bold

@@ -33,6 +33,25 @@ type ModelMatch struct {
 	BestGPU GPU
 }
 
+// PlanInfo summarizes the user's Google AI / Colab subscription tier.
+type PlanInfo struct {
+	Name, Allowance string
+}
+
+// DescribePlan maps a Colab subscription tier and CU balance to a readable plan summary.
+func DescribePlan(tier string, balance float64) PlanInfo {
+	if balance > 1200 {
+		return PlanInfo{"AI Ultra 20x", "2,000 CU / mo"}
+	}
+	if balance > 300 {
+		return PlanInfo{"AI Ultra 5x", "1,000 CU / mo"}
+	}
+	if tier == "PRO_PLUS" || tier == "PRO" || balance > 0 {
+		return PlanInfo{"Google AI Pro", "200 CU / mo"}
+	}
+	return PlanInfo{"Colab Free", "0 CU · basic"}
+}
+
 func gpuCatalog() []GPU {
 	return []GPU{
 		{"T4", "Tesla T4", 16, 51, 1.96},

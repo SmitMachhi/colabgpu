@@ -13,10 +13,10 @@ func TestRenderTilesAlignment(t *testing.T) {
 		var buf bytes.Buffer
 		p := NewPalette(color)
 		RenderTiles(&buf, p, []Tile{
-			{p.Cyan, "BEST GPU", "RTX PRO 6000", "G4 · 96 GB"},
-			{p.Amber, "COMPUTE", "200.0 CU", "10.05 / hr"},
-			{p.Mint, "RUN TIME", "19.9 hrs", "on G4"},
-			{p.Orange, "TOP SPEED", "102 tok/s", "GLM-5.3-Flash"},
+			{p.Cyan, "YOUR PLAN", "Google AI Pro", "200 CU / mo"},
+			{p.Amber, "UNITS LEFT", "200.0 CU", "included"},
+			{p.Mint, "BEST GPU", "RTX PRO 6000", "G4 · 96 GB"},
+			{p.Orange, "RUN TIME", "19.9 hrs", "102 tok/s max"},
 		})
 		lines := strings.Split(strings.TrimSuffix(buf.String(), "\n"), "\n")
 		if len(lines) != 5 {
@@ -44,7 +44,15 @@ func TestRenderStatusStrongestFirstAndPlain(t *testing.T) {
 		if !color && strings.Contains(out, "\x1b") {
 			t.Fatalf("plain mode emitted ANSI escape sequence")
 		}
-		for _, want := range []string{"BEST GPU", "COMPUTE", "RUN TIME", "TOP SPEED", "GLM-5.3-Flash", "glm-5.3-flash-2.51bpw", "deepseek-r1-distill-32b-q4", "colabllm snippet"} {
+		if strings.Contains(out, "COST") {
+			t.Fatalf("status output should not mention COST:\n%s", out)
+		}
+		for _, want := range []string{
+			"YOUR PLAN", "Google AI Pro", "200 CU / mo",
+			"UNITS LEFT", "included", "BEST GPU", "RUN TIME",
+			"INCLUDED GPUS", "UNITS/HR",
+			"glm-5.3-flash-2.51bpw", "deepseek-r1-distill-32b-q4", "colabllm snippet",
+		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("status output missing %q:\n%s", want, out)
 			}
@@ -60,9 +68,9 @@ func TestRenderStatusStrongestFirstAndPlain(t *testing.T) {
 
 func TestRenderStatusIdle(t *testing.T) {
 	var buf bytes.Buffer
-	RenderStatus(&buf, StatusView{Tier: "SIMULATED", Balance: 0, BurnRate: -1, Color: false})
+	RenderStatus(&buf, StatusView{Tier: "FREE", Balance: 0, BurnRate: -1, Color: false})
 	out := buf.String()
-	if !strings.Contains(out, "NONE") || !strings.Contains(out, "No GPUs found on this account.") {
+	if !strings.Contains(out, "Colab Free") || !strings.Contains(out, "NONE") || !strings.Contains(out, "No GPUs found on this account.") {
 		t.Fatalf("unexpected idle status output:\n%s", out)
 	}
 }
