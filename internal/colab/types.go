@@ -110,6 +110,20 @@ func appendUnlockedSpec(specs []UnlockedSpec, idx map[string]int, variant, accel
 	return append(specs, UnlockedSpec{Variant: variant, Accelerator: accel, Shapes: shapes})
 }
 
+// ShapesForGPU returns memory shapes to try for an eligible GPU, preferring SHAPE_HIGHMEM first.
+func ShapesForGPU(specs []UnlockedSpec, gpu string) []string {
+	for _, s := range specs {
+		if s.Variant == "VARIANT_GPU" && strings.EqualFold(s.Accelerator, gpu) {
+			for _, sh := range s.Shapes {
+				if sh == "SHAPE_HIGHMEM" {
+					return []string{"SHAPE_HIGHMEM", "SHAPE_STANDARD"}
+				}
+			}
+		}
+	}
+	return []string{"SHAPE_STANDARD"}
+}
+
 func addUniqueString(list []string, s string) []string {
 	if s == "" {
 		return list

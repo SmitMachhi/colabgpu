@@ -37,7 +37,7 @@ func cmdUp(ctx context.Context, args []string, out io.Writer) error {
 	port := fs.Int("port", 18100, "Loopback proxy port")
 	ttl := fs.Duration("ttl", 30*time.Minute, "Max runtime lifetime before auto-stop")
 	idle := fs.Duration("idle", 15*time.Minute, "Idle timeout before auto-stop")
-	runner := fs.String("runner", "ollama", "Remote runner: ollama, llama, or vllm")
+	runner := fs.String("runner", "llama", "Remote runner: llama, ollama, or vllm")
 	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	jsonOut := fs.Bool("json", false, "Print JSON status")
@@ -82,7 +82,11 @@ func runUp(ctx context.Context, opts upOptions, out io.Writer) error {
 	sessCtx, cancelAll := context.WithCancel(sessCtx)
 	defer cancelAll()
 
-	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, io.Discard)
+	progress := out
+	if opts.jsonOut {
+		progress = os.Stderr
+	}
+	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, progress)
 	if err != nil {
 		return err
 	}
@@ -102,7 +106,7 @@ func startAndChat(ctx context.Context, modelID, gpuCode string, port int, in io.
 	sessCtx, cancelAll := context.WithCancel(sessCtx)
 	defer cancelAll()
 
-	opts := upOptions{model: modelID, gpuMode: gpuCode, runner: "ollama", port: port, ttl: 2 * time.Hour, idle: 30 * time.Minute}
+	opts := upOptions{model: modelID, gpuMode: gpuCode, runner: "llama", port: port, ttl: 2 * time.Hour, idle: 30 * time.Minute}
 	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, out)
 	if err != nil {
 		return err
@@ -133,7 +137,7 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 			return colab.ProxyInfo{}, nil, err
 		}
 	}
-	rt, pickedGPU, err := provisionWithFallback(ctx, cl, opts.gpuMode, st.EligibleGPUs)
+	rt, pickedGPU, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress)
 	if err != nil {
 		return colab.ProxyInfo{}, nil, exitError{code: 4, err: err}
 	}
@@ -150,11 +154,12 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	}
 	runner, rModel, bootCmd := colab.BuildBootCommand(opts.model, opts.runner, 0)
 	fmt.Fprintf(progress, "  Booting %s (%s) on %s...\n", opts.model, runner, pickedGPU)
-	if err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient}); err != nil {
+	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, Progress: progress})
+	if err != nil {
 		cleanup()
 		return colab.ProxyInfo{}, nil, err
 	}
-	info := colab.ProxyInfo{Model: opts.model, RemoteModel: rModel, GPU: pickedGPU, RuntimeName: rt.Name, StartedAt: time.Now()}
+	info := colab.ProxyInfo{Model: opts.model, RemoteModel: rModel, GPU: pickedGPU, RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now()}
 	addr, err := colab.StartProxy(ctx, cl, rt, info, opts.port, opts.idle, opts.ttl, cancelAll)
 	if err != nil {
 		cleanup()
@@ -164,14 +169,14 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	return info, cleanup, nil
 }
 
-func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, eligible []string) (colab.Runtime, string, error) {
-	primary, err := catalog.RouteGPU(gpuMode, eligible)
+func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer) (colab.Runtime, string, error) {
+	primary, err := catalog.RouteGPU(gpuMode, st.EligibleGPUs)
 	if err != nil {
 		return colab.Runtime{}, "", err
 	}
 	candidates := []string{primary}
 	if strings.TrimSpace(gpuMode) == "" || strings.EqualFold(gpuMode, "auto") {
-		for _, g := range eligible {
+		for _, g := range st.EligibleGPUs {
 			if g != primary {
 				candidates = append(candidates, g)
 			}
@@ -179,10 +184,13 @@ func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string
 	}
 	var lastErr error
 	for _, g := range candidates {
-		if rt, err := cl.CreateRuntime(ctx, g); err == nil {
-			return rt, g, nil
-		} else {
-			lastErr = err
+		for _, sh := range colab.ShapesForGPU(st.Specs, g) {
+			fmt.Fprintf(progress, "  Requesting %s (%s)...\n", g, sh)
+			if rt, err := cl.CreateRuntime(ctx, g, sh); err == nil {
+				return rt, g, nil
+			} else {
+				lastErr = err
+			}
 		}
 	}
 	return colab.Runtime{}, "", lastErr

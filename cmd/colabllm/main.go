@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,7 +86,7 @@ func authConfig(oauthPath, project string, timeout time.Duration) auth.Config {
 		OAuthConfigPath: oauthPath,
 		AccessTokenEnv:  os.Getenv("COLABLLM_ACCESS_TOKEN"),
 		QuotaProject:    project,
-		HTTPClient:      &http.Client{Timeout: timeout},
+		HTTPClient:      auth.NewHTTPClient(timeout),
 	}
 }
 

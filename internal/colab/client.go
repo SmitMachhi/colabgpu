@@ -94,10 +94,13 @@ func (c *Client) ListRuntimes(ctx context.Context) ([]Runtime, error) {
 }
 
 // CreateRuntime provisions a GPU runtime via POST /v1beta/runtimes and polls long-running operations.
-func (c *Client) CreateRuntime(ctx context.Context, gpu string) (Runtime, error) {
-	spec := RuntimeSpecKey{Variant: "VARIANT_GPU", Accelerator: strings.ToUpper(gpu), Shape: "SHAPE_STANDARD"}
-	body := map[string]any{"runtime": map[string]any{"runtimeSpec": spec}, "requestId": newUUID()}
-	raw, err := c.doJSON(ctx, http.MethodPost, "/v1beta/runtimes", body)
+func (c *Client) CreateRuntime(ctx context.Context, gpu, shape string) (Runtime, error) {
+	if strings.TrimSpace(shape) == "" {
+		shape = "SHAPE_STANDARD"
+	}
+	spec := RuntimeSpecKey{Variant: "VARIANT_GPU", Accelerator: strings.ToUpper(gpu), Shape: shape}
+	body := map[string]any{"runtimeSpec": spec}
+	raw, err := c.doJSON(ctx, http.MethodPost, "/v1beta/runtimes?requestId="+newUUID(), body)
 	if err != nil {
 		return Runtime{}, err
 	}
@@ -118,7 +121,7 @@ func (c *Client) resolveRuntimeOrOp(ctx context.Context, raw []byte) (Runtime, e
 				return Runtime{}, ctx.Err()
 			case <-time.After(2 * time.Second):
 			}
-			next, err := c.doJSON(ctx, http.MethodGet, "/v1beta/"+strings.TrimPrefix(op.Name, "/"), nil)
+			next, err := c.doJSON(ctx, http.MethodGet, "/v1/"+strings.TrimPrefix(op.Name, "/"), nil)
 			if err != nil {
 				return Runtime{}, err
 			}

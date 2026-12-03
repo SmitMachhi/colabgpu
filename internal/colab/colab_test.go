@@ -44,7 +44,7 @@ func TestClientLifecycleAndJournalReap(t *testing.T) {
 		len(st.Specs) != 3 || st.CCU == nil || st.CCU.CurrentBalance != 1050.23 {
 		t.Fatalf("FetchAccountStatus = (%+v, %v)", st, err)
 	}
-	rt, err := c.CreateRuntime(context.Background(), "G4")
+	rt, err := c.CreateRuntime(context.Background(), "G4", "SHAPE_STANDARD")
 	if err != nil || rt.Name != "runtimes/rt-1" {
 		t.Fatalf("CreateRuntime = (%+v, %v)", rt, err)
 	}
@@ -87,10 +87,10 @@ func TestStartProxyHealthStopAndBootstrapWS(t *testing.T) {
 
 	conn := ConnectionInfo{URL: backend.URL, Token: "px-99"}
 	_, _, cmd := BuildBootCommand("unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "llama", 0)
-	if !strings.Contains(cmd, "-c 32768") || strings.Contains(cmd, "0.0.0.0") {
+	if !strings.Contains(cmd, "python3 -u -c") || !strings.Contains(cmd, "32768") || strings.Contains(cmd, "0.0.0.0") {
 		t.Fatalf("unexpected boot cmd: %s", cmd)
 	}
-	if err := Bootstrap(context.Background(), conn, cmd, BootConfig{HTTP: backend.Client(), PollInterval: 5 * time.Millisecond}); err != nil {
+	if _, err := Bootstrap(context.Background(), conn, cmd, BootConfig{HTTP: backend.Client(), PollInterval: 5 * time.Millisecond}); err != nil {
 		t.Fatalf("Bootstrap err: %v", err)
 	}
 	if wsTok != "px-99" || readyHits == 0 {

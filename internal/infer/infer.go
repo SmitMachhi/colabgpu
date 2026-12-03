@@ -30,7 +30,7 @@ type BatchOut struct {
 // ChatStream sends one prompt with stream=true and writes text chunks to out.
 func ChatStream(ctx context.Context, client *http.Client, baseURL, model, prompt string, out io.Writer) (int, time.Duration, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = &http.Client{Timeout: 15 * time.Minute}
 	}
 	payload := map[string]any{
 		"model":    model,
@@ -73,14 +73,20 @@ func readSSE(r io.Reader, out io.Writer) (int, error) {
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					Content          string `json:"content"`
 				} `json:"delta"`
 			} `json:"choices"`
 		}
 		if json.Unmarshal([]byte(data), &chunk) == nil && len(chunk.Choices) > 0 {
-			if txt := chunk.Choices[0].Delta.Content; txt != "" {
+			d := chunk.Choices[0].Delta
+			if d.ReasoningContent != "" {
 				tokens++
-				_, _ = io.WriteString(out, txt)
+				_, _ = io.WriteString(out, d.ReasoningContent)
+			}
+			if d.Content != "" {
+				tokens++
+				_, _ = io.WriteString(out, d.Content)
 			}
 		}
 	}

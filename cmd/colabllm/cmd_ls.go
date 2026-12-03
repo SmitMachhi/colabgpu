@@ -19,6 +19,9 @@ import (
 )
 
 func resolveTopHFModel(ctx context.Context, client *http.Client, eligible []string) (string, error) {
+	if client == nil {
+		client = auth.NewHTTPClient(12 * time.Second)
+	}
 	fits, err := hf.SearchGGUF(ctx, client, hf.DefaultAPIURL, "", eligible, nil, 1)
 	if err != nil {
 		return "", err
@@ -81,7 +84,7 @@ func gatherLS(ctx context.Context, oauthPath, project, hfQuery string, port int)
 		warm = &info
 	}
 	bench := catalog.LoadBench(benchPath())
-	fits, err := hf.SearchGGUF(ctx, &http.Client{Timeout: 12 * time.Second}, hf.DefaultAPIURL, hfQuery, st.EligibleGPUs, bench, 12)
+	fits, err := hf.SearchGGUF(ctx, auth.NewHTTPClient(12*time.Second), hf.DefaultAPIURL, hfQuery, st.EligibleGPUs, bench, 12)
 	if err != nil {
 		return lsPayload{}, err
 	}
@@ -110,7 +113,7 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 		return err
 	}
 	sum, fits, bench := summaryFromPayload(payload), payload.Models, catalog.LoadBench(benchPath())
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := auth.NewHTTPClient(12 * time.Second)
 	for {
 		picked, hfQuery, quit, perr := tui.PickModel(f, out, sum, fits, bench)
 		if perr != nil || quit {

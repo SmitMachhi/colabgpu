@@ -27,7 +27,7 @@ func TestSearchGGUFLiveParamsAndBench(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SearchGGUF err: %v", err)
 	}
-	if !strings.Contains(gotQuery, "filter=gguf,text-generation") || !strings.Contains(gotQuery, "expand[]=gguf") || !strings.Contains(gotQuery, "search=qwen") {
+	if !strings.Contains(gotQuery, "filter=gguf") || !strings.Contains(gotQuery, "expand[]=gguf") || !strings.Contains(gotQuery, "search=qwen") {
 		t.Fatalf("missing required live HF params: %s", gotQuery)
 	}
 	if len(fits) != 2 || fits[0].Model.ID != "org/Qwen3-30B-GGUF" || fits[0].Model.Params != 30532122624 ||

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -38,12 +39,13 @@ func Transition(from, to State) (State, error) {
 }
 
 type ProxyInfo struct {
-	Model       string    `json:"model"`
-	RemoteModel string    `json:"remote_model"`
-	GPU         string    `json:"gpu"`
-	RuntimeName string    `json:"runtime_name"`
-	LocalURL    string    `json:"local_url"`
-	StartedAt   time.Time `json:"started_at"`
+	Model           string    `json:"model"`
+	RemoteModel     string    `json:"remote_model"`
+	GPU             string    `json:"gpu"`
+	RuntimeName     string    `json:"runtime_name"`
+	LocalURL        string    `json:"local_url"`
+	UseSubpathProxy bool      `json:"use_subpath_proxy,omitempty"`
+	StartedAt       time.Time `json:"started_at"`
 }
 
 // StartProxy listens strictly on 127.0.0.1, refreshes ~1hr Colab tokens, and stops on cancel/TTL/idle.
@@ -73,11 +75,18 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 
 func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int64, info ProxyInfo, cancelAll context.CancelFunc) http.Handler {
 	rp := &httputil.ReverseProxy{
+		Transport:     envTransport(),
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			lastAct.Store(time.Now().UnixNano())
 			cur := connPtr.Load()
-			pURL, err := PortProxyURL(cur.URL, 8000)
+			var pURL string
+			var err error
+			if info.UseSubpathProxy {
+				pURL = strings.TrimRight(strings.TrimSpace(cur.URL), "/") + "/proxy/8000"
+			} else {
+				pURL, err = PortProxyURL(cur.URL, 8000)
+			}
 			if err != nil {
 				return
 			}

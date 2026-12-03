@@ -52,7 +52,7 @@ func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, 
 }
 
 func fetchModelsJSON(ctx context.Context, client *http.Client, apiURL, query string, fetchLimit int) ([]byte, error) {
-	u := fmt.Sprintf("%s?filter=gguf,text-generation&sort=downloads&direction=-1&limit=%d&expand[]=gguf&expand[]=downloads&expand[]=likes",
+	u := fmt.Sprintf("%s?filter=gguf&sort=downloads&direction=-1&limit=%d&expand[]=gguf&expand[]=downloads&expand[]=likes",
 		strings.TrimRight(apiURL, "/"), fetchLimit)
 	if t := strings.TrimSpace(query); t != "" {
 		u += "&search=" + url.QueryEscape(t)

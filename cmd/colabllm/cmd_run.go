@@ -28,7 +28,7 @@ func cmdRun(ctx context.Context, args []string, in io.Reader, out, errOut io.Wri
 	gLong := fs.String("gpu", "", "Alias for -g")
 	port := fs.Int("port", 18100, "Local proxy port")
 	jobs := fs.Int("j", 4, "Concurrent batch workers for JSONL stdin")
-	runner := fs.String("runner", "ollama", "Remote runner: ollama, llama, or vllm")
+	runner := fs.String("runner", "llama", "Remote runner: llama, ollama, or vllm")
 	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	jsonMode := fs.Bool("json", false, "JSON/JSONL batch mode from stdin")

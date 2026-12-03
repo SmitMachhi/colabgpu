@@ -19,6 +19,11 @@ import (
 )
 
 func sendTerminalFrame(ctx context.Context, connInfo ConnectionInfo, termName string, payload []byte) error {
+	wsPath := "/terminals/websocket/" + url.PathEscape(termName)
+	return sendWSFrame(ctx, connInfo, wsPath, payload)
+}
+
+func sendWSFrame(ctx context.Context, connInfo ConnectionInfo, relPath string, payload []byte) error {
 	u, err := url.Parse(strings.TrimSpace(connInfo.URL))
 	if err != nil {
 		return err
@@ -31,7 +36,11 @@ func sendTerminalFrame(ctx context.Context, connInfo ConnectionInfo, termName st
 	if dl, ok := ctx.Deadline(); ok {
 		_ = netConn.SetDeadline(dl)
 	}
-	if err := upgradeWS(netConn, u, termName, connInfo.Token); err != nil {
+	wsPath := strings.TrimRight(u.Path, "/") + relPath + "?authuser=0"
+	if connInfo.Token != "" {
+		wsPath += "&colab-runtime-proxy-token=" + url.QueryEscape(connInfo.Token)
+	}
+	if err := upgradeWS(netConn, u.Host, wsPath, connInfo.Token); err != nil {
 		return err
 	}
 	if err := writeMaskedFrame(netConn, 0x81, payload); err != nil {
@@ -46,32 +55,66 @@ func sendTerminalFrame(ctx context.Context, connInfo ConnectionInfo, termName st
 }
 
 func dialWSConn(ctx context.Context, u *url.URL) (net.Conn, error) {
-	addr := u.Host
-	if !strings.Contains(addr, ":") {
+	hostPort := u.Host
+	if !strings.Contains(hostPort, ":") {
 		if u.Scheme == "https" {
-			addr += ":443"
+			hostPort += ":443"
 		} else {
-			addr += ":80"
+			hostPort += ":80"
 		}
 	}
 	d := &net.Dialer{Timeout: 10 * time.Second}
-	if u.Scheme == "https" {
-		return (&tls.Dialer{NetDialer: d}).DialContext(ctx, "tcp", addr)
+	var conn net.Conn
+	var err error
+	if proxyURL, perr := http.ProxyFromEnvironment(&http.Request{URL: u}); perr == nil && proxyURL != nil {
+		conn, err = dialViaHTTPProxy(ctx, d, proxyURL.Host, hostPort)
+	} else {
+		conn, err = d.DialContext(ctx, "tcp", hostPort)
 	}
-	return d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if u.Scheme == "https" {
+		tc := tls.Client(conn, envTLSConfig(u.Hostname()))
+		if err := tc.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return tc, nil
+	}
+	return conn, nil
 }
 
-func upgradeWS(c net.Conn, u *url.URL, termName, token string) error {
+func dialViaHTTPProxy(ctx context.Context, d *net.Dialer, proxyHost, targetHostPort string) (net.Conn, error) {
+	conn, err := d.DialContext(ctx, "tcp", proxyHost)
+	if err != nil {
+		return nil, err
+	}
+	reqStr := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", targetHostPort, targetHostPort)
+	if _, err := io.WriteString(conn, reqStr); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("proxy CONNECT: %w", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		conn.Close()
+		return nil, fmt.Errorf("proxy CONNECT HTTP %d", resp.StatusCode)
+	}
+	return conn, nil
+}
+
+func upgradeWS(c net.Conn, host, wsPath, token string) error {
 	var keyBytes [16]byte
 	_, _ = rand.Read(keyBytes[:])
 	key := base64.StdEncoding.EncodeToString(keyBytes[:])
-	wsPath := strings.TrimRight(u.Path, "/") + "/terminals/websocket/" + url.PathEscape(termName)
-	if token != "" {
-		wsPath += "?colab-runtime-proxy-token=" + url.QueryEscape(token)
-	}
 	reqStr := fmt.Sprintf(
-		"GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n",
-		wsPath, u.Host, key,
+		"GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: colabllm\r\nX-Colab-Client-Agent: colab-cli\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n",
+		wsPath, host, key,
 	)
 	if token != "" {
 		reqStr += "X-Colab-Runtime-Proxy-Token: " + token + "\r\n"
@@ -83,9 +126,10 @@ func upgradeWS(c net.Conn, u *url.URL, termName, token string) error {
 	if err != nil {
 		return fmt.Errorf("websocket handshake: %w", err)
 	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("Sec-WebSocket-Accept") != wsAcceptKey(key) {
-		return fmt.Errorf("unexpected websocket response HTTP %d", resp.StatusCode)
+		return fmt.Errorf("unexpected websocket response HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
 }
