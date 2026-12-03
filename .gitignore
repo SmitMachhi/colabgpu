@@ -1,5 +1,5 @@
-colabllm
-colabllm.exe
+/colabllm
+/colabllm.exe
 *.exe
 dist/
 .verify-evidence/
