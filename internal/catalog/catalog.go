@@ -11,6 +11,7 @@ type Model struct {
 	ID          string `json:"id"`
 	HFRepo      string `json:"hf_repo"`
 	PipelineTag string `json:"pipeline_tag,omitempty"`
+	Gated       bool   `json:"gated,omitempty"`
 	Params      int64  `json:"params,omitempty"`
 	Q4Bytes     int64  `json:"q4_bytes,omitempty"`
 	Downloads   int    `json:"downloads"`

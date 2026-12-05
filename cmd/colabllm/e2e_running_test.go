@@ -83,3 +83,24 @@ func TestE2ERunningComputeAndModels(t *testing.T) {
 		}
 	}
 }
+
+func TestE2EGatedPreflightAndBootToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"org/gated-gguf","gated":"auto","siblings":[{"rfilename":"m-q4.gguf","size":14000000000}]}`)
+	}))
+	defer srv.Close()
+
+	err := preflightModel(context.Background(), srv.Client(), srv.URL, "org/gated-gguf:Q4", "")
+	if err == nil || !strings.Contains(err.Error(), "accept its license") || !strings.Contains(err.Error(), "HF_TOKEN") {
+		t.Fatalf("expected gated preflight error, got %v", err)
+	}
+	if err := preflightModel(context.Background(), srv.Client(), srv.URL, "org/gated-gguf:Q4", "hf_test123"); err != nil {
+		t.Fatalf("preflight with token failed: %v", err)
+	}
+	if _, plain := colab.BuildBootCommand("org/gated-gguf", "", 0); strings.Contains(plain, "HF_TOKEN") {
+		t.Fatalf("unexpected HF_TOKEN in plain boot cmd: %s", plain)
+	}
+	if _, withTok := colab.BuildBootCommand("org/gated-gguf", "hf_test123", 0); !strings.Contains(withTok, "HF_TOKEN='hf_test123'") {
+		t.Fatalf("missing HF_TOKEN export in boot cmd: %s", withTok)
+	}
+}

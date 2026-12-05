@@ -63,7 +63,7 @@ func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) er
 	if strings.TrimSpace(model) == "" {
 		return errors.New("usage: colabllm <hf-repo> --dry-run")
 	}
-	rModel, bootCmd := colab.BuildBootCommand(model, 0)
+	rModel, bootCmd := colab.BuildBootCommand(model, "", 0)
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{"dry_run": true, "model": model, "remote_model": rModel, "gpu_mode": gpuMode, "runner": "llama.cpp", "port": port, "boot_cmd": bootCmd})
 	}

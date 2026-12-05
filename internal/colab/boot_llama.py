@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -16,24 +17,35 @@ if hasattr(sys.stdout, "reconfigure"):
 def log(msg):
     print(f"[colabllm] {msg}", flush=True)
 
-def http_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "colabllm"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8"))
+def http_json(url, token=""):
+    hdrs = {"User-Agent": "colabllm"}
+    if token:
+        hdrs["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            print(f"COLABLLM_FATAL: Hugging Face HTTP {e.code} for {url} (gated/private repo — accept terms on Hugging Face and set HF_TOKEN)", flush=True)
+        else:
+            print(f"COLABLLM_FATAL: HTTP {e.code} for {url}", flush=True)
+        sys.exit(2)
 
-def download_file(url, dest):
+def download_file(url, dest, token=""):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
+    auth_hdr = f"Authorization: Bearer {token}"
     if shutil.which("aria2c"):
-        rc = subprocess.call([
-            "aria2c", "-x", "16", "-s", "16", "-k", "16M", "--file-allocation=none",
-            "--allow-overwrite=true", "--console-log-level=error", "--summary-interval=15",
-            "-d", os.path.dirname(dest), "-o", os.path.basename(dest), url,
-        ])
-        if rc == 0:
+        cmd = ["aria2c", "-x", "16", "-s", "16", "-k", "16M", "--file-allocation=none", "--allow-overwrite=true", "--console-log-level=error", "--summary-interval=15", "-d", os.path.dirname(dest), "-o", os.path.basename(dest)]
+        if token:
+            cmd.append(f"--header={auth_hdr}")
+        if subprocess.call(cmd + [url]) == 0:
             return
-    rc = subprocess.call(["curl", "-fL", "-C", "-", "-o", dest, url])
+    cmd = ["curl", "-fL", "-C", "-", "-o", dest] + (["-H", auth_hdr] if token else []) + [url]
+    rc = subprocess.call(cmd)
     if rc != 0:
-        print(f"COLABLLM_FATAL: download failed ({rc}) for {url}", flush=True)
+        hint = " (gated/private repo — check HF_TOKEN and license access)" if rc == 22 else ""
+        print(f"COLABLLM_FATAL: download failed ({rc}) for {url}{hint}", flush=True)
         sys.exit(rc)
 
 def detect_hardware():
@@ -58,7 +70,7 @@ def detect_hardware():
     best_mount = max(mounts, key=lambda p: shutil.disk_usage(p).free)
     free_disk = shutil.disk_usage(best_mount).free
     log(f"GPU={gpu_name} VRAM={vram_bytes/1e9:.1f}GB RAM_AVAIL={mem_avail/1e9:.1f}GB MOUNT={best_mount} FREE_DISK={free_disk/1e9:.1f}GB")
-    return vram_bytes, best_mount, free_disk
+    return vram_bytes, mem_avail, best_mount, free_disk
 
 def ensure_llama_server(mount):
     bin_root = os.path.join(mount, "colabllm_bin")
@@ -102,8 +114,8 @@ def ensure_llama_server(mount):
     os.chmod(srv, 0o755)
     return srv, libs
 
-def pick_gguf_group(repo, quant_filter):
-    meta = http_json(f"https://huggingface.co/api/models/{repo}?blobs=true")
+def pick_gguf_group(repo, quant_filter, hf_token=""):
+    meta = http_json(f"https://huggingface.co/api/models/{repo}?blobs=true", hf_token)
     groups = collections.defaultdict(list)
     for s in meta.get("siblings", []):
         fn, sz = s.get("rfilename", ""), int(s.get("size") or 0)
@@ -128,14 +140,18 @@ def pick_gguf_group(repo, quant_filter):
 def main():
     repo_arg, ctx_len, port = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     repo, quant = (repo_arg.split(":", 1) + [""])[:2]
-    vram_bytes, mount, free_disk = detect_hardware()
-    subprocess.call(["sh", "-c", "command -v aria2c >/dev/null || (apt-get update -qq && apt-get install -y -qq aria2 >/dev/null 2>&1 || true)"])
-    srv, libs = ensure_llama_server(mount)
-    files, total_size = pick_gguf_group(repo, quant)
+    hf_token = os.environ.get("HF_TOKEN", "").strip()
+    vram_bytes, mem_avail, mount, free_disk = detect_hardware()
+    files, total_size = pick_gguf_group(repo, quant, hf_token)
     log(f"Selected {len(files)} file(s), total {total_size/1e9:.1f} GB: {files[0][0]}")
     if total_size > free_disk - 2_000_000_000:
         print(f"COLABLLM_FATAL: GGUF size ({total_size/1e9:.1f} GB) exceeds VM free disk ({free_disk/1e9:.1f} GB)", flush=True)
         sys.exit(2)
+    if mem_avail > 0 and total_size > vram_bytes + mem_avail:
+        print(f"COLABLLM_FATAL: GGUF size ({total_size/1e9:.1f} GB) exceeds GPU VRAM ({vram_bytes/1e9:.1f} GB) + VM RAM ({mem_avail/1e9:.1f} GB) — pick a smaller quant or larger GPU", flush=True)
+        sys.exit(2)
+    subprocess.call(["sh", "-c", "command -v aria2c >/dev/null || (apt-get update -qq && apt-get install -y -qq aria2 >/dev/null 2>&1 || true)"])
+    srv, libs = ensure_llama_server(mount)
     local_files = []
     for fn, sz in files:
         dest = os.path.join(mount, "colabllm_models", fn)
@@ -144,8 +160,7 @@ def main():
             log(f"Cached {fn} ({sz/1e9:.1f} GB)")
             continue
         log(f"Downloading {fn} ({sz/1e9:.1f} GB)...")
-        url = f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/")
-        download_file(url, dest)
+        download_file(f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, hf_token)
     env = os.environ.copy()
     if libs:
         env["LD_LIBRARY_PATH"] = ":".join(libs) + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")

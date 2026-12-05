@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +23,7 @@ const DefaultAPIURL = "https://huggingface.co/api/models"
 type apiModel struct {
 	ID          string `json:"id"`
 	PipelineTag string `json:"pipeline_tag"`
+	Gated       any    `json:"gated"`
 	Downloads   int    `json:"downloads"`
 	Likes       int    `json:"likes"`
 	GGUF        *struct {
@@ -30,6 +33,21 @@ type apiModel struct {
 		RFilename string `json:"rfilename"`
 		Size      int64  `json:"size"`
 	} `json:"siblings"`
+}
+
+// ResolveToken reads a Hugging Face token from HF_TOKEN, HUGGING_FACE_HUB_TOKEN, or ~/.cache/huggingface/token.
+func ResolveToken() string {
+	for _, k := range []string{"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"} {
+		if t := strings.TrimSpace(os.Getenv(k)); t != "" {
+			return t
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if raw, err := os.ReadFile(filepath.Join(home, ".cache", "huggingface", "token")); err == nil {
+			return strings.TrimSpace(string(raw))
+		}
+	}
+	return ""
 }
 
 // SearchGGUF queries live Hugging Face GGUF LLMs sorted by downloads, filtering out audio/ASR/embeddings.
@@ -85,6 +103,9 @@ func getJSON(ctx context.Context, client *http.Client, u string) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
+	if tok := ResolveToken(); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -136,13 +157,25 @@ func isLLM(it apiModel) bool {
 	return true
 }
 
+func isGated(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		t := strings.TrimSpace(strings.ToLower(x))
+		return t != "" && t != "false"
+	default:
+		return false
+	}
+}
+
 func toCatalogModel(it apiModel) catalog.Model {
 	var params int64
 	if it.GGUF != nil {
 		params = it.GGUF.Total
 	}
 	return catalog.Model{
-		ID: it.ID, HFRepo: it.ID,
+		ID: it.ID, HFRepo: it.ID, Gated: isGated(it.Gated),
 		PipelineTag: it.PipelineTag, Params: params,
 		Downloads: it.Downloads, Likes: it.Likes,
 	}

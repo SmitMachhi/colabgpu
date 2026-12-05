@@ -24,14 +24,19 @@ type BootConfig struct {
 }
 
 // BuildBootCommand resolves a Hugging Face repo ID to a loopback-only llama.cpp Colab command.
-func BuildBootCommand(modelID string, ctxLen int) (remoteModel, cmd string) {
+func BuildBootCommand(modelID, hfToken string, ctxLen int) (remoteModel, cmd string) {
 	if ctxLen < 32768 {
 		ctxLen = 32768
 	}
 	id := strings.TrimSpace(modelID)
 	b64 := base64.StdEncoding.EncodeToString(bootLlamaPy)
 	escID := strings.ReplaceAll(id, "'", `'"'"'`)
-	c := fmt.Sprintf("python3 -u -c \"import base64,sys; exec(base64.b64decode('%s'))\" '%s' %d 8000", b64, escID, ctxLen)
+	prefix := ""
+	if tok := strings.TrimSpace(hfToken); tok != "" {
+		escTok := strings.ReplaceAll(tok, "'", `'"'"'`)
+		prefix = fmt.Sprintf("HF_TOKEN='%s' ", escTok)
+	}
+	c := fmt.Sprintf("%spython3 -u -c \"import base64,sys; exec(base64.b64decode('%s'))\" '%s' %d 8000", prefix, b64, escID, ctxLen)
 	return id, c
 }
 

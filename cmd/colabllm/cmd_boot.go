@@ -13,6 +13,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/hf"
 )
 
 type upOptions struct {
@@ -53,11 +54,29 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if strings.TrimSpace(opts.model) == "" {
 		return colab.ProxyInfo{}, nil, errors.New("model repo required")
 	}
+	if err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
+		return colab.ProxyInfo{}, nil, err
+	}
 	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress)
 	if err != nil {
 		return colab.ProxyInfo{}, nil, exitError{code: 4, err: err}
 	}
 	return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, pickedGPU, pickedShape, cfg.HTTPClient, progress)
+}
+
+func preflightModel(ctx context.Context, client *http.Client, apiURL, modelID, hfToken string) error {
+	repo := modelID
+	if i := strings.Index(repo, ":"); i > 0 {
+		repo = repo[:i]
+	}
+	fit, err := hf.FetchRepo(ctx, client, apiURL, repo, "", nil)
+	if err != nil {
+		return fmt.Errorf("check %s: %w", repo, err)
+	}
+	if fit.Model.Gated && strings.TrimSpace(hfToken) == "" {
+		return fmt.Errorf("%s is gated on Hugging Face: accept its license at https://huggingface.co/%s and set HF_TOKEN", fit.Model.ID, fit.Model.ID)
+	}
+	return nil
 }
 
 func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer) (colab.ProxyInfo, func(), error) {
@@ -68,7 +87,7 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 		_ = cl.DeleteRuntime(cctx, rt.Name)
 		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
 	}
-	rModel, bootCmd := colab.BuildBootCommand(opts.model, 0)
+	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), 0)
 	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, Progress: progress})
 	if err != nil {
