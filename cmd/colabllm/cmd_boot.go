@@ -21,6 +21,8 @@ type upOptions struct {
 	port                               int
 	ttl, idle                          time.Duration
 	jsonOut, dryRun, openCode          bool
+	OnEvent                            func(colab.BootEvent)
+	OnStage                            func(stage int, note string)
 }
 
 var errGPUBusy = errors.New("GPU busy on Google Colab")
@@ -54,10 +56,13 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if strings.TrimSpace(opts.model) == "" {
 		return colab.ProxyInfo{}, nil, errors.New("model repo required")
 	}
+	if opts.OnStage != nil {
+		opts.OnStage(0, "Checking Hugging Face model...")
+	}
 	if err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
 		return colab.ProxyInfo{}, nil, err
 	}
-	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress)
+	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress, opts.OnStage)
 	if err != nil {
 		return colab.ProxyInfo{}, nil, exitError{code: 4, err: err}
 	}
@@ -88,8 +93,11 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
 	}
 	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), 0)
+	if opts.OnStage != nil {
+		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", gpu, shape))
+	}
 	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
-	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, Progress: progress})
+	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
 		cleanup()
 		return colab.ProxyInfo{}, nil, err
@@ -97,6 +105,9 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	info := colab.ProxyInfo{
 		Model: opts.model, RemoteModel: rModel, GPU: gpu, Shape: shape,
 		RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),
+	}
+	if opts.OnStage != nil {
+		opts.OnStage(4, "Starting local PQC TLS 1.3 gateway...")
 	}
 	info, err = colab.StartProxy(ctx, cl, rt, info, auth.DefaultDir(), opts.port, opts.idle, opts.ttl, cancelAll)
 	if err != nil {
@@ -130,7 +141,7 @@ func buildAttempts(gpuMode string, st colab.AccountStatus) ([]gpuAttempt, []stri
 	return out, candidates, nil
 }
 
-func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer) (colab.Runtime, string, string, error) {
+func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
 	attempts, candidates, err := buildAttempts(gpuMode, st)
 	if err != nil {
 		return colab.Runtime{}, "", "", err
@@ -138,6 +149,9 @@ func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string
 	var lastErr error
 	sawBusy := false
 	for i, a := range attempts {
+		if onStage != nil {
+			onStage(1, fmt.Sprintf("Requesting %s (%s)...", a.gpu, a.shape))
+		}
 		fmt.Fprintf(progress, "  Requesting %s (%s)...\n", a.gpu, a.shape)
 		if rt, err := cl.CreateRuntime(ctx, a.gpu, a.shape); err == nil {
 			return rt, a.gpu, a.shape, nil
@@ -148,8 +162,14 @@ func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string
 			}
 			if i+1 < len(attempts) {
 				if isCapacityErr(err) {
+					if onStage != nil {
+						onStage(1, fmt.Sprintf("%s busy on Colab — trying next GPU...", a.gpu))
+					}
 					fmt.Fprintf(progress, "  %s busy on Colab — trying next option...\n", a.gpu)
 				} else {
+					if onStage != nil {
+						onStage(1, fmt.Sprintf("%s failed — trying next option...", a.gpu))
+					}
 					fmt.Fprintf(progress, "  %s failed — trying next option...\n", a.gpu)
 				}
 			}

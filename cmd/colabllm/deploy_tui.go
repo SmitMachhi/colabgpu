@@ -1,0 +1,122 @@
+// deploy_tui.go runs the live TUI deploy progress view and hands off to Step 3 / chat.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/opencode"
+	"github.com/SmitMachhi/colabllm/internal/pqc"
+	"github.com/SmitMachhi/colabllm/internal/tui"
+)
+
+type bootResult struct {
+	info    colab.ProxyInfo
+	cleanup func()
+	err     error
+}
+
+type deployMsg struct {
+	isEvent bool
+	ev      colab.BootEvent
+	stage   int
+	note    string
+}
+
+func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode string) error {
+	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+	sessCtx, cancelAll := context.WithCancel(sessCtx)
+	defer cancelAll()
+
+	info, cleanup, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if *stopScreen != nil {
+		(*stopScreen)()
+		*stopScreen = nil
+	}
+
+	c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 15*time.Minute)
+	envCmd := opencode.CAEnvCommand(info.CACertPath)
+	onOC := func() string {
+		if p, cerr := opencode.Configure("", info); cerr != nil {
+			return "error: " + cerr.Error()
+		} else {
+			return p
+		}
+	}
+	for {
+		if !tui.WaitDeployedAction(f, out, info, envCmd, onOC) {
+			return nil
+		}
+		if err := tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, f, out); err != nil {
+			return err
+		}
+		if sessCtx.Err() != nil {
+			return nil
+		}
+	}
+}
+
+func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode string) (colab.ProxyInfo, func(), error) {
+	msgCh, resCh := make(chan deployMsg, 32), make(chan bootResult, 1)
+	opts := upOptions{
+		model: modelID, gpuMode: gpuCode, port: 18100, ttl: 2 * time.Hour, idle: 30 * time.Minute,
+		OnStage: func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
+		OnEvent: func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
+	}
+	go func() {
+		info, clean, err := bootManagedRuntime(ctx, cancelAll, opts, io.Discard)
+		resCh <- bootResult{info, clean, err}
+	}()
+
+	view := tui.DeployView{Model: modelID, GPU: gpuCode, StartedAt: time.Now()}
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		tui.RenderDeploy(out, view)
+		select {
+		case r := <-resCh:
+			return r.info, r.cleanup, r.err
+		case m := <-msgCh:
+			applyDeployMsg(&view, m)
+		case <-tick.C:
+			view.Tick++
+			if tui.PollCancelKey(f) {
+				view.Note = "Cancelling & freeing Colab GPU..."
+				cancelAll()
+			}
+		}
+	}
+}
+
+func applyDeployMsg(v *tui.DeployView, m deployMsg) {
+	if !m.isEvent {
+		v.Step, v.Note = m.stage, m.note
+		return
+	}
+	ev := m.ev
+	switch ev.Stage {
+	case "hardware":
+		v.VMHW = fmt.Sprintf("VM: %s · %.1f GB VRAM · %.1f GB RAM · %.1f GB free", ev.GPU, ev.VRAMGB, ev.RAMGB, ev.DiskGB)
+	case "select":
+		v.Step, v.File, v.FileTotal, v.Total = 2, ev.File, ev.Of, ev.Total
+	case "runtime":
+		v.Step, v.File, v.FileIdx, v.FileTotal = 2, ev.File, ev.Idx, ev.Of
+		v.Done, v.Total, v.BPS, v.Note = ev.Done, ev.Total, ev.BPS, ev.Detail
+	case "download":
+		v.Step, v.File, v.FileIdx, v.FileTotal = 3, ev.File, ev.Idx, ev.Of
+		v.Done, v.Total, v.BPS, v.Note = ev.Done, ev.Total, ev.BPS, ""
+	case "load":
+		v.Step, v.Done, v.Total, v.BPS, v.Note = 4, 0, 0, 0, ev.Detail
+	}
+}

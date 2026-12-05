@@ -9,13 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/opencode"
-	"github.com/SmitMachhi/colabllm/internal/pqc"
-	"github.com/SmitMachhi/colabllm/internal/tui"
 )
 
 func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
@@ -67,32 +64,4 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, withOC bool) err
 	}
 	fmt.Fprintln(w, "  (Ctrl+C or `colabllm stop` to free GPU)")
 	return nil
-}
-
-func startInteractiveSession(ctx context.Context, modelID, gpuCode string, port int, in io.Reader, out io.Writer, onOC func(colab.ProxyInfo) string) error {
-	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stopSig()
-	sessCtx, cancelAll := context.WithCancel(sessCtx)
-	defer cancelAll()
-
-	opts := upOptions{model: modelID, gpuMode: gpuCode, port: port, ttl: 2 * time.Hour, idle: 30 * time.Minute}
-	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, out)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-
-	c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 15*time.Minute)
-	f, isFile := in.(*os.File)
-	for {
-		if isFile && !tui.WaitDeployedAction(f, out, info, opencode.CAEnvCommand(info.CACertPath), func() string { return onOC(info) }) {
-			return nil
-		}
-		if err := tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, in, out); err != nil {
-			return err
-		}
-		if !isFile || sessCtx.Err() != nil {
-			return nil
-		}
-	}
 }

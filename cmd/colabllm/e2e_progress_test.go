@@ -1,0 +1,75 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/tui"
+)
+
+func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
+	lines := []string{
+		`[colabllm:progress] {"stage":"hardware","gpu":"Tesla T4","vram_gb":16.1,"ram_gb":53.2,"disk_gb":253.0}`,
+		`[colabllm:progress] {"stage":"select","file":"m-q4.gguf","total":1066227232,"of":1}`,
+		`[colabllm:progress] {"stage":"download","file":"m-q4.gguf","done":533113616,"total":1066227232,"bps":100000000,"idx":1,"of":1}`,
+		`[colabllm:progress] {"stage":"load","detail":"Loading model weights into GPU..."}`,
+	}
+	for _, l := range lines {
+		ev, ok := colab.ParseProgressLine(l)
+		if !ok || ev.Stage == "" {
+			t.Fatalf("ParseProgressLine failed on %q", l)
+		}
+		if colab.FormatEventLine(ev) == "" {
+			t.Fatalf("FormatEventLine empty for %+v", ev)
+		}
+	}
+
+	var loadOut bytes.Buffer
+	tui.RenderLoading(&loadOut, "Connecting to Google Colab", "Checking live GPU stock...", 2)
+	sLoad := loadOut.String()
+	if !strings.Contains(sLoad, "\x1b[?2026h\x1b[H") || strings.Contains(sLoad, "\x1b[2J") || !strings.Contains(sLoad, "====") {
+		t.Fatalf("RenderLoading bad frame: %q", sLoad)
+	}
+
+	var depOut bytes.Buffer
+	tui.RenderDeploy(&depOut, tui.DeployView{
+		Model: "Qwen/Qwen2.5-1.5B-Instruct-GGUF", GPU: "T4", Shape: "SHAPE_HIGHMEM",
+		StartedAt: time.Now().Add(-15 * time.Second), Step: 3,
+		VMHW: "VM: Tesla T4 · 16.1 GB VRAM · 53.2 GB RAM · 253.0 GB free",
+		File: "m-q4.gguf", FileIdx: 1, FileTotal: 1,
+		Done: 533113616, Total: 1066227232, BPS: 100_000_000, Tick: 3,
+	})
+	sDep := depOut.String()
+	for _, want := range []string{"\x1b[?2026h\x1b[H", "50%", "100 MB/s", "ETA 00:05", "Download GGUF weights", "Esc / Ctrl+C"} {
+		if !strings.Contains(sDep, want) {
+			t.Fatalf("RenderDeploy missing %q in:\n%s", want, sDep)
+		}
+	}
+	if strings.Contains(sDep, "\x1b[2J") {
+		t.Fatal("RenderDeploy emitted forbidden clear screen")
+	}
+
+	sum := tui.ComputeSummary{
+		TierLabel: "Pro+", CCU: &colab.CCUInfo{CurrentBalance: 1050.2, ConsumptionRateHourly: 12.5},
+		EligibleGPUs: []string{"G4", "H100", "A100", "L4", "T4"}, SelectedGPU: "auto",
+	}
+	var gOut, mOut bytes.Buffer
+	tui.RenderStepGPU(&gOut, sum, 0, "", map[string]bool{"H100": true})
+	if !strings.Contains(gOut.String(), "Auto (best free GPU)") || !strings.Contains(gOut.String(), "12.5/hr") || strings.Contains(gOut.String(), "T4 ") {
+		t.Fatalf("Step 1 must show Auto, burn rate, and cap to 5 visible rows; got:\n%s", gOut.String())
+	}
+	tui.RenderStepModel(&mOut, sum, []catalog.ModelFit{{Model: catalog.Model{ID: "org/gated-gguf", Q4Bytes: 14_000_000_000, Gated: true}}}, "", "", 0)
+	if !strings.Contains(mOut.String(), "[gated]") || !strings.Contains(mOut.String(), "Auto (best free GPU)") {
+		t.Fatalf("Step 2 missing [gated] or Auto header:\n%s", mOut.String())
+	}
+
+	_, bootCmd := colab.BuildBootCommand("unsloth/Qwen3.8-27B-GGUF", "hf_abc", 0)
+	wrapped := colab.WrapBootShell(bootCmd)
+	if strings.Contains(wrapped, `"'unsloth/`) || !strings.Contains(wrapped, `'unsloth/Qwen3.8-27B-GGUF'`) || !strings.Contains(wrapped, `HF_TOKEN='hf_abc'`) {
+		t.Fatalf("WrapBootShell corrupted shell quotes:\n%s", wrapped)
+	}
+}

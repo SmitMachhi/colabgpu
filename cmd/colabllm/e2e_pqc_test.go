@@ -166,7 +166,7 @@ func TestE2ECapacityAndGPUOrder(t *testing.T) {
 		t.Fatalf("EligibleGPUs = %v, want %v", st.EligibleGPUs, wantOrder)
 	}
 	var prog bytes.Buffer
-	_, _, _, err = provisionWithFallback(context.Background(), cl, "A100", st, &prog)
+	_, _, _, err = provisionWithFallback(context.Background(), cl, "A100", st, &prog, nil)
 	if !errors.Is(err, errGPUBusy) || !strings.Contains(err.Error(), "at capacity on Google Colab") || strings.Contains(err.Error(), "generic::resource_exhausted") {
 		t.Fatalf("unexpected capacity error: %v", err)
 	}

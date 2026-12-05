@@ -24,7 +24,7 @@ type ComputeSummary struct {
 	Warm           *colab.ProxyInfo
 }
 
-// RenderStepGPU draws Step 1 of 3: live running compute/models plus available GPU choice.
+// RenderStepGPU draws Step 1 of 3: running state plus max 5 compute options starting with Auto.
 func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, busy map[string]bool) {
 	var b bytes.Buffer
 	writeHeader(&b, sum)
@@ -33,11 +33,17 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
-	for i, g := range sum.EligibleGPUs {
-		ptr, hi, vram, tag := "  ", "", "", ""
-		if i == cursor {
+	win, rel := visibleStrings(GPUChoices(sum.EligibleGPUs), cursor, 5)
+	for i, g := range win {
+		ptr := "  "
+		if i == rel {
 			ptr = "\x1b[36m> \x1b[0m"
 		}
+		if g == "auto" {
+			fmt.Fprintf(&b, "  %sAuto (best free GPU)\n", ptr)
+			continue
+		}
+		hi, vram, tag := "", "", ""
 		if hasHighMem(sum.Specs, g) {
 			hi = " High-RAM"
 		}
@@ -56,18 +62,23 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 // RenderStepModel draws Step 2 of 3: pick from top 5 models or type/paste a HF URL.
 func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query, notice string, cursor int) {
 	var b bytes.Buffer
-	hi := ""
-	if hasHighMem(sum.Specs, sum.SelectedGPU) {
-		hi = " High-RAM"
+	gpuHdr, gradeGPU := sum.SelectedGPU, sum.SelectedGPU
+	if strings.EqualFold(gpuHdr, "auto") {
+		gpuHdr = "Auto (best free GPU)"
+		if len(sum.EligibleGPUs) > 0 {
+			gradeGPU = sum.EligibleGPUs[0]
+		}
+	} else if hasHighMem(sum.Specs, gpuHdr) {
+		gpuHdr += " High-RAM"
 	}
-	fmt.Fprintf(&b, "\n  colabllm · %s%s\n", sum.SelectedGPU, hi)
+	fmt.Fprintf(&b, "\n  colabllm · %s\n", gpuHdr)
 	fmt.Fprint(&b, "  Step 2 of 3 — Pick a model (or type/paste a Hugging Face link)\n\n")
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
 	fmt.Fprintf(&b, "  > %s_\n\n", query)
 	win, relCursor := visibleWindow(fits, cursor, 5)
-	writeModels(&b, sum.SelectedGPU, win, query, relCursor, true)
+	writeModels(&b, gradeGPU, win, query, relCursor, true)
 	fmt.Fprint(&b, "\n  Up/Down · Type/Paste HF · Enter · Left back · Esc quit\n")
 	flushInteractiveFrame(w, b.String())
 }
@@ -96,8 +107,8 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	if pqc == "" {
 		pqc = "TLS 1.3"
 	}
-	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (Post-Quantum TLS 1.3 · %s)\n\n", pqc)
-	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n\n", info.BaseURL, info.APIKey, info.CACertPath)
+	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (TLS 1.3 · %s · ECDSA P-384)\n\n", pqc)
+	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n  Guard:     Auto-stop after 30m idle / 2h max\n\n", info.BaseURL, info.APIKey, info.CACertPath)
 	if openCodeNote != "" {
 		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
 	}
@@ -133,35 +144,13 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 	cu := "CU unknown"
 	if sum.CCU != nil {
 		cu = fmt.Sprintf("%.1f CU", sum.CCU.CurrentBalance)
+		if sum.CCU.ConsumptionRateHourly > 0 {
+			cu += fmt.Sprintf(" · %.1f/hr", sum.CCU.ConsumptionRateHourly)
+		}
 	} else if sum.CCUError != "" {
 		cu = "CU err"
 	}
 	fmt.Fprintf(w, "\n  colabllm · %s · %s\n", tier, cu)
-}
-
-func writeRunning(w io.Writer, running []colab.RunningRuntime) {
-	if len(running) == 0 {
-		return
-	}
-	fmt.Fprint(w, "\n  Running now\n")
-	limit := len(running)
-	if limit > 5 {
-		limit = 5
-	}
-	for _, r := range running[:limit] {
-		gpu := r.GPU
-		if r.Shape == "SHAPE_HIGHMEM" {
-			gpu += " High-RAM"
-		}
-		state := "\x1b[33m◐\x1b[0m no AI model serving"
-		if len(r.Models) > 0 {
-			state = "\x1b[32m●\x1b[0m " + truncName(strings.Join(r.Models, ", "), 38)
-		}
-		if r.BaseURL != "" {
-			state += " (" + r.BaseURL + ")"
-		}
-		fmt.Fprintf(w, "    %-14s %s\n", gpu, state)
-	}
 }
 
 func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
@@ -179,6 +168,9 @@ func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string,
 			ptr = "\x1b[36m> \x1b[0m"
 		}
 		badge, fitText := formatFitCell(f, gpu)
+		if f.Model.Gated {
+			fitText += " \x1b[33m[gated]\x1b[0m"
+		}
 		sz := FormatBytesGB(f.Model.Q4Bytes)
 		fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), sz, fitText)
 	}

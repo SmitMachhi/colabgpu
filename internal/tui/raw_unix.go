@@ -28,3 +28,6 @@ func enableRawInput(in *os.File) (func(), error) {
 		_ = rst.Run()
 	}, nil
 }
+
+// PollCancelKey returns false safely on POSIX without stealing subsequent Step 3 input.
+func PollCancelKey(in *os.File) bool { return false }

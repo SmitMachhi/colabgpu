@@ -23,6 +23,27 @@ func visibleWindow(fits []catalog.ModelFit, cursor, max int) ([]catalog.ModelFit
 	return fits[start : start+max], cursor - start
 }
 
+func visibleStrings(items []string, cursor, max int) ([]string, int) {
+	if len(items) <= max {
+		return items, cursor
+	}
+	start := cursor - max/2
+	if start < 0 {
+		start = 0
+	}
+	if start+max > len(items) {
+		start = len(items) - max
+	}
+	return items[start : start+max], cursor - start
+}
+
+// GPUChoices prepends "auto" before live eligible GPUs so Step 1 starts with smart failover.
+func GPUChoices(eligible []string) []string {
+	out := make([]string, 0, len(eligible)+1)
+	out = append(out, "auto")
+	return append(out, eligible...)
+}
+
 func formatFitCell(f catalog.ModelFit, gpu string) (badge, text string) {
 	grade, label := catalog.FitGrade(f.Model, gpu)
 	if f.MeasuredTPS > 0 {
