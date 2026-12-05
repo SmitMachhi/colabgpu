@@ -21,6 +21,7 @@ type BootConfig struct {
 	PollInterval time.Duration
 	RemotePort   int
 	Progress     io.Writer
+	OnEvent      func(BootEvent)
 }
 
 // BuildBootCommand resolves a Hugging Face repo ID to a loopback-only llama.cpp Colab command.
@@ -48,7 +49,7 @@ func Bootstrap(ctx context.Context, conn ConnectionInfo, remoteCmd string, cfg B
 	}
 	poll := cfg.PollInterval
 	if poll <= 0 {
-		poll = 2 * time.Second
+		poll = time.Second
 	}
 	rport := cfg.RemotePort
 	if rport <= 0 {
@@ -57,7 +58,7 @@ func Bootstrap(ctx context.Context, conn ConnectionInfo, remoteCmd string, cfg B
 	if err := launchRemoteCommand(ctx, client, conn, remoteCmd); err != nil {
 		return false, err
 	}
-	return waitReadyAndTail(ctx, client, conn, rport, poll, cfg.Progress)
+	return waitReadyAndTail(ctx, client, conn, rport, poll, cfg.Progress, cfg.OnEvent)
 }
 
 func launchRemoteCommand(ctx context.Context, client *http.Client, conn ConnectionInfo, remoteCmd string) error {
@@ -71,16 +72,18 @@ func launchRemoteCommand(ctx context.Context, client *http.Client, conn Connecti
 			return nil
 		}
 	}
-	return startViaKernel(ctx, client, conn, buildWrappedShell(remoteCmd))
+	return startViaKernel(ctx, client, conn, WrapBootShell(remoteCmd))
 }
 
-func buildWrappedShell(remoteCmd string) string {
-	esc := strings.ReplaceAll(strings.TrimSpace(remoteCmd), "'", `'"'"'`)
-	return fmt.Sprintf("rm -f /tmp/colabllm.log; touch /tmp/colabllm.log; [ -d /content ] && ln -sf /tmp/colabllm.log /content/.colabllm.log; (%s) >>/tmp/colabllm.log 2>&1; echo COLABLLM_EXIT:$? >>/tmp/colabllm.log", esc)
+// WrapBootShell redirects remoteCmd logs to /tmp/colabllm.log without corrupting shell quotes.
+func WrapBootShell(remoteCmd string) string {
+	trimmed := strings.TrimSpace(remoteCmd)
+	return fmt.Sprintf("rm -f /tmp/colabllm.log; touch /tmp/colabllm.log; [ -d /content ] && ln -sf /tmp/colabllm.log /content/.colabllm.log; (%s) >>/tmp/colabllm.log 2>&1; echo COLABLLM_EXIT:$? >>/tmp/colabllm.log", trimmed)
 }
 
 func buildStdinPayload(remoteCmd string) ([]byte, error) {
-	line := "nohup sh -c '" + strings.ReplaceAll(buildWrappedShell(remoteCmd), "'", `'"'"'`) + "' >/dev/null 2>&1 &\n"
+	b64 := base64.StdEncoding.EncodeToString([]byte(WrapBootShell(remoteCmd)))
+	line := fmt.Sprintf("nohup sh -c 'printf %%s %s | base64 -d | sh' >/dev/null 2>&1 &\n", b64)
 	return json.Marshal([]string{"stdin", line})
 }
 

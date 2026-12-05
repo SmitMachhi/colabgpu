@@ -50,7 +50,7 @@ func startViaKernel(ctx context.Context, client *http.Client, conn ConnectionInf
 	return sendWSFrame(ctx, conn, "/api/kernels/"+url.PathEscape(k.ID)+"/channels", msg)
 }
 
-func waitReadyAndTail(ctx context.Context, client *http.Client, conn ConnectionInfo, rport int, poll time.Duration, progress io.Writer) (bool, error) {
+func waitReadyAndTail(ctx context.Context, client *http.Client, conn ConnectionInfo, rport int, poll time.Duration, progress io.Writer, onEvent func(BootEvent)) (bool, error) {
 	portURL, err := PortProxyURL(conn.URL, rport)
 	if err != nil {
 		return false, err
@@ -65,7 +65,7 @@ func waitReadyAndTail(ctx context.Context, client *http.Client, conn ConnectionI
 			return true, nil
 		}
 		var fatal error
-		printed, fatal = tailRemoteLog(ctx, client, conn, printed, progress)
+		printed, fatal = tailRemoteLog(ctx, client, conn, printed, progress, onEvent)
 		if fatal != nil {
 			return false, fatal
 		}
@@ -94,7 +94,7 @@ func probeModelsOK(ctx context.Context, client *http.Client, readyURL, token str
 	return resp.StatusCode >= 200 && resp.StatusCode < 300
 }
 
-func tailRemoteLog(ctx context.Context, client *http.Client, conn ConnectionInfo, printed int, progress io.Writer) (int, error) {
+func tailRemoteLog(ctx context.Context, client *http.Client, conn ConnectionInfo, printed int, progress io.Writer, onEvent func(BootEvent)) (int, error) {
 	txt := readRemoteContents(ctx, client, conn, "/api/contents/tmp/colabllm.log?content=1&authuser=0")
 	if txt == "" {
 		txt = readRemoteContents(ctx, client, conn, "/api/contents/.colabllm.log?content=1&authuser=0")
@@ -104,7 +104,15 @@ func tailRemoteLog(ctx context.Context, client *http.Client, conn ConnectionInfo
 	}
 	lines := strings.Split(strings.TrimRight(txt, "\n"), "\n")
 	for i := printed; i < len(lines); i++ {
-		if progress != nil && strings.Contains(lines[i], "[colabllm]") {
+		if ev, ok := ParseProgressLine(lines[i]); ok {
+			if onEvent != nil {
+				onEvent(ev)
+			} else if progress != nil {
+				if msg := FormatEventLine(ev); msg != "" {
+					fmt.Fprintln(progress, "  "+msg)
+				}
+			}
+		} else if progress != nil && strings.Contains(lines[i], "[colabllm]") {
 			fmt.Fprintln(progress, "  "+lines[i])
 		}
 		if strings.Contains(lines[i], "COLABLLM_FATAL:") || (strings.HasPrefix(lines[i], "COLABLLM_EXIT:") && lines[i] != "COLABLLM_EXIT:0") {

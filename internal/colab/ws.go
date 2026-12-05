@@ -129,7 +129,11 @@ func upgradeWS(c net.Conn, host, wsPath, token string) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("Sec-WebSocket-Accept") != wsAcceptKey(key) {
-		return fmt.Errorf("unexpected websocket response HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		msg := strings.TrimSpace(string(body))
+		if resp.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(msg), "websocket") {
+			return fmt.Errorf("websocket HTTP 403 (%s) — check HTTPS_PROXY/firewall restrictions", msg)
+		}
+		return fmt.Errorf("unexpected websocket response HTTP %d: %s", resp.StatusCode, msg)
 	}
 	return nil
 }
