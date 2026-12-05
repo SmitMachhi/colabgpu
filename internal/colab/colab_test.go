@@ -2,6 +2,7 @@ package colab
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"io"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/pqc"
 )
 
 func TestClientLifecycleAndJournalReap(t *testing.T) {
@@ -99,14 +102,34 @@ func TestStartProxyHealthStopAndBootstrapWS(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	addr, err := StartProxy(ctx, nil, Runtime{Name: "runtimes/r1", ConnectionInfo: conn}, ProxyInfo{Model: "qwen3-coder-30b", GPU: "G4"}, 0, time.Minute, time.Minute, cancel)
-	if err != nil || !strings.HasPrefix(addr, "127.0.0.1:") {
-		t.Fatalf("StartProxy = (%q, %v)", addr, err)
+	dir := t.TempDir()
+	info, err := StartProxy(ctx, nil, Runtime{Name: "runtimes/r1", ConnectionInfo: conn}, ProxyInfo{Model: "unsloth/Qwen3", GPU: "G4"}, dir, 0, time.Minute, time.Minute, cancel)
+	if err != nil || !strings.HasPrefix(info.LocalURL, "https://127.0.0.1:") || !strings.HasPrefix(info.APIKey, "sk-colabllm-") {
+		t.Fatalf("StartProxy = (%+v, %v)", info, err)
 	}
-	if resp, err := http.Get("http://" + addr + "/v1/models"); err != nil {
-		t.Fatalf("GET /v1/models err: %v", err)
+	c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 5*time.Second)
+	if r, err := c.Get(info.BaseURL + "/models"); err != nil || r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without bearer key, got (%v, %v)", r, err)
 	} else {
-		resp.Body.Close()
+		r.Body.Close()
+	}
+	reqBad, _ := http.NewRequest("GET", info.BaseURL+"/models", nil)
+	reqBad.Header.Set("Authorization", "Bearer "+info.APIKey)
+	reqBad.Header.Set("Origin", "https://evil.com")
+	if r, err := c.Do(reqBad); err != nil || r.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for evil Origin, got (%v, %v)", r, err)
+	} else {
+		r.Body.Close()
+	}
+	reqOK, _ := http.NewRequest("GET", info.BaseURL+"/models", nil)
+	reqOK.Header.Set("Authorization", "Bearer "+info.APIKey)
+	resp, err := c.Do(reqOK)
+	if err != nil {
+		t.Fatalf("GET /v1/models err: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 {
+		t.Fatalf("expected TLS 1.3 200 OK, got status=%d tls=%v", resp.StatusCode, resp.TLS)
 	}
 	if gotTok != "px-99" {
 		t.Fatalf("proxy token = %q, want px-99", gotTok)

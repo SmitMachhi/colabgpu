@@ -9,38 +9,33 @@ import (
 	"testing"
 )
 
-func TestSearchGGUFLiveParamsAndBench(t *testing.T) {
-	hits := 0
-	var gotQuery string
+func TestSearchLLMFilterAndFetchRepo(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		gotQuery = r.URL.RawQuery
+		if strings.Contains(r.URL.Path, "org/Custom-LLM-GGUF") {
+			_, _ = io.WriteString(w, `{"id":"org/Custom-LLM-GGUF","pipeline_tag":"image-text-to-text","downloads":49000,"likes":14,"gguf":{"total":313326811966},"siblings":[{"rfilename":"Q4/model.gguf","size":137073273280},{"rfilename":"Q8/model.gguf","size":333201812736}]}`)
+			return
+		}
 		_, _ = io.WriteString(w, `[
-			{"id":"org/Qwen3-30B-GGUF","downloads":1200000,"likes":450,"gguf":{"total":30532122624}},
-			{"id":"org/Coder-7B-GGUF","downloads":80000,"likes":90,"gguf":{"total":7600000000}}
+			{"id":"audio-cpp/audio.cpp-gguf","pipeline_tag":"audio-to-audio","downloads":10200000,"likes":337,"gguf":{"total":16600000}},
+			{"id":"org/Qwen3-27B-GGUF","pipeline_tag":"text-generation","downloads":8700000,"likes":600,"gguf":{"total":27300000000}},
+			{"id":"handy-computer/parakeet-ultra-gguf","downloads":3800000,"gguf":{"total":627300000}}
 		]`)
 	}))
 	defer srv.Close()
 
-	bench := map[string]float64{"org/Qwen3-30B-GGUF@G4": 98.5}
-	fits, err := SearchGGUF(context.Background(), srv.Client(), srv.URL, "qwen", []string{"G4", "T4"}, bench, 2)
+	fits, err := SearchGGUF(context.Background(), srv.Client(), srv.URL, "", []string{"A100", "T4"}, nil, 10)
 	if err != nil {
 		t.Fatalf("SearchGGUF err: %v", err)
 	}
-	if !strings.Contains(gotQuery, "filter=gguf") || !strings.Contains(gotQuery, "expand[]=gguf") || !strings.Contains(gotQuery, "search=qwen") {
-		t.Fatalf("missing required live HF params: %s", gotQuery)
-	}
-	if len(fits) != 2 || fits[0].Model.ID != "org/Qwen3-30B-GGUF" || fits[0].Model.Params != 30532122624 ||
-		fits[0].Model.Downloads != 1200000 || fits[0].Model.Likes != 450 ||
-		fits[0].BestGPU != "G4" || fits[0].MeasuredTPS != 98.5 || fits[1].MeasuredTPS != 0 {
-		t.Fatalf("unexpected live fits: %+v", fits)
+	if len(fits) != 1 || fits[0].Model.ID != "org/Qwen3-27B-GGUF" {
+		t.Fatalf("expected non-LLM audio/ASR filtered out, got %+v", fits)
 	}
 
-	// Verify no disk cache short-circuits repeated calls.
-	if _, err := SearchGGUF(context.Background(), srv.Client(), srv.URL, "", []string{"G4"}, nil, 2); err != nil {
-		t.Fatalf("second SearchGGUF err: %v", err)
+	if got := NormalizeRepoInput("https://huggingface.co/org/Custom-LLM-GGUF/tree/main/Q4"); got != "org/Custom-LLM-GGUF" {
+		t.Fatalf("NormalizeRepoInput = %q", got)
 	}
-	if hits != 2 {
-		t.Fatalf("expected 2 live HTTP hits, got %d", hits)
+	one, err := FetchRepo(context.Background(), srv.Client(), srv.URL, "https://huggingface.co/org/Custom-LLM-GGUF", "A100", nil)
+	if err != nil || one.Model.Q4Bytes != 137073273280 || one.BestGPU != "A100" {
+		t.Fatalf("FetchRepo = (%+v, %v)", one, err)
 	}
 }

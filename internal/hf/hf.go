@@ -1,4 +1,4 @@
-// Package hf fetches live GGUF models directly from Hugging Face without caching or prebaked fallbacks.
+// Package hf fetches live LLM GGUF models directly from Hugging Face without caching.
 package hf
 
 import (
@@ -12,35 +12,34 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabllm/internal/pqc"
 )
 
 const DefaultAPIURL = "https://huggingface.co/api/models"
 
 type apiModel struct {
-	ID        string `json:"id"`
-	Downloads int    `json:"downloads"`
-	Likes     int    `json:"likes"`
-	GGUF      *struct {
+	ID          string `json:"id"`
+	PipelineTag string `json:"pipeline_tag"`
+	Downloads   int    `json:"downloads"`
+	Likes       int    `json:"likes"`
+	GGUF        *struct {
 		Total int64 `json:"total"`
 	} `json:"gguf"`
+	Siblings []struct {
+		RFilename string `json:"rfilename"`
+		Size      int64  `json:"size"`
+	} `json:"siblings"`
 }
 
-// SearchGGUF queries live Hugging Face GGUF text-generation models sorted by downloads.
+// SearchGGUF queries live Hugging Face GGUF LLMs sorted by downloads, filtering out audio/ASR/embeddings.
 func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
-	if apiURL == "" {
-		apiURL = DefaultAPIURL
+	apiURL, client, limit = normalizeArgs(apiURL, client, limit)
+	u := fmt.Sprintf("%s?filter=gguf&sort=downloads&direction=-1&limit=50&expand[]=gguf&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag",
+		strings.TrimRight(apiURL, "/"))
+	if t := strings.TrimSpace(query); t != "" {
+		u += "&search=" + url.QueryEscape(t)
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 12 * time.Second}
-	}
-	if limit <= 0 {
-		limit = 12
-	}
-	fetchLimit := limit
-	if fetchLimit < 20 {
-		fetchLimit = 20
-	}
-	raw, err := fetchModelsJSON(ctx, client, apiURL, query, fetchLimit)
+	raw, err := getJSON(ctx, client, u)
 	if err != nil {
 		return nil, err
 	}
@@ -48,15 +47,23 @@ func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, 
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, fmt.Errorf("decode huggingface response: %w", err)
 	}
-	return mapModels(items, eligible, bench, limit), nil
+	return filterLLMs(items, eligible, bench, limit), nil
 }
 
-func fetchModelsJSON(ctx context.Context, client *http.Client, apiURL, query string, fetchLimit int) ([]byte, error) {
-	u := fmt.Sprintf("%s?filter=gguf&sort=downloads&direction=-1&limit=%d&expand[]=gguf&expand[]=downloads&expand[]=likes",
-		strings.TrimRight(apiURL, "/"), fetchLimit)
-	if t := strings.TrimSpace(query); t != "" {
-		u += "&search=" + url.QueryEscape(t)
+func normalizeArgs(apiURL string, client *http.Client, limit int) (string, *http.Client, int) {
+	if apiURL == "" {
+		apiURL = DefaultAPIURL
 	}
+	if client == nil {
+		client = pqc.ClientHTTP("", "", 12*time.Second)
+	}
+	if limit <= 0 {
+		limit = 12
+	}
+	return apiURL, client, limit
+}
+
+func getJSON(ctx context.Context, client *http.Client, u string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -76,29 +83,50 @@ func fetchModelsJSON(ctx context.Context, client *http.Client, apiURL, query str
 	return body, nil
 }
 
-func mapModels(items []apiModel, eligible []string, bench map[string]float64, limit int) []catalog.ModelFit {
-	defaultGPU := ""
+func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, limit int) []catalog.ModelFit {
+	gpu := ""
 	if len(eligible) > 0 {
-		defaultGPU = eligible[0]
+		gpu = eligible[0]
 	}
 	var out []catalog.ModelFit
 	for _, it := range items {
-		var params int64
-		if it.GGUF != nil {
-			params = it.GGUF.Total
+		if !isLLM(it) {
+			continue
 		}
-		m := catalog.Model{
-			ID:        it.ID,
-			HFRepo:    it.ID,
-			OllamaTag: "hf.co/" + it.ID,
-			Params:    params,
-			Downloads: it.Downloads,
-			Likes:     it.Likes,
-		}
-		out = append(out, catalog.ModelFit{Model: m, BestGPU: defaultGPU, MeasuredTPS: bench[it.ID+"@"+defaultGPU]})
+		m := toCatalogModel(it)
+		out = append(out, catalog.ModelFit{Model: m, BestGPU: gpu, MeasuredTPS: bench[it.ID+"@"+gpu]})
 		if len(out) >= limit {
 			break
 		}
 	}
 	return out
+}
+
+func isLLM(it apiModel) bool {
+	tag := strings.ToLower(strings.TrimSpace(it.PipelineTag))
+	if tag == "text-generation" || tag == "image-text-to-text" {
+		return true
+	}
+	if tag != "" || it.GGUF == nil || it.GGUF.Total < 500_000_000 {
+		return false
+	}
+	low := strings.ToLower(it.ID)
+	for _, bad := range []string{"audio", "asr", "whisper", "parakeet", "tts", "speech", "embed", "rerank"} {
+		if strings.Contains(low, bad) {
+			return false
+		}
+	}
+	return true
+}
+
+func toCatalogModel(it apiModel) catalog.Model {
+	var params int64
+	if it.GGUF != nil {
+		params = it.GGUF.Total
+	}
+	return catalog.Model{
+		ID: it.ID, HFRepo: it.ID, OllamaTag: "hf.co/" + it.ID,
+		PipelineTag: it.PipelineTag, Params: params,
+		Downloads: it.Downloads, Likes: it.Likes,
+	}
 }

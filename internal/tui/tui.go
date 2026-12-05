@@ -1,19 +1,15 @@
-// Package tui renders the live Colab compute overview, arrow-key picker, and chat prompt.
+// Package tui implements the 2-screen Spotlight model/GPU picker, PQC endpoint view, and chat prompt.
 package tui
 
 import (
-	"bufio"
 	"bytes"
-	"context"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/infer"
+	"github.com/SmitMachhi/colabllm/internal/colab"
 )
 
 type Key int
@@ -22,143 +18,152 @@ const (
 	KeyNone Key = iota
 	KeyUp
 	KeyDown
-	KeyLeft
-	KeyRight
+	KeyTab
 	KeyEnter
-	KeySlash
+	KeyBackspace
+	KeyEsc
 	KeyQuit
+	KeyChar
 )
 
-// DecodeKey converts raw terminal bytes (ANSI, VT, Vi, Ctrl-C) into a typed Key.
-func DecodeKey(b []byte) Key {
+// DecodeKey converts raw terminal bytes (arrows, Tab, Backspace, Esc, printable ASCII) into a Key.
+func DecodeKey(b []byte) (Key, byte) {
 	if len(b) == 0 {
-		return KeyNone
+		return KeyNone, 0
 	}
-	arrows := map[string]Key{"\x1b[A": KeyUp, "\x1bOA": KeyUp, "\x1b[B": KeyDown, "\x1bOB": KeyDown, "\x1b[C": KeyRight, "\x1bOC": KeyRight, "\x1b[D": KeyLeft, "\x1bOD": KeyLeft}
-	for seq, k := range arrows {
-		if bytes.HasPrefix(b, []byte(seq)) {
-			return k
-		}
-	}
-	switch b[0] {
-	case 'k', 'K':
-		return KeyUp
-	case 'j', 'J':
-		return KeyDown
-	case 'h', 'H':
-		return KeyLeft
-	case 'l', 'L':
-		return KeyRight
-	case '\r', '\n':
-		return KeyEnter
-	case '/':
-		return KeySlash
-	case 'q', 'Q', 0x03:
-		return KeyQuit
+	switch {
+	case bytes.HasPrefix(b, []byte("\x1b[A")), bytes.HasPrefix(b, []byte("\x1bOA")):
+		return KeyUp, 0
+	case bytes.HasPrefix(b, []byte("\x1b[B")), bytes.HasPrefix(b, []byte("\x1bOB")):
+		return KeyDown, 0
+	case len(b) == 1 && b[0] == 0x1b:
+		return KeyEsc, 0
+	case b[0] == '\t':
+		return KeyTab, 0
+	case b[0] == '\r' || b[0] == '\n':
+		return KeyEnter, 0
+	case b[0] == 0x7f || b[0] == 0x08:
+		return KeyBackspace, 0
+	case b[0] == 0x03:
+		return KeyQuit, 0
+	case b[0] >= 0x20 && b[0] < 0x7f:
+		return KeyChar, b[0]
 	default:
-		return KeyNone
+		return KeyNone, 0
 	}
 }
 
-// PickModel runs the 4-way arrow-key picker (Up/Down model, Left/Right GPU, Enter start).
-func PickModel(in *os.File, out io.Writer, sum ComputeSummary, fits []catalog.ModelFit, bench map[string]float64) (catalog.ModelFit, string, bool, error) {
-	if len(fits) == 0 {
-		RenderScreen(out, sum, fits, 0, false)
-		return catalog.ModelFit{}, "", true, errors.New("no models returned by Hugging Face")
-	}
-	restore, err := enableRawInput(in)
-	if err != nil {
-		return fallbackNumericPick(in, out, sum, fits)
+// PickModel runs Screen 1: live compute switching (Tab), Spotlight typing/pasting, and model selection.
+func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit) (modelID, gpu string, isQuery, quit bool, err error) {
+	restore, rerr := enableRawInput(in)
+	if rerr != nil {
+		return "", sum.SelectedGPU, false, true, rerr
 	}
 	defer restore()
 
-	cursor := 0
-	buf := make([]byte, 16)
+	query, cursor, buf := "", 0, make([]byte, 256)
 	for {
-		RenderScreen(out, sum, fits, cursor, true)
-		n, rerr := in.Read(buf)
-		if rerr != nil || n == 0 {
-			return catalog.ModelFit{}, "", true, nil
+		shown := filterFits(allFits, query)
+		if cursor >= len(shown) {
+			cursor = 0
 		}
-		switch DecodeKey(buf[:n]) {
+		RenderScreen(out, sum, shown, query, cursor, true)
+		n, readErr := in.Read(buf)
+		if readErr != nil || n == 0 {
+			return "", sum.SelectedGPU, false, true, nil
+		}
+		k, _ := DecodeKey(buf[:n])
+		switch k {
 		case KeyUp:
-			cursor = (cursor - 1 + len(fits)) % len(fits)
+			if len(shown) > 0 {
+				cursor = (cursor - 1 + len(shown)) % len(shown)
+			}
 		case KeyDown:
-			cursor = (cursor + 1) % len(fits)
-		case KeyLeft:
-			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleGPUs, bench, -1)
-		case KeyRight:
-			fits[cursor] = cycleGPU(fits[cursor], sum.EligibleGPUs, bench, 1)
+			if len(shown) > 0 {
+				cursor = (cursor + 1) % len(shown)
+			}
+		case KeyTab:
+			sum.SelectedGPU = nextGPU(sum.EligibleGPUs, sum.SelectedGPU)
+		case KeyBackspace:
+			if len(query) > 0 {
+				query, cursor = query[:len(query)-1], 0
+			}
 		case KeyEnter:
 			fmt.Fprintln(out)
-			return fits[cursor], "", false, nil
-		case KeySlash:
-			restore()
-			q := readLinePrompt(in, out, "\n  Search Hugging Face GGUF: ")
-			return catalog.ModelFit{}, q, false, nil
-		case KeyQuit:
+			if len(shown) > 0 && (query == "" || !strings.Contains(query, "/")) {
+				return shown[cursor].Model.ID, sum.SelectedGPU, false, false, nil
+			}
+			return strings.TrimSpace(query), sum.SelectedGPU, true, false, nil
+		case KeyEsc, KeyQuit:
 			fmt.Fprintln(out)
-			return catalog.ModelFit{}, "", true, nil
+			return "", sum.SelectedGPU, false, true, nil
+		case KeyChar:
+			query, cursor = appendPrintable(query, buf[:n]), 0
 		}
 	}
 }
 
-func cycleGPU(fit catalog.ModelFit, eligible []string, bench map[string]float64, delta int) catalog.ModelFit {
-	if len(eligible) <= 1 {
-		return fit
+// WaitDeployedAction waits on Screen 2 for Enter (chat), 'o' (configure OpenCode), or 's'/Esc (stop).
+func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) bool {
+	restore, err := enableRawInput(in)
+	if err != nil {
+		return true
 	}
-	idx := 0
-	for i, g := range eligible {
-		if g == fit.BestGPU {
-			idx = i
-			break
-		}
-	}
-	next := eligible[(idx+delta+len(eligible))%len(eligible)]
-	fit.BestGPU = next
-	fit.MeasuredTPS = bench[fit.Model.ID+"@"+next]
-	return fit
-}
-
-func fallbackNumericPick(in io.Reader, out io.Writer, sum ComputeSummary, fits []catalog.ModelFit) (catalog.ModelFit, string, bool, error) {
-	RenderScreen(out, sum, fits, 0, false)
-	s := readLinePrompt(in, out, "\n  Enter to start #1, q to quit: ")
-	if s == "q" || s == "quit" {
-		return catalog.ModelFit{}, "", true, nil
-	}
-	return fits[0], "", false, nil
-}
-
-func readLinePrompt(in io.Reader, out io.Writer, prompt string) string {
-	fmt.Fprint(out, prompt)
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return ""
-	}
-	return strings.TrimSpace(line)
-}
-
-// ChatLoop reads interactive user turns and streams responses until /quit or EOF.
-func ChatLoop(ctx context.Context, client *http.Client, baseURL, model string, in io.Reader, out io.Writer) error {
-	fmt.Fprintf(out, "\n  READY on %s (model: %s)\n  Type a prompt or /quit:\n\n", baseURL, model)
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	defer restore()
+	note, buf := "", make([]byte, 16)
 	for {
-		fmt.Fprint(out, "  > ")
-		if !sc.Scan() {
-			return nil
+		RenderDeployed(out, info, note, envCmd)
+		n, rerr := in.Read(buf)
+		if rerr != nil || n == 0 {
+			return false
 		}
-		q := strings.TrimSpace(sc.Text())
-		if q == "" {
-			continue
+		k, ch := DecodeKey(buf[:n])
+		switch {
+		case k == KeyEnter:
+			fmt.Fprintln(out)
+			return true
+		case k == KeyChar && (ch == 'o' || ch == 'O'):
+			note = onOpenCode()
+		case k == KeyEsc || k == KeyQuit || (k == KeyChar && (ch == 's' || ch == 'S' || ch == 'q' || ch == 'Q')):
+			fmt.Fprintln(out)
+			return false
 		}
-		if q == "/quit" || q == "quit" || q == "exit" {
-			return nil
-		}
-		fmt.Fprintln(out)
-		if _, _, err := infer.ChatStream(ctx, client, baseURL, model, q, out); err != nil {
-			fmt.Fprintf(out, "\n  error: %v\n", err)
-		}
-		fmt.Fprintln(out)
 	}
+}
+
+func filterFits(fits []catalog.ModelFit, query string) []catalog.ModelFit {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return fits
+	}
+	var out []catalog.ModelFit
+	for _, f := range fits {
+		if strings.Contains(strings.ToLower(f.Model.ID), q) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func nextGPU(eligible []string, cur string) string {
+	if len(eligible) == 0 {
+		return cur
+	}
+	for i, g := range eligible {
+		if strings.EqualFold(g, cur) {
+			return eligible[(i+1)%len(eligible)]
+		}
+	}
+	return eligible[0]
+}
+
+func appendPrintable(cur string, chunk []byte) string {
+	var b strings.Builder
+	b.WriteString(cur)
+	for _, c := range chunk {
+		if c >= 0x20 && c < 0x7f {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }

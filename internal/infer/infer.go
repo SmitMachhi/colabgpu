@@ -29,6 +29,11 @@ type BatchOut struct {
 
 // ChatStream sends one prompt with stream=true and writes text chunks to out.
 func ChatStream(ctx context.Context, client *http.Client, baseURL, model, prompt string, out io.Writer) (int, time.Duration, error) {
+	return ChatStreamAuth(ctx, client, baseURL, "", model, prompt, out)
+}
+
+// ChatStreamAuth sends one prompt with optional Bearer apiKey and streams SSE chunks to out.
+func ChatStreamAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer) (int, time.Duration, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Minute}
 	}
@@ -43,6 +48,9 @@ func ChatStream(ctx context.Context, client *http.Client, baseURL, model, prompt
 		return 0, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -95,6 +103,11 @@ func readSSE(r io.Reader, out io.Writer) (int, error) {
 
 // BatchJSONL reads BatchIn JSONL lines from in and writes BatchOut lines using concurrent workers.
 func BatchJSONL(ctx context.Context, client *http.Client, baseURL, model string, jobs int, in io.Reader, out io.Writer) (float64, error) {
+	return BatchJSONLAuth(ctx, client, baseURL, "", model, jobs, in, out)
+}
+
+// BatchJSONLAuth runs concurrent JSONL batch inference with optional Bearer apiKey.
+func BatchJSONLAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, in io.Reader, out io.Writer) (float64, error) {
 	if jobs <= 0 {
 		jobs = 4
 	}
@@ -117,7 +130,7 @@ func BatchJSONL(ctx context.Context, client *http.Client, baseURL, model string,
 	var wg sync.WaitGroup
 	for i := 0; i < jobs; i++ {
 		wg.Add(1)
-		go runBatchWorker(ctx, client, baseURL, model, ch, out, &mu, &totalTokens, &totalDur, &wg)
+		go runBatchWorker(ctx, client, baseURL, apiKey, model, ch, out, &mu, &totalTokens, &totalDur, &wg)
 	}
 	wg.Wait()
 	if totalDur <= 0 || totalTokens == 0 {
@@ -149,11 +162,11 @@ func readBatchInputs(in io.Reader) ([]BatchIn, error) {
 	return items, sc.Err()
 }
 
-func runBatchWorker(ctx context.Context, client *http.Client, baseURL, model string, ch <-chan BatchIn, out io.Writer, mu *sync.Mutex, totTok *int, totDur *time.Duration, wg *sync.WaitGroup) {
+func runBatchWorker(ctx context.Context, client *http.Client, baseURL, apiKey, model string, ch <-chan BatchIn, out io.Writer, mu *sync.Mutex, totTok *int, totDur *time.Duration, wg *sync.WaitGroup) {
 	defer wg.Done()
 	for it := range ch {
 		var buf bytes.Buffer
-		tok, dur, err := ChatStream(ctx, client, baseURL, model, it.Prompt, &buf)
+		tok, dur, err := ChatStreamAuth(ctx, client, baseURL, apiKey, model, it.Prompt, &buf)
 		res := BatchOut{ID: it.ID, Text: buf.String(), Tokens: tok, MS: dur.Milliseconds()}
 		if err != nil {
 			res.Error = err.Error()

@@ -9,54 +9,54 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/colab"
 )
 
-func TestDecodeKeyRenderAndCycleGPU(t *testing.T) {
-	if DecodeKey([]byte("\x1b[A")) != KeyUp || DecodeKey([]byte("\x1b[B")) != KeyDown ||
-		DecodeKey([]byte("\x1b[D")) != KeyLeft || DecodeKey([]byte("\x1b[C")) != KeyRight {
-		t.Fatal("failed 4-way arrow decoding")
+func TestDecodeKeyRenderColorAndDeployed(t *testing.T) {
+	if k, _ := DecodeKey([]byte("\x1b[A")); k != KeyUp {
+		t.Fatal("failed up decode")
 	}
-	if DecodeKey([]byte("\r")) != KeyEnter || DecodeKey([]byte("/")) != KeySlash || DecodeKey([]byte("q")) != KeyQuit {
-		t.Fatal("failed key decoding")
+	if k, _ := DecodeKey([]byte("\t")); k != KeyTab {
+		t.Fatal("failed Tab decode")
 	}
+	if k, _ := DecodeKey([]byte{0x1b}); k != KeyEsc {
+		t.Fatal("failed Esc decode")
+	}
+	if k, ch := DecodeKey([]byte("q")); k != KeyChar || ch != 'q' {
+		t.Fatalf("expected typed 'q', got (%v, %c)", k, ch)
+	}
+
 	fits := []catalog.ModelFit{
-		{
-			Model:       catalog.Model{ID: "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", Params: 30532122624, Downloads: 4900000, Likes: 620},
-			BestGPU:     "G4",
-			MeasuredTPS: 115.2,
-		},
-		{
-			Model:   catalog.Model{ID: "ornith-ai/Ornith-1.5-9B-GGUF", Params: 9197093888, Downloads: 820000, Likes: 40},
-			BestGPU: "G4",
-		},
+		{Model: catalog.Model{ID: "unsloth/Qwen3.8-27B-GGUF", Params: 27300000000, Downloads: 8700000}},
+		{Model: catalog.Model{ID: "GCSA-AiLab/GLM-5.3-Flash-GGUF", Params: 313300000000, Q4Bytes: 137000000000, Downloads: 49000}},
 	}
 	sum := ComputeSummary{
-		RawTier:      "SUBSCRIPTION_TIER_PRO_PLUS",
-		CCU:          &colab.CCUInfo{CurrentBalance: 1050.23, ConsumptionRateHourly: 0},
-		EligibleGPUs: []string{"G4", "H100", "T4"},
-		Specs: []colab.UnlockedSpec{
-			{Variant: "VARIANT_GPU", Accelerator: "A100", Shapes: []string{"SHAPE_HIGHMEM", "SHAPE_STANDARD"}},
-			{Variant: "VARIANT_TPU", Accelerator: "V5E1", Shapes: []string{"SHAPE_STANDARD"}},
-		},
+		TierLabel:    "Pro+",
+		CCU:          &colab.CCUInfo{CurrentBalance: 1050.2},
+		EligibleGPUs: []string{"A100", "T4"},
+		SelectedGPU:  "A100",
+		Specs:        []colab.UnlockedSpec{{Variant: "VARIANT_GPU", Accelerator: "A100", Shapes: []string{"SHAPE_HIGHMEM", "SHAPE_STANDARD"}}},
 	}
 
-	var tuiBuf bytes.Buffer
-	RenderScreen(&tuiBuf, sum, fits, 0, true)
-	s := tuiBuf.String()
-	for _, want := range []string{"SUBSCRIPTION_TIER_PRO_PLUS", "1050.23 CU", "VARIANT_GPU", "SHAPE_HIGHMEM, SHAPE_STANDARD", "VARIANT_TPU", "30.5B", "4.9M", "115.2 tok/s", "Left/Right: GPU"} {
-		if !strings.Contains(s, want) {
-			t.Fatalf("missing %q in RenderScreen:\n%s", want, s)
+	var scr1 bytes.Buffer
+	RenderScreen(&scr1, sum, fits, "", 0, true)
+	out1 := scr1.String()
+	for _, want := range []string{"1050.2 CU", "[A100 High-RAM]", "VRAM (fast)", "CPU+GPU offload"} {
+		if !strings.Contains(out1, want) {
+			t.Fatalf("missing %q in Screen 1:\n%s", want, out1)
 		}
 	}
-
-	bench := map[string]float64{"unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF@H100": 140.0}
-	switched := cycleGPU(fits[0], sum.EligibleGPUs, bench, 1)
-	if switched.BestGPU != "H100" || switched.MeasuredTPS != 140.0 {
-		t.Fatalf("unexpected cycleGPU: %+v", switched)
+	if nextGPU(sum.EligibleGPUs, "A100") != "T4" {
+		t.Fatalf("nextGPU failed")
 	}
 
-	var lsBuf bytes.Buffer
-	RenderScreen(&lsBuf, sum, fits, 0, false)
-	lsOut := lsBuf.String()
-	if strings.Contains(lsOut, "Left/Right: GPU") || !strings.Contains(lsOut, `Run "colabllm"`) {
-		t.Fatalf("unexpected static ls RenderScreen:\n%q", lsOut)
+	var scr2 bytes.Buffer
+	info := colab.ProxyInfo{
+		Model: "unsloth/Qwen3.8-27B-GGUF", GPU: "A100", Shape: "SHAPE_HIGHMEM",
+		BaseURL: "https://127.0.0.1:18100/v1", APIKey: "sk-colabllm-abc", CACertPath: "/tmp/ca.pem", PQCGroup: "X25519MLKEM768 (PQC)",
+	}
+	RenderDeployed(&scr2, info, "/home/u/.config/opencode/opencode.json", "export NODE_EXTRA_CA_CERTS='/tmp/ca.pem'")
+	out2 := scr2.String()
+	for _, want := range []string{"X25519MLKEM768 (PQC)", "ECDSA P-384", "sk-colabllm-abc", "https://127.0.0.1:18100/v1", "OPENCODE CONFIGURED"} {
+		if !strings.Contains(out2, want) {
+			t.Fatalf("missing %q in Screen 2:\n%s", want, out2)
+		}
 	}
 }

@@ -5,27 +5,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/pqc"
 )
 
 func envTLSConfig(serverName string) *tls.Config {
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-	if p := strings.TrimSpace(os.Getenv("SSL_CERT_FILE")); p != "" {
-		if pem, err := os.ReadFile(p); err == nil {
-			_ = pool.AppendCertsFromPEM(pem)
-		}
-	}
-	return &tls.Config{RootCAs: pool, ServerName: serverName}
+	return pqc.ClientTLSConfig(serverName, "")
 }
 
 func envTransport() *http.Transport {

@@ -63,10 +63,13 @@ func TestE2ECLISurfaceAndBatchWarmProxy(t *testing.T) {
 	if out, code := cli.run("", "version"); code != 0 || !strings.Contains(out, "colabllm v0.1.0") {
 		t.Fatalf("version = (%d, %q)", code, out)
 	}
-	if out, code := cli.run("", "ls", "--json"); code != 2 || !strings.Contains(out, "colabllm login") {
-		t.Fatalf("unauthed ls should exit 2, got (%d, %q)", code, out)
+	if out, code := cli.run("", "status", "--json"); code != 2 || !strings.Contains(out, "colabllm login") {
+		t.Fatalf("unauthed status should exit 2, got (%d, %q)", code, out)
 	}
-	if out, code := cli.run("", "up", "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "-g", "G4", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
+	if out, code := cli.run("", "unsloth/Qwen3.8-27B-GGUF", "-g", "G4", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
+		t.Fatalf("direct dry-run = (%d, %q)", code, out)
+	}
+	if out, code := cli.run("", "up", "unsloth/Qwen3.8-27B-GGUF", "-g", "G4", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
 		t.Fatalf("up dry-run = (%d, %q)", code, out)
 	}
 

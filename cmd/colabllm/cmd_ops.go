@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"time"
 
@@ -60,11 +59,7 @@ func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	if err := fs.Parse(reorderFlags(args, map[string]bool{"port": true, "runtime": true, "oauth-config": true, "project": true})); err != nil {
 		return err
 	}
-	if req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/_colabllm/stop", *port), nil); err == nil {
-		if resp, derr := (&http.Client{Timeout: time.Second}).Do(req); derr == nil {
-			resp.Body.Close()
-		}
-	}
+	colab.StopLocalProxy(ctx, auth.DefaultDir(), *port)
 	cfg := authConfig(*oauthPath, *project, 15*time.Second)
 	creds, err := auth.GetCredentials(ctx, cfg)
 	if err != nil {

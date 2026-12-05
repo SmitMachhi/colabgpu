@@ -8,7 +8,7 @@ import (
 )
 
 func TestEmbedAndInstall(t *testing.T) {
-	if !strings.Contains(Content, "name: colabllm") || !strings.Contains(Content, "colabllm ls --json") {
+	if !strings.Contains(Content, "name: colabllm") || !strings.Contains(Content, "colabllm status --json") || !strings.Contains(Content, "X25519MLKEM768") {
 		t.Fatalf("unexpected embedded SKILL.md:\n%s", Content)
 	}
 	dir := t.TempDir()

@@ -1,4 +1,4 @@
-// render.go formats live Colab subscription specs, CCU balance, and live Hugging Face models.
+// render.go draws Screen 1 (live compute + color-coded LLMs) and Screen 2 (deployed PQC API).
 package tui
 
 import (
@@ -11,74 +11,135 @@ import (
 )
 
 type ComputeSummary struct {
+	TierLabel      string
 	RawTier        string
 	CCU            *colab.CCUInfo
 	ActiveRuntimes int
 	Specs          []colab.UnlockedSpec
 	EligibleGPUs   []string
+	SelectedGPU    string
 	Warm           *colab.ProxyInfo
 }
 
-// RenderScreen draws the live Colab account state and live Hugging Face model table.
-func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, cursor int, interactive bool) {
+// RenderScreen draws the live compute header, GPU selector pills, query line, and color-coded models.
+func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
 	if interactive {
 		fmt.Fprint(w, "\x1b[H\x1b[2J")
 	}
 	writeHeader(w, sum)
-	writeComputeTable(w, sum)
-	writeModelsTable(w, fits, cursor, interactive)
+	writeComputeBar(w, sum)
 	if interactive {
-		fmt.Fprintln(w, "  [Up/Down: model · Left/Right: GPU · Enter: start · /: HF search · q: quit]")
-	} else {
-		fmt.Fprintln(w, `  Run "colabllm" for interactive arrow-key mode, or "colabllm run -m <hf-repo>".`)
+		fmt.Fprintf(w, "\n  > Paste HF URL / org/repo, or search: %s_\n", query)
 	}
+	writeModels(w, sum.SelectedGPU, fits, query, cursor, interactive)
+	if interactive {
+		fmt.Fprintln(w, "  Up/Down: select · Tab: GPU · Type/Paste: HF GGUF · Enter: deploy · Esc: quit")
+	} else {
+		fmt.Fprintln(w, `  Run "colabllm" for interactive picker, or "colabllm <hf-repo> --serve".`)
+	}
+}
+
+// RenderDeployed draws Screen 2 showing the live post-quantum HTTPS endpoint and OpenCode setup.
+func RenderDeployed(w io.Writer, info colab.ProxyInfo, openCodeNote, envCmd string) {
+	fmt.Fprint(w, "\x1b[H\x1b[2J")
+	shape := ""
+	if info.Shape == "SHAPE_HIGHMEM" {
+		shape = " (High-RAM)"
+	}
+	fmt.Fprintf(w, "\n  READY · %s on %s%s\n\n", info.Model, info.GPU, shape)
+	pqc := info.PQCGroup
+	if pqc == "" {
+		pqc = "X25519MLKEM768 (PQC)"
+	}
+	fmt.Fprintf(w, "  SECURE LOCAL API (127.0.0.1 · TLS 1.3 · %s · ECDSA P-384 · 256-bit key)\n", pqc)
+	fmt.Fprintf(w, "    Base URL:  %s\n", info.BaseURL)
+	fmt.Fprintf(w, "    API Key:   %s\n", info.APIKey)
+	fmt.Fprintf(w, "    CA Cert:   %s\n", info.CACertPath)
+	fmt.Fprintf(w, "    Model:     %s\n\n", info.Model)
+	if openCodeNote != "" {
+		fmt.Fprintf(w, "  OPENCODE CONFIGURED: %s\n", openCodeNote)
+		fmt.Fprintf(w, "    Trust CA:  %s\n", envCmd)
+		fmt.Fprintln(w, "    Launch:    opencode  ->  /models  ->  select colabllm")
+	} else {
+		fmt.Fprintln(w, "  OPENCODE: press 'o' to auto-configure ~/.config/opencode/opencode.json")
+	}
+	fmt.Fprintln(w, "\n  [Enter: chat here · o: setup OpenCode · s: stop & free GPU]")
 }
 
 func writeHeader(w io.Writer, sum ComputeSummary) {
-	fmt.Fprintf(w, "\n  COLABLLM · %s   [LIVE]\n", sum.RawTier)
-	if sum.CCU != nil {
-		fmt.Fprintf(w, "  Balance: %.2f CU · Burn rate: %.2f CU/h · Active runtimes: %d\n",
-			sum.CCU.CurrentBalance, sum.CCU.ConsumptionRateHourly, sum.ActiveRuntimes)
-	} else {
-		fmt.Fprintf(w, "  Active runtimes: %d\n", sum.ActiveRuntimes)
+	tier := sum.TierLabel
+	if tier == "" {
+		tier = sum.RawTier
 	}
+	cu := "live"
+	if sum.CCU != nil {
+		cu = fmt.Sprintf("%.1f CU", sum.CCU.CurrentBalance)
+	}
+	fmt.Fprintf(w, "\n  colabllm · %s · %s · Active: %d\n", tier, cu, sum.ActiveRuntimes)
 	if sum.Warm != nil {
-		fmt.Fprintf(w, "  WARM: %s on %s -> %s\n", sum.Warm.Model, sum.Warm.GPU, sum.Warm.LocalURL)
+		fmt.Fprintf(w, "  Warm: %s on %s -> %s\n", sum.Warm.Model, sum.Warm.GPU, sum.Warm.BaseURL)
 	}
 }
 
-func writeComputeTable(w io.Writer, sum ComputeSummary) {
-	if len(sum.Specs) == 0 {
+func writeComputeBar(w io.Writer, sum ComputeSummary) {
+	if len(sum.EligibleGPUs) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "\n  YOUR UNLOCKED COMPUTE")
-	for _, s := range sum.Specs {
-		fmt.Fprintf(w, "  %-12s %-6s %s\n", s.Variant, s.Accelerator, strings.Join(s.Shapes, ", "))
+	var pills []string
+	for _, g := range sum.EligibleGPUs {
+		label := g
+		if hasHighMem(sum.Specs, g) {
+			label += " High-RAM"
+		}
+		if strings.EqualFold(g, sum.SelectedGPU) {
+			pills = append(pills, fmt.Sprintf("\x1b[36m[%s]\x1b[0m", label))
+		} else {
+			pills = append(pills, label)
+		}
 	}
+	fmt.Fprintf(w, "  Compute: %s\n", strings.Join(pills, "  "))
 }
 
-func writeModelsTable(w io.Writer, fits []catalog.ModelFit, cursor int, interactive bool) {
-	fmt.Fprintln(w, "\n  MODELS (live huggingface.co/api/models)")
-	fmt.Fprintln(w, "  "+strings.Repeat("-", 78))
-	fmt.Fprintf(w, "    %-34s %7s  %6s  %5s  %-5s  %s\n", "MODEL", "PARAMS", "DLS", "LIKES", "GPU", "MEASURED")
+func writeModels(w io.Writer, selectedGPU string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
+	fmt.Fprintln(w, "\n  "+strings.Repeat("-", 78))
+	fmt.Fprintf(w, "     %-34s %7s  %6s  %s\n", "MODEL", "PARAMS", "DLS", "FIT ("+selectedGPU+")")
+	if len(fits) == 0 && query != "" {
+		fmt.Fprintf(w, "    No list match — press Enter to fetch %q live from Hugging Face\n", query)
+	}
 	for i, f := range fits {
-		marker := "  "
+		ptr := "  "
 		if interactive && i == cursor {
-			marker = "\x1b[36m> \x1b[0m"
+			ptr = "\x1b[36m> \x1b[0m"
 		}
-		meas := "-"
-		if f.MeasuredTPS > 0 {
-			meas = fmt.Sprintf("%.1f tok/s", f.MeasuredTPS)
+		badge, fitText := formatFitCell(f, selectedGPU)
+		sizeStr := FormatCount(f.Model.Params)
+		if f.Model.Q4Bytes > 0 {
+			sizeStr = fmt.Sprintf("%.0fGB", float64(f.Model.Q4Bytes)/1e9)
 		}
-		fmt.Fprintf(w, "  %s%-34s %7s  %6s  %5s  %-5s  %s\n",
-			marker, truncName(f.Model.ID, 34), FormatCount(f.Model.Params),
-			FormatCount(int64(f.Model.Downloads)), FormatCount(int64(f.Model.Likes)),
-			f.BestGPU, meas)
+		fmt.Fprintf(w, "  %s%s %-34s %7s  %6s  %s\n",
+			ptr, badge, truncName(f.Model.ID, 34), sizeStr, FormatCount(int64(f.Model.Downloads)), fitText)
 	}
 	fmt.Fprintln(w, "  "+strings.Repeat("-", 78))
 }
 
-// FormatCount formats large integers concisely (e.g., 30.5B, 4.9M, 820K).
+func formatFitCell(f catalog.ModelFit, gpu string) (badge, text string) {
+	grade, label := catalog.FitGrade(f.Model, gpu)
+	if f.MeasuredTPS > 0 {
+		label = fmt.Sprintf("%.1f tok/s", f.MeasuredTPS)
+	}
+	switch grade {
+	case "good":
+		return "\x1b[32m●\x1b[0m", "\x1b[32m" + label + "\x1b[0m"
+	case "ok":
+		return "\x1b[33m◐\x1b[0m", "\x1b[33m" + label + "\x1b[0m"
+	case "bad":
+		return "\x1b[31m○\x1b[0m", "\x1b[31m" + label + "\x1b[0m"
+	default:
+		return "·", label
+	}
+}
+
+// FormatCount formats large integers concisely (e.g., 27.3B, 8.7M, 49K).
 func FormatCount(n int64) string {
 	switch {
 	case n <= 0:
@@ -92,6 +153,19 @@ func FormatCount(n int64) string {
 	default:
 		return fmt.Sprintf("%d", n)
 	}
+}
+
+func hasHighMem(specs []colab.UnlockedSpec, gpu string) bool {
+	for _, s := range specs {
+		if s.Variant == "VARIANT_GPU" && strings.EqualFold(s.Accelerator, gpu) {
+			for _, sh := range s.Shapes {
+				if sh == "SHAPE_HIGHMEM" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func truncName(s string, max int) string {
