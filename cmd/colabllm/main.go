@@ -1,4 +1,4 @@
-// colabllm exposes Google AI Pro/Ultra Colab GPUs via a 2-screen TUI, PQC local HTTPS API, and 3-verb CLI.
+// colabllm exposes Google AI Pro/Ultra Colab GPUs via a 3-step TUI, PQC local HTTPS API, and 3-verb CLI.
 package main
 
 import (
@@ -14,7 +14,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/auth"
 )
 
-const version = "v0.1.0"
+var version = "dev"
 
 type exitError struct {
 	code int
@@ -54,12 +54,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		return nil
 	case "login":
 		return cmdLogin(ctx, args[1:], in, out)
-	case "status", "ls":
+	case "status":
 		return cmdLS(ctx, args[1:], out)
-	case "up":
-		return cmdUp(ctx, args[1:], out)
-	case "run":
-		return cmdRun(ctx, args[1:], in, out, errOut)
 	case "stop":
 		return cmdStop(ctx, args[1:], out)
 	case "skill":
