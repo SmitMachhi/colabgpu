@@ -20,6 +20,17 @@ func PreferredCurves() []tls.CurveID {
 	return []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP384}
 }
 
+// GroupName formats the negotiated TLS key-exchange curve honestly.
+func GroupName(id tls.CurveID) string {
+	if id == tls.X25519MLKEM768 {
+		return "X25519MLKEM768 (PQC)"
+	}
+	if id == 0 {
+		return ""
+	}
+	return id.String()
+}
+
 // ClientTLSConfig builds a strict TLS 1.3 client config trusting OS roots plus SSL_CERT_FILE and extraCAPath.
 func ClientTLSConfig(serverName, extraCAPath string) *tls.Config {
 	pool, err := x509.SystemCertPool()

@@ -1,10 +1,6 @@
 package main
 
 import (
-	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,11 +30,19 @@ func buildCLI(t *testing.T) testCLI {
 	return testCLI{exe: exe, appDir: appDir}
 }
 
+func (c testCLI) stateDir() string {
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(c.appDir, "Library", "Application Support", "colabllm")
+	}
+	return filepath.Join(c.appDir, "colabllm")
+}
+
 func (c testCLI) run(stdin string, args ...string) (string, int) {
 	cmd := exec.Command(c.exe, args...)
 	cmd.Stdin = strings.NewReader(stdin)
 	env := []string{
 		"APPDATA=" + c.appDir,
+		"USERPROFILE=" + c.appDir,
 		"HOME=" + c.appDir,
 		"XDG_CONFIG_HOME=" + c.appDir,
 		"PATH=" + os.Getenv("PATH"),
@@ -57,40 +61,42 @@ func (c testCLI) run(stdin string, args ...string) (string, int) {
 	return string(out), 1
 }
 
-func TestE2ECLISurfaceAndBatchWarmProxy(t *testing.T) {
+func TestE2ECLISurfaceAndSafety(t *testing.T) {
 	cli := buildCLI(t)
 
-	if out, code := cli.run("", "version"); code != 0 || !strings.Contains(out, "colabllm v0.1.0") {
+	if out, code := cli.run("", "version"); code != 0 || !strings.Contains(out, "colabllm ") {
 		t.Fatalf("version = (%d, %q)", code, out)
+	}
+	if out, code := cli.run("", "foo"); code != 1 {
+		t.Fatalf("unknown cmd should exit 1, got (%d, %q)", code, out)
+	}
+	for _, dead := range []string{"up", "run", "ls"} {
+		if out, code := cli.run("", dead); code != 1 {
+			t.Fatalf("legacy verb %q should exit 1, got (%d, %q)", dead, code, out)
+		}
 	}
 	if out, code := cli.run("", "status", "--json"); code != 2 || !strings.Contains(out, "colabllm login") {
 		t.Fatalf("unauthed status should exit 2, got (%d, %q)", code, out)
 	}
+	if out, code := cli.run("", "login"); code != 2 || !strings.Contains(out, "console.cloud.google.com/projectcreate") {
+		t.Fatalf("unauthed login should print setup & exit 2, got (%d, %q)", code, out)
+	}
+	if out, code := cli.run("", "unsloth/Qwen3.8-27B-GGUF"); code != 1 || strings.Contains(out, "Requesting") {
+		t.Fatalf("empty prompt must fail before Colab boot, got (%d, %q)", code, out)
+	}
+	if out, code := cli.run("", "unsloth/Qwen3.8-27B-GGUF", "--json"); code != 1 || strings.Contains(out, "Requesting") {
+		t.Fatalf("empty JSONL must fail before Colab boot, got (%d, %q)", code, out)
+	}
+	if out, code := cli.run("", "unsloth/Qwen3.8-27B-GGUF", "-g", "G4", "--dry-run"); code != 0 || len(out) > 300 || !strings.Contains(out, "X25519MLKEM768") {
+		t.Fatalf("human dry-run should be concise PQC summary, got (%d, %q)", code, out)
+	}
 	if out, code := cli.run("", "unsloth/Qwen3.8-27B-GGUF", "-g", "G4", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
-		t.Fatalf("direct dry-run = (%d, %q)", code, out)
+		t.Fatalf("json dry-run = (%d, %q)", code, out)
 	}
-	if out, code := cli.run("", "up", "unsloth/Qwen3.8-27B-GGUF", "-g", "G4", "--dry-run", "--json"); code != 0 || !strings.Contains(out, `"dry_run":true`) {
-		t.Fatalf("up dry-run = (%d, %q)", code, out)
-	}
-
-	sdir := filepath.Join(cli.appDir, "skills")
-	if out, code := cli.run("", "skill", "install", "--dir", sdir); code != 0 || !strings.Contains(out, "SKILL.md") {
+	if out, code := cli.run("", "skill", "install", "--dir", filepath.Join(cli.appDir, "skills")); code != 0 || !strings.Contains(out, "SKILL.md") {
 		t.Fatalf("skill install = (%d, %q)", code, out)
 	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/_colabllm/health":
-			_, _ = fmt.Fprintf(w, `{"model":"qwen3-coder-30b","remote_model":"qwen3-coder:30b","gpu":"G4","local_url":"http://%s"}`, r.Host)
-		case "/v1/chat/completions":
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n")
-		}
-	}))
-	defer srv.Close()
-	port := strings.TrimPrefix(srv.URL, "http://127.0.0.1:")
-
-	if out, code := cli.run("{\"id\":\"1\",\"prompt\":\"hi\"}\n", "run", "--port", port, "--json"); code != 0 || !strings.Contains(out, `"text":"OK"`) {
-		t.Fatalf("batch run on warm mock = (%d, %q)", code, out)
+	if out, code := cli.run("", "stop"); code != 0 || !strings.Contains(out, "No active") {
+		t.Fatalf("clean stop = (%d, %q)", code, out)
 	}
 }

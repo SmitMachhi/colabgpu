@@ -40,20 +40,16 @@ func formatFitCell(f catalog.ModelFit, gpu string) (badge, text string) {
 	}
 }
 
-// FormatCount formats large integers concisely (e.g., 27.3B, 8.7M, 49K).
-func FormatCount(n int64) string {
-	switch {
-	case n <= 0:
+// FormatBytesGB formats byte sizes cleanly in GB (e.g., 17GB, 5.2GB) or "-" when unknown.
+func FormatBytesGB(n int64) string {
+	if n <= 0 {
 		return "-"
-	case n >= 1_000_000_000:
-		return fmt.Sprintf("%.1fB", float64(n)/1_000_000_000)
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
-	case n >= 1_000:
-		return fmt.Sprintf("%.0fK", float64(n)/1_000)
-	default:
-		return fmt.Sprintf("%d", n)
 	}
+	gb := float64(n) / 1e9
+	if gb >= 10 {
+		return fmt.Sprintf("%.0fGB", gb)
+	}
+	return fmt.Sprintf("%.1fGB", gb)
 }
 
 func hasHighMem(specs []colab.UnlockedSpec, gpu string) bool {

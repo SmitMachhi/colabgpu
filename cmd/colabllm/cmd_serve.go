@@ -1,4 +1,4 @@
-// cmd_serve.go renders PQC endpoint output and runs the interactive Screen 2 / chat lifecycle.
+// cmd_serve.go runs `--serve` mode, renders PQC endpoint output, and hosts Step 3 / chat loop.
 package main
 
 import (
@@ -11,16 +11,51 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/opencode"
 	"github.com/SmitMachhi/colabllm/internal/pqc"
 	"github.com/SmitMachhi/colabllm/internal/tui"
 )
 
+func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
+	if opts.dryRun {
+		return writeDryRun(opts.model, opts.gpuMode, opts.port, opts.jsonOut, out)
+	}
+	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), opts.port); ok {
+		if !warmMatches(warm, opts.model, opts.gpuMode) {
+			return fmt.Errorf("port %d is already serving %s on %s (run \"colabllm stop\" or pass --port)", opts.port, warm.Model, warm.GPU)
+		}
+		return printServeReady(out, warm, opts.jsonOut, opts.openCode)
+	}
+	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+	sessCtx, cancelAll := context.WithCancel(sessCtx)
+	defer cancelAll()
+
+	progress := out
+	if opts.jsonOut {
+		progress = os.Stderr
+	}
+	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, progress)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if err := printServeReady(out, info, opts.jsonOut, opts.openCode); err != nil {
+		return err
+	}
+	<-sessCtx.Done()
+	return nil
+}
+
 func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, withOC bool) error {
 	ocPath := ""
 	if withOC {
-		ocPath, _ = opencode.Configure("", info)
+		var err error
+		if ocPath, err = opencode.Configure("", info); err != nil {
+			return err
+		}
 	}
 	if asJSON {
 		return json.NewEncoder(w).Encode(info)
@@ -40,19 +75,24 @@ func startInteractiveSession(ctx context.Context, modelID, gpuCode string, port 
 	sessCtx, cancelAll := context.WithCancel(sessCtx)
 	defer cancelAll()
 
-	opts := upOptions{model: modelID, gpuMode: gpuCode, runner: "llama", port: port, ttl: 2 * time.Hour, idle: 30 * time.Minute}
+	opts := upOptions{model: modelID, gpuMode: gpuCode, port: port, ttl: 2 * time.Hour, idle: 30 * time.Minute}
 	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, out)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
-	f, ok := in.(*os.File)
-	if ok {
-		if !tui.WaitDeployedAction(f, out, info, opencode.CAEnvCommand(info.CACertPath), func() string { return onOC(info) }) {
+	c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 15*time.Minute)
+	f, isFile := in.(*os.File)
+	for {
+		if isFile && !tui.WaitDeployedAction(f, out, info, opencode.CAEnvCommand(info.CACertPath), func() string { return onOC(info) }) {
+			return nil
+		}
+		if err := tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, in, out); err != nil {
+			return err
+		}
+		if !isFile || sessCtx.Err() != nil {
 			return nil
 		}
 	}
-	c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 15*time.Minute)
-	return tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, in, out)
 }

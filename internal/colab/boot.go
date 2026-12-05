@@ -23,29 +23,16 @@ type BootConfig struct {
 	Progress     io.Writer
 }
 
-// BuildBootCommand resolves a Hugging Face repo ID and runner (llama, ollama, vllm) to a loopback-only Colab command.
-func BuildBootCommand(modelID, runner string, ctxLen int) (runnerName, remoteModel, cmd string) {
+// BuildBootCommand resolves a Hugging Face repo ID to a loopback-only llama.cpp Colab command.
+func BuildBootCommand(modelID string, ctxLen int) (remoteModel, cmd string) {
 	if ctxLen < 32768 {
 		ctxLen = 32768
 	}
 	id := strings.TrimSpace(modelID)
-	switch strings.ToLower(strings.TrimSpace(runner)) {
-	case "ollama":
-		tag := id
-		if !strings.Contains(tag, ":") && strings.Contains(tag, "/") && !strings.HasPrefix(tag, "hf.co/") {
-			tag = "hf.co/" + tag
-		}
-		c := fmt.Sprintf("command -v ollama >/dev/null || curl -fsSL https://ollama.com/install.sh | sh; OLLAMA_HOST=127.0.0.1:8000 OLLAMA_CONTEXT_LENGTH=%d nohup ollama serve >/tmp/ollama.log 2>&1 & sleep 3; OLLAMA_HOST=127.0.0.1:8000 ollama pull %s", ctxLen, tag)
-		return "ollama", tag, c
-	case "vllm":
-		c := fmt.Sprintf("command -v vllm >/dev/null || pip install -q vllm; vllm serve %s --host 127.0.0.1 --port 8000 --max-model-len %d", id, ctxLen)
-		return "vllm", id, c
-	default:
-		b64 := base64.StdEncoding.EncodeToString(bootLlamaPy)
-		escID := strings.ReplaceAll(id, "'", `'"'"'`)
-		c := fmt.Sprintf("python3 -u -c \"import base64,sys; exec(base64.b64decode('%s'))\" '%s' %d 8000", b64, escID, ctxLen)
-		return "llama.cpp", id, c
-	}
+	b64 := base64.StdEncoding.EncodeToString(bootLlamaPy)
+	escID := strings.ReplaceAll(id, "'", `'"'"'`)
+	c := fmt.Sprintf("python3 -u -c \"import base64,sys; exec(base64.b64decode('%s'))\" '%s' %d 8000", b64, escID, ctxLen)
+	return id, c
 }
 
 // Bootstrap launches remoteCmd in Colab (terminal or kernel fallback) and waits for /v1/models readiness.

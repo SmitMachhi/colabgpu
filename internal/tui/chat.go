@@ -4,7 +4,6 @@ package tui
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,16 +11,6 @@ import (
 
 	"github.com/SmitMachhi/colabllm/internal/infer"
 )
-
-// ReadLinePrompt reads one trimmed line cleanly from in.
-func ReadLinePrompt(in io.Reader, out io.Writer, prompt string) string {
-	fmt.Fprint(out, prompt)
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return ""
-	}
-	return strings.TrimSpace(line)
-}
 
 // ChatLoop reads interactive turns over the authenticated PQC HTTPS endpoint until /quit or EOF.
 func ChatLoop(ctx context.Context, client *http.Client, baseURL, apiKey, model string, in io.Reader, out io.Writer) error {

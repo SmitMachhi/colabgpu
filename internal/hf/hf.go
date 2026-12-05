@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
@@ -47,7 +48,23 @@ func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, 
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, fmt.Errorf("decode huggingface response: %w", err)
 	}
-	return filterLLMs(items, eligible, bench, limit), nil
+	fits := filterLLMs(items, eligible, bench, limit)
+	enrichQ4Sizes(ctx, client, apiURL, fits)
+	return fits, nil
+}
+
+func enrichQ4Sizes(ctx context.Context, client *http.Client, apiURL string, fits []catalog.ModelFit) {
+	var wg sync.WaitGroup
+	for i := range fits {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			if full, err := FetchRepo(ctx, client, apiURL, fits[idx].Model.ID, fits[idx].BestGPU, nil); err == nil {
+				fits[idx].Model.Q4Bytes = full.Model.Q4Bytes
+			}
+		}(i)
+	}
+	wg.Wait()
 }
 
 func normalizeArgs(apiURL string, client *http.Client, limit int) (string, *http.Client, int) {
@@ -125,7 +142,7 @@ func toCatalogModel(it apiModel) catalog.Model {
 		params = it.GGUF.Total
 	}
 	return catalog.Model{
-		ID: it.ID, HFRepo: it.ID, OllamaTag: "hf.co/" + it.ID,
+		ID: it.ID, HFRepo: it.ID,
 		PipelineTag: it.PipelineTag, Params: params,
 		Downloads: it.Downloads, Likes: it.Likes,
 	}

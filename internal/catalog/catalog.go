@@ -10,7 +10,6 @@ import (
 type Model struct {
 	ID          string `json:"id"`
 	HFRepo      string `json:"hf_repo"`
-	OllamaTag   string `json:"ollama_tag"`
 	PipelineTag string `json:"pipeline_tag,omitempty"`
 	Params      int64  `json:"params,omitempty"`
 	Q4Bytes     int64  `json:"q4_bytes,omitempty"`
@@ -57,21 +56,13 @@ func ChipVRAMGB(code string) int {
 	}
 }
 
-// FitGrade scores whether m fits in gpuCode VRAM ("good"), needs offload ("ok"), or is heavy ("bad").
+// FitGrade scores whether Q4 GGUF bytes fit in gpuCode VRAM without prebaked size guesses.
 func FitGrade(m Model, gpuCode string) (grade, label string) {
 	vram := ChipVRAMGB(gpuCode)
-	if vram <= 0 {
-		return "unknown", "-"
+	if vram <= 0 || m.Q4Bytes <= 0 {
+		return "unknown", "size unknown"
 	}
-	var needGB float64
-	switch {
-	case m.Q4Bytes > 0:
-		needGB = float64(m.Q4Bytes) / 1e9
-	case m.Params > 0:
-		needGB = float64(m.Params) * 0.58 / 1e9
-	default:
-		return "unknown", "-"
-	}
+	needGB := float64(m.Q4Bytes) / 1e9
 	if needGB <= float64(vram)*0.85 {
 		return "good", "VRAM (fast)"
 	}

@@ -65,7 +65,7 @@ func smallestQ4Bytes(it apiModel) int64 {
 	groups := make(map[string]int64)
 	for _, s := range it.Siblings {
 		low := strings.ToLower(s.RFilename)
-		if !strings.HasSuffix(low, ".gguf") || s.Size <= 0 || strings.Contains(low, "mmproj") || strings.Contains(low, "imatrix") {
+		if !strings.HasSuffix(low, ".gguf") || s.Size <= 0 || isAuxGGUF(low) {
 			continue
 		}
 		key := shardRe.ReplaceAllString(s.RFilename, "")
@@ -84,4 +84,13 @@ func smallestQ4Bytes(it apiModel) int64 {
 		return q4Best
 	}
 	return best
+}
+
+func isAuxGGUF(low string) bool {
+	for _, skip := range []string{"mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab"} {
+		if strings.Contains(low, skip) {
+			return true
+		}
+	}
+	return false
 }

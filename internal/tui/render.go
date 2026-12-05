@@ -15,6 +15,7 @@ type ComputeSummary struct {
 	TierLabel      string
 	RawTier        string
 	CCU            *colab.CCUInfo
+	CCUError       string
 	ActiveRuntimes int
 	Specs          []colab.UnlockedSpec
 	EligibleGPUs   []string
@@ -45,7 +46,7 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int) {
 }
 
 // RenderStepModel draws Step 2 of 3: pick from top 5 models or type/paste a HF URL.
-func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int) {
+func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query, notice string, cursor int) {
 	var b bytes.Buffer
 	hi := ""
 	if hasHighMem(sum.Specs, sum.SelectedGPU) {
@@ -53,6 +54,9 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, q
 	}
 	fmt.Fprintf(&b, "\n  colabllm · %s%s\n", sum.SelectedGPU, hi)
 	fmt.Fprint(&b, "  Step 2 of 3 — Pick a model (or type/paste a Hugging Face link)\n\n")
+	if notice != "" {
+		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
+	}
 	fmt.Fprintf(&b, "  > %s_\n\n", query)
 	win, relCursor := visibleWindow(fits, cursor, 5)
 	writeModels(&b, sum.SelectedGPU, win, query, relCursor, true)
@@ -66,6 +70,12 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 	if len(sum.EligibleGPUs) > 0 {
 		fmt.Fprintf(w, "  GPUs: %s\n", strings.Join(sum.EligibleGPUs, ", "))
 	}
+	if sum.ActiveRuntimes > 0 {
+		fmt.Fprintf(w, "  Active runtimes: %d\n", sum.ActiveRuntimes)
+	}
+	if sum.Warm != nil {
+		fmt.Fprintf(w, "  Warm API: %s (%s on %s)\n", sum.Warm.BaseURL, sum.Warm.Model, sum.Warm.GPU)
+	}
 	fmt.Fprintln(w)
 	win, _ := visibleWindow(fits, 0, 5)
 	writeModels(w, sum.SelectedGPU, win, query, 0, false)
@@ -78,7 +88,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	fmt.Fprintf(&b, "\n  colabllm · %s on %s\n", info.Model, info.GPU)
 	pqc := info.PQCGroup
 	if pqc == "" {
-		pqc = "X25519MLKEM768 (PQC)"
+		pqc = "TLS 1.3"
 	}
 	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (Post-Quantum TLS 1.3 · %s)\n\n", pqc)
 	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n\n", info.BaseURL, info.APIKey, info.CACertPath)
@@ -93,7 +103,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
 	}
-	fmt.Fprint(&b, "\n  Up/Down · Enter\n")
+	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc stops API & frees GPU\n")
 	flushInteractiveFrame(w, b.String())
 }
 
@@ -114,17 +124,21 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 	if tier == "" {
 		tier = sum.RawTier
 	}
-	cu := "live"
+	cu := "CU unknown"
 	if sum.CCU != nil {
 		cu = fmt.Sprintf("%.1f CU", sum.CCU.CurrentBalance)
+	} else if sum.CCUError != "" {
+		cu = "CU err"
 	}
 	fmt.Fprintf(w, "\n  colabllm · %s · %s\n", tier, cu)
 }
 
 func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
 	if len(fits) == 0 {
-		if query != "" {
+		if interactive && query != "" {
 			fmt.Fprintf(w, "  Press Enter to fetch %q live from Hugging Face\n", query)
+		} else {
+			fmt.Fprintln(w, "  No matching GGUF LLMs found.")
 		}
 		return
 	}
@@ -134,10 +148,7 @@ func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string,
 			ptr = "\x1b[36m> \x1b[0m"
 		}
 		badge, fitText := formatFitCell(f, gpu)
-		sz := FormatCount(f.Model.Params)
-		if f.Model.Q4Bytes > 0 {
-			sz = fmt.Sprintf("%.0fGB", float64(f.Model.Q4Bytes)/1e9)
-		}
+		sz := FormatBytesGB(f.Model.Q4Bytes)
 		fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), sz, fitText)
 	}
 }

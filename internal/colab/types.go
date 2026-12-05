@@ -61,12 +61,7 @@ type AccountStatus struct {
 	EligibleTPUs   []string
 	ActiveRuntimes []Runtime
 	CCU            *CCUInfo
-}
-
-// ParseEligibleGPUs extracts unique eligible GPU codes from /v1beta/runtimespecs JSON.
-func ParseEligibleGPUs(raw []byte) ([]string, error) {
-	_, gpus, _, err := ParseRuntimeSpecs(raw)
-	return gpus, err
+	CCUError       string
 }
 
 // ParseRuntimeSpecs preserves all eligible /v1beta/runtimespecs grouped by variant+accelerator.

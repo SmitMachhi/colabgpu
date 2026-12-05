@@ -108,7 +108,7 @@ def pick_gguf_group(repo, quant_filter):
     for s in meta.get("siblings", []):
         fn, sz = s.get("rfilename", ""), int(s.get("size") or 0)
         low = fn.lower()
-        if not low.endswith(".gguf") or sz <= 0 or "mmproj" in low or "imatrix" in low:
+        if not low.endswith(".gguf") or sz <= 0 or any(x in low for x in ("mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab")):
             continue
         if quant_filter and quant_filter.lower() not in low:
             continue
@@ -149,7 +149,7 @@ def main():
     env = os.environ.copy()
     if libs:
         env["LD_LIBRARY_PATH"] = ":".join(libs) + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
-    base = [srv, "-m", local_files[0], "--host", "127.0.0.1", "--port", str(port), "--jinja"]
+    base = [srv, "-m", local_files[0], "--alias", repo, "--host", "127.0.0.1", "--port", str(port), "--jinja"]
     if vram_bytes > 0 and total_size <= vram_bytes * 0.85:
         profiles = [["-ngl", "999", "-c", str(ctx_len)]]
     else:

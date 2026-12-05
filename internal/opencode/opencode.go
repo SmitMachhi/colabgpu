@@ -3,6 +3,7 @@ package opencode
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,8 +27,14 @@ func Configure(configPath string, info colab.ProxyInfo) (string, error) {
 		configPath = DefaultConfigPath()
 	}
 	root := make(map[string]any)
-	if raw, err := os.ReadFile(configPath); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
-		_ = json.Unmarshal(raw, &root)
+	if raw, err := os.ReadFile(configPath); err != nil {
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+	} else if len(strings.TrimSpace(string(raw))) > 0 {
+		if jerr := json.Unmarshal(raw, &root); jerr != nil {
+			return "", fmt.Errorf("parse existing %s: %w (refusing to overwrite)", configPath, jerr)
+		}
 	}
 	if _, ok := root["$schema"]; !ok {
 		root["$schema"] = "https://opencode.ai/config.json"

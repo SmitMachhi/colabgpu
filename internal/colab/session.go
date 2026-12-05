@@ -3,7 +3,6 @@ package colab
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,30 +13,6 @@ import (
 
 	"github.com/SmitMachhi/colabllm/internal/pqc"
 )
-
-// State names every lifecycle phase explicitly (no implicit state machines).
-type State int
-
-const (
-	StateIdle State = iota
-	StateBooting
-	StateReady
-	StateDraining
-	StateStopped
-)
-
-// Transition enforces legal forward lifecycle state transitions.
-func Transition(from, to State) (State, error) {
-	switch {
-	case from == StateIdle && to == StateBooting,
-		from == StateBooting && (to == StateReady || to == StateDraining || to == StateStopped),
-		from == StateReady && (to == StateDraining || to == StateStopped),
-		from == StateDraining && to == StateStopped:
-		return to, nil
-	default:
-		return from, fmt.Errorf("illegal transition %d -> %d", from, to)
-	}
-}
 
 func SessionPath(dir string) string {
 	return filepath.Join(dir, "session.json")
@@ -71,42 +46,46 @@ func RemoveSession(dir string) {
 	}
 }
 
-// ProbeLocalProxy checks a running PQC HTTPS proxy (via session.json) or HTTP test mock on port.
+// ProbeLocalProxy checks a running PQC HTTPS proxy recorded in session.json.
 func ProbeLocalProxy(ctx context.Context, dir string, port int) (ProxyInfo, bool) {
-	if sess, ok := LoadSession(dir); ok {
-		if port <= 0 || strings.HasSuffix(sess.LocalURL, fmt.Sprintf(":%d", port)) {
-			if live, ok := probeURL(ctx, sess.LocalURL, sess.APIKey, sess.CACertPath); ok {
-				if sess.APIKey != "" && live.APIKey == "" {
-					live.APIKey = sess.APIKey
-				}
-				return live, true
-			}
-		}
-	}
-	if port <= 0 {
+	sess, ok := LoadSession(dir)
+	if !ok || (port > 0 && !strings.HasSuffix(sess.LocalURL, fmt.Sprintf(":%d", port))) {
 		return ProxyInfo{}, false
 	}
-	return probeURL(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), "", "")
+	live, ok := probeURL(ctx, sess.LocalURL, sess.APIKey, sess.CACertPath)
+	if !ok {
+		return ProxyInfo{}, false
+	}
+	if sess.APIKey != "" && live.APIKey == "" {
+		live.APIKey = sess.APIKey
+	}
+	if live.CACertPath == "" {
+		live.CACertPath = sess.CACertPath
+	}
+	return live, true
 }
 
-// StopLocalProxy sends an authenticated stop signal to the local gateway if running.
-func StopLocalProxy(ctx context.Context, dir string, port int) {
-	targetURL, key, ca := fmt.Sprintf("http://127.0.0.1:%d", port), "", ""
-	if sess, ok := LoadSession(dir); ok && (port <= 0 || strings.HasSuffix(sess.LocalURL, fmt.Sprintf(":%d", port))) {
-		targetURL, key, ca = sess.LocalURL, sess.APIKey, sess.CACertPath
+// StopLocalProxy sends an authenticated stop signal to a running local PQC gateway.
+func StopLocalProxy(ctx context.Context, dir string, port int) bool {
+	sess, ok := LoadSession(dir)
+	if !ok || (port > 0 && !strings.HasSuffix(sess.LocalURL, fmt.Sprintf(":%d", port))) {
+		return false
 	}
-	c := pqc.ClientHTTP("127.0.0.1", ca, 2*time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(targetURL, "/")+"/_colabllm/stop", nil)
+	c := pqc.ClientHTTP("127.0.0.1", sess.CACertPath, 2*time.Second)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sess.LocalURL, "/")+"/_colabllm/stop", nil)
 	if err != nil {
-		return
+		return false
 	}
-	if key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
+	if sess.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+sess.APIKey)
 	}
+	stopped := false
 	if resp, err := c.Do(req); err == nil {
+		stopped = resp.StatusCode >= 200 && resp.StatusCode < 300
 		resp.Body.Close()
 	}
 	RemoveSession(dir)
+	return stopped
 }
 
 func probeURL(ctx context.Context, baseURL, apiKey, caPath string) (ProxyInfo, bool) {
@@ -130,8 +109,8 @@ func probeURL(ctx context.Context, baseURL, apiKey, caPath string) (ProxyInfo, b
 	if json.NewDecoder(resp.Body).Decode(&info) != nil || info.LocalURL == "" {
 		return ProxyInfo{}, false
 	}
-	if resp.TLS != nil && resp.TLS.Version == tls.VersionTLS13 {
-		info.PQCGroup = "X25519MLKEM768 (PQC)"
+	if resp.TLS != nil {
+		info.PQCGroup = pqc.GroupName(resp.TLS.CurveID)
 	}
 	return info, true
 }

@@ -1,0 +1,116 @@
+// cmd_boot.go provisions eligible Colab GPUs and attaches the local PQC HTTPS gateway.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabllm/internal/colab"
+)
+
+type upOptions struct {
+	model, gpuMode, oauthPath, project string
+	port                               int
+	ttl, idle                          time.Duration
+	jsonOut, dryRun, openCode          bool
+}
+
+func warmMatches(warm colab.ProxyInfo, wantModel, wantGPU string) bool {
+	if m := strings.TrimSpace(wantModel); m != "" && !strings.EqualFold(warm.Model, m) {
+		return false
+	}
+	if g := strings.TrimSpace(wantGPU); g != "" && !strings.EqualFold(g, "auto") && !strings.EqualFold(warm.GPU, g) {
+		return false
+	}
+	return true
+}
+
+func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts upOptions, progress io.Writer) (colab.ProxyInfo, func(), error) {
+	cfg := authConfig(opts.oauthPath, opts.project, 2*time.Minute)
+	creds, err := auth.GetCredentials(ctx, cfg)
+	if err != nil {
+		return colab.ProxyInfo{}, nil, mapAuthErr(err)
+	}
+	cl := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	_, _ = colab.ReapStale(ctx, cl, colab.DefaultJournalPath())
+
+	st, err := cl.FetchAccountStatus(ctx)
+	if err != nil {
+		return colab.ProxyInfo{}, nil, err
+	}
+	if st.Tier == "FREE" {
+		return colab.ProxyInfo{}, nil, exitError{code: 3, err: errors.New("paid Google AI Pro / Colab Pro subscription required")}
+	}
+	if strings.TrimSpace(opts.model) == "" {
+		return colab.ProxyInfo{}, nil, errors.New("model repo required")
+	}
+	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress)
+	if err != nil {
+		return colab.ProxyInfo{}, nil, exitError{code: 4, err: err}
+	}
+	return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, pickedGPU, pickedShape, cfg.HTTPClient, progress)
+}
+
+func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer) (colab.ProxyInfo, func(), error) {
+	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, CreatedAt: time.Now()})
+	cleanup := func() {
+		cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
+		defer c()
+		_ = cl.DeleteRuntime(cctx, rt.Name)
+		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
+	}
+	rModel, bootCmd := colab.BuildBootCommand(opts.model, 0)
+	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
+	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, Progress: progress})
+	if err != nil {
+		cleanup()
+		return colab.ProxyInfo{}, nil, err
+	}
+	info := colab.ProxyInfo{
+		Model: opts.model, RemoteModel: rModel, GPU: gpu, Shape: shape,
+		RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),
+	}
+	info, err = colab.StartProxy(ctx, cl, rt, info, auth.DefaultDir(), opts.port, opts.idle, opts.ttl, cancelAll)
+	if err != nil {
+		cleanup()
+		return colab.ProxyInfo{}, nil, err
+	}
+	return info, cleanup, nil
+}
+
+func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer) (colab.Runtime, string, string, error) {
+	primary, err := catalog.RouteGPU(gpuMode, st.EligibleGPUs)
+	if err != nil {
+		return colab.Runtime{}, "", "", err
+	}
+	candidates := []string{primary}
+	if strings.TrimSpace(gpuMode) == "" || strings.EqualFold(gpuMode, "auto") {
+		for _, g := range st.EligibleGPUs {
+			if g != primary {
+				candidates = append(candidates, g)
+			}
+		}
+	}
+	var lastErr error
+	for _, g := range candidates {
+		for _, sh := range colab.ShapesForGPU(st.Specs, g) {
+			fmt.Fprintf(progress, "  Requesting %s (%s)...\n", g, sh)
+			if rt, err := cl.CreateRuntime(ctx, g, sh); err == nil {
+				return rt, g, sh, nil
+			} else {
+				lastErr = err
+				if strings.Contains(err.Error(), "resource_exhausted") {
+					fmt.Fprintf(progress, "  %s busy on Colab — trying next option...\n", g)
+				}
+			}
+		}
+	}
+	return colab.Runtime{}, "", "", lastErr
+}

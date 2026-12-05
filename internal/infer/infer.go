@@ -27,11 +27,6 @@ type BatchOut struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// ChatStream sends one prompt with stream=true and writes text chunks to out.
-func ChatStream(ctx context.Context, client *http.Client, baseURL, model, prompt string, out io.Writer) (int, time.Duration, error) {
-	return ChatStreamAuth(ctx, client, baseURL, "", model, prompt, out)
-}
-
 // ChatStreamAuth sends one prompt with optional Bearer apiKey and streams SSE chunks to out.
 func ChatStreamAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer) (int, time.Duration, error) {
 	if client == nil {
@@ -101,22 +96,22 @@ func readSSE(r io.Reader, out io.Writer) (int, error) {
 	return tokens, sc.Err()
 }
 
-// BatchJSONL reads BatchIn JSONL lines from in and writes BatchOut lines using concurrent workers.
-func BatchJSONL(ctx context.Context, client *http.Client, baseURL, model string, jobs int, in io.Reader, out io.Writer) (float64, error) {
-	return BatchJSONLAuth(ctx, client, baseURL, "", model, jobs, in, out)
-}
-
-// BatchJSONLAuth runs concurrent JSONL batch inference with optional Bearer apiKey.
+// BatchJSONLAuth reads and executes concurrent JSONL batch inference with Bearer apiKey.
 func BatchJSONLAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, in io.Reader, out io.Writer) (float64, error) {
-	if jobs <= 0 {
-		jobs = 4
-	}
-	items, err := readBatchInputs(in)
+	items, err := ReadBatchInputs(in)
 	if err != nil {
 		return 0, err
 	}
+	return RunBatchInputs(ctx, client, baseURL, apiKey, model, jobs, items, out), nil
+}
+
+// RunBatchInputs executes pre-parsed BatchIn items across concurrent workers.
+func RunBatchInputs(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, items []BatchIn, out io.Writer) float64 {
+	if jobs <= 0 {
+		jobs = 4
+	}
 	if len(items) == 0 {
-		return 0, nil
+		return 0
 	}
 	ch := make(chan BatchIn, len(items))
 	for _, it := range items {
@@ -134,12 +129,13 @@ func BatchJSONLAuth(ctx context.Context, client *http.Client, baseURL, apiKey, m
 	}
 	wg.Wait()
 	if totalDur <= 0 || totalTokens == 0 {
-		return 0, nil
+		return 0
 	}
-	return float64(totalTokens) / totalDur.Seconds(), nil
+	return float64(totalTokens) / totalDur.Seconds()
 }
 
-func readBatchInputs(in io.Reader) ([]BatchIn, error) {
+// ReadBatchInputs parses JSONL batch lines before runtime provisioning.
+func ReadBatchInputs(in io.Reader) ([]BatchIn, error) {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 4<<20)
 	var items []BatchIn

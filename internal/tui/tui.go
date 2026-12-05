@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
@@ -25,45 +26,67 @@ const (
 	KeyChar
 )
 
-// DecodeKey converts raw terminal bytes into a typed Key and optional printable ASCII byte.
-func DecodeKey(b []byte) (Key, byte) {
+// BeginScreen enables raw single-key input + alternate screen once across consecutive steps.
+func BeginScreen(in *os.File, out io.Writer) (func(), error) {
+	restoreRaw, err := enableRawInput(in)
+	if err != nil {
+		return func() {}, err
+	}
+	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?25l\x1b[?2004h")
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_, _ = io.WriteString(out, "\x1b[?2004l\x1b[?25h\x1b[?1049l")
+			restoreRaw()
+		})
+	}, nil
+}
+
+// DecodeInput converts raw key bytes or bracketed paste sequences into a Key and ASCII payload.
+func DecodeInput(b []byte) (Key, []byte) {
 	if len(b) == 0 {
-		return KeyNone, 0
+		return KeyNone, nil
+	}
+	if clean, pasted := stripPaste(b); pasted {
+		return KeyChar, clean
 	}
 	switch {
 	case bytes.HasPrefix(b, []byte("\x1b[A")), bytes.HasPrefix(b, []byte("\x1bOA")):
-		return KeyUp, 0
+		return KeyUp, nil
 	case bytes.HasPrefix(b, []byte("\x1b[B")), bytes.HasPrefix(b, []byte("\x1bOB")):
-		return KeyDown, 0
+		return KeyDown, nil
 	case bytes.HasPrefix(b, []byte("\x1b[D")), bytes.HasPrefix(b, []byte("\x1bOD")):
-		return KeyLeft, 0
+		return KeyLeft, nil
 	case len(b) == 1 && b[0] == 0x1b:
-		return KeyEsc, 0
+		return KeyEsc, nil
 	case b[0] == '\r' || b[0] == '\n':
-		return KeyEnter, 0
+		return KeyEnter, nil
 	case b[0] == 0x7f || b[0] == 0x08:
-		return KeyBackspace, 0
+		return KeyBackspace, nil
 	case b[0] == 0x03:
-		return KeyQuit, 0
+		return KeyQuit, nil
 	case b[0] >= 0x20 && b[0] < 0x7f:
-		return KeyChar, b[0]
+		return KeyChar, b
 	default:
-		return KeyNone, 0
+		return KeyNone, nil
 	}
 }
 
+func stripPaste(b []byte) ([]byte, bool) {
+	s, e := []byte("\x1b[200~"), []byte("\x1b[201~")
+	if !bytes.Contains(b, s) && !bytes.Contains(b, e) {
+		return nil, false
+	}
+	c := bytes.ReplaceAll(b, s, nil)
+	c = bytes.ReplaceAll(c, e, nil)
+	return bytes.TrimSpace(c), true
+}
+
 // PickGPU runs Step 1 of 3: select a live eligible GPU with Up/Down + Enter.
-func PickGPU(in *os.File, out io.Writer, sum ComputeSummary) (gpu string, quit bool, err error) {
+func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary) (gpu string, quit bool, err error) {
 	if len(sum.EligibleGPUs) == 0 {
 		return "", true, nil
 	}
-	restore, rerr := enableRawInput(in)
-	if rerr != nil {
-		return "", true, rerr
-	}
-	defer restore()
-	defer enterAltScreen(out)()
-
 	cursor, buf := 0, make([]byte, 32)
 	for {
 		RenderStepGPU(out, sum, cursor)
@@ -71,7 +94,7 @@ func PickGPU(in *os.File, out io.Writer, sum ComputeSummary) (gpu string, quit b
 		if readErr != nil || n == 0 {
 			return "", true, nil
 		}
-		k, _ := DecodeKey(buf[:n])
+		k, _ := DecodeInput(buf[:n])
 		switch k {
 		case KeyUp:
 			cursor = (cursor - 1 + len(sum.EligibleGPUs)) % len(sum.EligibleGPUs)
@@ -86,26 +109,19 @@ func PickGPU(in *os.File, out io.Writer, sum ComputeSummary) (gpu string, quit b
 }
 
 // PickModel runs Step 2 of 3: choose a model (max 5 visible), paste a HF URL, or press Left for Step 1.
-func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit) (modelID string, isQuery, goBack, quit bool, err error) {
-	restore, rerr := enableRawInput(in)
-	if rerr != nil {
-		return "", false, false, true, rerr
-	}
-	defer restore()
-	defer enterAltScreen(out)()
-
-	query, cursor, buf := "", 0, make([]byte, 256)
+func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, notice string) (modelID string, isQuery, goBack, quit bool, err error) {
+	query, cursor, buf := "", 0, make([]byte, 512)
 	for {
 		shown := filterFits(allFits, query)
 		if cursor >= len(shown) {
 			cursor = 0
 		}
-		RenderStepModel(out, sum, shown, query, cursor)
+		RenderStepModel(out, sum, shown, query, notice, cursor)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
 			return "", false, false, true, nil
 		}
-		k, _ := DecodeKey(buf[:n])
+		k, chunk := DecodeInput(buf[:n])
 		switch k {
 		case KeyUp:
 			if len(shown) > 0 {
@@ -121,7 +137,7 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog
 			}
 		case KeyBackspace:
 			if len(query) > 0 {
-				query, cursor = query[:len(query)-1], 0
+				query, notice, cursor = query[:len(query)-1], "", 0
 			}
 		case KeyEnter:
 			if len(shown) > 0 && (query == "" || !strings.Contains(query, "/")) {
@@ -131,19 +147,18 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog
 		case KeyEsc, KeyQuit:
 			return "", false, false, true, nil
 		case KeyChar:
-			query, cursor = appendPrintable(query, buf[:n]), 0
+			query, notice, cursor = appendPrintable(query, chunk), "", 0
 		}
 	}
 }
 
 // WaitDeployedAction runs Step 3 of 3: Up/Down + Enter between OpenCode, Chat, and Stop.
 func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) bool {
-	restore, err := enableRawInput(in)
+	restore, err := BeginScreen(in, out)
 	if err != nil {
 		return true
 	}
 	defer restore()
-	defer enterAltScreen(out)()
 
 	cursor, note, buf := 0, "", make([]byte, 16)
 	for {
@@ -152,7 +167,7 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		if rerr != nil || n == 0 {
 			return false
 		}
-		k, _ := DecodeKey(buf[:n])
+		k, _ := DecodeInput(buf[:n])
 		switch k {
 		case KeyUp:
 			cursor = (cursor + 2) % 3
@@ -170,12 +185,5 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		case KeyEsc, KeyQuit:
 			return false
 		}
-	}
-}
-
-func enterAltScreen(out io.Writer) func() {
-	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?25l")
-	return func() {
-		_, _ = io.WriteString(out, "\x1b[?25h\x1b[?1049l")
 	}
 }

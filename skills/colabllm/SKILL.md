@@ -11,7 +11,7 @@ Single Go binary (`stdin` in, `stdout` results, `stderr` progress). Always pass 
 ```sh
 colabllm status --json
 ```
-Returns live `raw_tier`, `ccu` (`currentBalance`, `consumptionRateHourly`), `specs[]`, `eligible_gpus[]`, `models[]` (LLMs only with `params`, `q4_bytes`, `downloads`), `warm_proxy`, and `oauth_path`.
+Returns live `raw_tier`, `ccu` (`currentBalance`, `consumptionRateHourly`), `ccu_error`, `specs[]`, `eligible_gpus[]`, `models[]` (live GGUF LLMs with `q4_bytes`, `params`, `downloads`), `warm_proxy`, and `oauth_path`.
 
 ## 2. First-time setup (ONLY if exit code is `2`)
 If `colabllm status --json` exits `2` (`not signed in`), **ask the user's permission first** before touching their browser:
@@ -38,4 +38,4 @@ colabllm stop
 ## 4. Exit codes & safety
 `0` ok | `1` runtime/API error | `2` not signed in (`colabllm login`) | `3` FREE tier or quota blocked | `4` GPU unavailable (retry `-g auto`)
 - Local OpenAI gateway uses `https://127.0.0.1:<port>/v1` with `TLS 1.3 X25519MLKEM768`, ECDSA P-384 CA (`ca_cert_path`), and `Authorization: Bearer <api_key>`.
-- Always call `colabllm stop` when done so paid Compute Units never leak. Never send `.env`, OAuth tokens, or API keys in prompts.
+- Always call `colabllm stop` when done so paid Compute Units never leak (deletes `colabllm`-managed leases only; pass `--all` to wipe every runtime). Never send `.env`, OAuth tokens, or API keys in prompts.

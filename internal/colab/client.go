@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,30 +22,44 @@ type Client struct {
 	HTTP                                    *http.Client
 }
 
-// FetchAccountStatus queries live subscription tier, eligible specs, active runtimes, and CU balance.
+// FetchAccountStatus concurrently queries live subscription, specs, active runtimes, and CU balance.
 func (c *Client) FetchAccountStatus(ctx context.Context) (AccountStatus, error) {
-	subRaw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/subscription", nil)
-	if err != nil {
-		return AccountStatus{}, err
+	var (
+		subRaw, specRaw []byte
+		active          []Runtime
+		ccu             *CCUInfo
+		subErr, spErr   error
+		actErr, ccuErr  error
+		wg              sync.WaitGroup
+	)
+	wg.Add(4)
+	go func() { defer wg.Done(); subRaw, subErr = c.doJSON(ctx, http.MethodGet, "/v1beta/subscription", nil) }()
+	go func() { defer wg.Done(); specRaw, spErr = c.doJSON(ctx, http.MethodGet, "/v1beta/runtimespecs", nil) }()
+	go func() { defer wg.Done(); active, actErr = c.ListRuntimes(ctx) }()
+	go func() { defer wg.Done(); ccu, ccuErr = c.FetchCCUInfo(ctx) }()
+	wg.Wait()
+
+	for _, err := range []error{subErr, spErr, actErr} {
+		if err != nil {
+			return AccountStatus{}, err
+		}
 	}
 	var sub Subscription
 	if err := json.Unmarshal(subRaw, &sub); err != nil {
 		return AccountStatus{}, fmt.Errorf("decode subscription: %w", err)
 	}
-	specRaw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/runtimespecs", nil)
-	if err != nil {
-		return AccountStatus{}, err
-	}
 	specs, gpus, tpus, err := ParseRuntimeSpecs(specRaw)
 	if err != nil {
 		return AccountStatus{}, err
 	}
-	active, _ := c.ListRuntimes(ctx)
-	ccu, _ := c.FetchCCUInfo(ctx)
-	return AccountStatus{
+	st := AccountStatus{
 		Tier: normalizeTier(sub.Tier), RawTier: sub.Tier, Specs: specs,
 		EligibleGPUs: gpus, EligibleTPUs: tpus, ActiveRuntimes: active, CCU: ccu,
-	}, nil
+	}
+	if ccuErr != nil {
+		st.CCUError = ccuErr.Error()
+	}
+	return st, nil
 }
 
 // FetchCCUInfo fetches live Compute Units balance and burn rate from Colab's /tun/m/ccu-info endpoint.

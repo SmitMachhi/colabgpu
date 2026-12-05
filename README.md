@@ -2,7 +2,7 @@
 
 Run any Hugging Face GGUF LLM on your Google Colab GPUs (`A100`, `G4`, `H100`, `L4`, `T4`) behind a **post-quantum HTTPS** OpenAI API (`127.0.0.1` + `TLS 1.3 X25519MLKEM768`) — single Go binary, zero dependencies ([go.mod](go.mod)).
 
-- **For humans (`colabllm`):** 2-screen Spotlight TUI — Screen 1 shows live Compute Units balance, Tab-switchable GPUs + `High-RAM`, and color-coded LLM fit (`● VRAM` / `◐ offload` / `○ heavy`); paste any HF URL or pick from top LLMs to deploy. Screen 2 displays your local PQC HTTPS endpoint + one-key `o` OpenCode setup.
+- **For humans (`colabllm`):** Calm **3-step wizard** (`Step 1` live GPU & VRAM picker -> `Step 2` top-5 GGUF LLMs with real Q4 GB sizes + color fit `● VRAM` / `◐ offload` / `○ heavy` or paste any Hugging Face URL -> `Step 3` PQC HTTPS endpoint, OpenCode setup, and built-in chat).
 - **For AI agents & harnesses (`opencode`, scripts):** 3-verb CLI (`<repo>`, `status`, `stop`) returning clean stdout or JSON `{base_url, api_key, ca_cert_path, pqc_group}`.
 
 ## Install
@@ -20,7 +20,7 @@ colabllm skill install
 ## Quickstart
 
 ```sh
-# 1. Interactive 2-screen TUI (guides OAuth login on first run)
+# 1. Interactive 3-step TUI (guides OAuth login on first run)
 colabllm
 
 # 2. Deploy a PQC HTTPS OpenAI API and configure OpenCode in one command
@@ -31,7 +31,7 @@ colabllm status
 colabllm unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"
 git diff | colabllm unsloth/Qwen3.8-27B-GGUF "Review for bugs"
 colabllm unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > results.jsonl
-colabllm stop
+colabllm stop          # stops local PQC proxy & colabllm-managed GPUs (--all deletes all Colab runtimes)
 ```
 
 ## Security & Architecture
