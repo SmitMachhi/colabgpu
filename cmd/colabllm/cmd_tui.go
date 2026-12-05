@@ -85,7 +85,7 @@ func loadStatusAnimated(ctx context.Context, creds auth.Credentials, out io.Writ
 		}
 		var running []colab.RunningRuntime
 		if len(st.ActiveRuntimes) > 0 || warm != nil {
-			running = colab.ProbeRunningRuntimes(ctx, authConfig("", "", 15*time.Second).HTTPClient, st.ActiveRuntimes, warm)
+			running = colab.ProbeRunningRuntimes(ctx, cl, st.ActiveRuntimes, warm)
 		}
 		p := lsPayload{Tier: st.Tier, RawTier: st.RawTier, CCU: st.CCU, CCUError: st.CCUError, Specs: st.Specs, EligibleGPUs: st.EligibleGPUs, Runtimes: st.ActiveRuntimes, Running: running, WarmProxy: warm}
 		ch <- statusResult{sum: summaryFromPayload(p)}

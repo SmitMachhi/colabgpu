@@ -50,7 +50,7 @@ func startViaKernel(ctx context.Context, client *http.Client, conn ConnectionInf
 	return sendWSFrame(ctx, conn, "/api/kernels/"+url.PathEscape(k.ID)+"/channels", msg)
 }
 
-func waitReadyAndTail(ctx context.Context, client *http.Client, conn ConnectionInfo, rport int, poll time.Duration, progress io.Writer, onEvent func(BootEvent)) (bool, error) {
+func waitReadyAndTail(ctx context.Context, client *http.Client, conn, portConn ConnectionInfo, rport int, poll time.Duration, progress io.Writer, onEvent func(BootEvent)) (bool, error) {
 	portURL, err := PortProxyURL(conn.URL, rport)
 	if err != nil {
 		return false, err
@@ -58,6 +58,9 @@ func waitReadyAndTail(ctx context.Context, client *http.Client, conn ConnectionI
 	subpathURL := strings.TrimRight(strings.TrimSpace(conn.URL), "/") + fmt.Sprintf("/proxy/%d", rport)
 	printed := 0
 	for {
+		if portConn.URL != "" && probeModelsOK(ctx, client, strings.TrimRight(portConn.URL, "/")+"/v1/models", portConn.Token) {
+			return false, nil
+		}
 		if probeModelsOK(ctx, client, strings.TrimRight(portURL, "/")+"/v1/models", conn.Token) {
 			return false, nil
 		}

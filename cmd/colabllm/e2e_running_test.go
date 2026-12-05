@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +54,7 @@ func TestE2ERunningComputeAndModels(t *testing.T) {
 		BaseURL:     "https://127.0.0.1:18100/v1",
 	}
 
-	running := colab.ProbeRunningRuntimes(context.Background(), rtServing.Client(), runtimes, warm)
+	running := colab.ProbeRunningRuntimes(context.Background(), &colab.Client{HTTP: rtServing.Client()}, runtimes, warm)
 	if len(running) != 2 {
 		t.Fatalf("running len = %d, want 2", len(running))
 	}
@@ -102,5 +103,46 @@ func TestE2EGatedPreflightAndBootToken(t *testing.T) {
 	}
 	if _, withTok := colab.BuildBootCommand("org/gated-gguf", "hf_test123", 0); !strings.Contains(withTok, "HF_TOKEN='hf_test123'") {
 		t.Fatalf("missing HF_TOKEN export in boot cmd: %s", withTok)
+	}
+}
+
+func TestE2EPortProxyTokenAuth(t *testing.T) {
+	claims := base64.RawURLEncoding.EncodeToString([]byte(`{"aud":"gpu-l4-test123","port":8080}`))
+	jwt8080 := "hdr." + claims + ".sig"
+
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tun/m/runtime-proxy-token":
+			if r.URL.Query().Get("endpoint") != "gpu-l4-test123" || r.URL.Query().Get("port") != "8000" {
+				http.Error(w, "bad query", http.StatusBadRequest)
+				return
+			}
+			_, _ = io.WriteString(w, ")]}'\n"+`{"token":"port8000-tok","tokenExpiresInSeconds":3600,"url":"`+srvURL+`"}`)
+		case "/v1/models":
+			if r.Header.Get("X-Colab-Runtime-Proxy-Token") != "port8000-tok" {
+				http.Error(w, "wrong port token", http.StatusForbidden)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[{"id":"unsloth/Qwen3.8-27B-GGUF"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	cl := &colab.Client{TunnelURL: srv.URL, Token: "oauth-tok", HTTP: srv.Client()}
+	rt := colab.Runtime{
+		Name:           "runtimes/r1",
+		RuntimeSpec:    colab.RuntimeSpecKey{Variant: "VARIANT_GPU", Accelerator: "L4"},
+		ConnectionInfo: colab.ConnectionInfo{URL: "https://8080-gpu-l4-test123-c.prod.r.colab.dev", Token: jwt8080},
+	}
+	if ep := colab.ExtractEndpoint(rt.ConnectionInfo); ep != "gpu-l4-test123" {
+		t.Fatalf("ExtractEndpoint = %q", ep)
+	}
+	running := colab.ProbeRunningRuntimes(context.Background(), cl, []colab.Runtime{rt}, nil)
+	if len(running) != 1 || len(running[0].Models) != 1 || running[0].Models[0] != "unsloth/Qwen3.8-27B-GGUF" {
+		t.Fatalf("port-8000 probe failed: %+v", running)
 	}
 }

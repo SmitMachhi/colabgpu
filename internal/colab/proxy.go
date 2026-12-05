@@ -66,7 +66,7 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	mux := buildProxyMux(&connPtr, &lastAct, info, cancelAll)
 	srv := &http.Server{Handler: secureMiddleware(apiKey, mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(tls.NewListener(ln, pqc.ServerTLSConfig(leaf))) }()
-	go refreshLoop(ctx, client, rt.Name, &connPtr)
+	go refreshLoop(ctx, client, rt.Name, info.UseSubpathProxy, &connPtr)
 	go watchDeadlines(ctx, srv, stateDir, &lastAct, idle, ttl, cancelAll)
 	return info, nil
 }
@@ -100,6 +100,7 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int6
 				pr.SetURL(target)
 				pr.Out.Host = target.Host
 				pr.Out.Header.Del("Authorization")
+				pr.Out.Header.Set("X-Colab-Client-Agent", "colab-cli")
 				if cur.Token != "" {
 					pr.Out.Header.Set("X-Colab-Runtime-Proxy-Token", cur.Token)
 				}
@@ -130,7 +131,7 @@ func resolveTargetURL(raw string, subpath bool) (string, error) {
 	return PortProxyURL(raw, 8000)
 }
 
-func refreshLoop(ctx context.Context, client *Client, rtName string, ptr *atomic.Pointer[ConnectionInfo]) {
+func refreshLoop(ctx context.Context, client *Client, rtName string, subpath bool, ptr *atomic.Pointer[ConnectionInfo]) {
 	if client == nil || rtName == "" {
 		return
 	}
@@ -140,6 +141,13 @@ func refreshLoop(ctx context.Context, client *Client, rtName string, ptr *atomic
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		}
+		cur := *ptr.Load()
+		if !subpath {
+			if pc, err := client.FetchPortProxyToken(ctx, Runtime{Name: rtName, ConnectionInfo: cur}, 8000); err == nil && pc.Token != "" {
+				ptr.Store(&pc)
+				continue
+			}
 		}
 		if rt, err := client.GetRuntime(ctx, rtName); err == nil && rt.ConnectionInfo.Token != "" {
 			ci := rt.ConnectionInfo

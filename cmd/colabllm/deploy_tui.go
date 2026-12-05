@@ -107,6 +107,9 @@ func applyDeployMsg(v *tui.DeployView, m deployMsg) {
 	ev := m.ev
 	switch ev.Stage {
 	case "hardware":
+		if ev.GPU != "" {
+			v.GPU = ev.GPU
+		}
 		v.VMHW = fmt.Sprintf("VM: %s · %.1f GB VRAM · %.1f GB RAM · %.1f GB free", ev.GPU, ev.VRAMGB, ev.RAMGB, ev.DiskGB)
 	case "select":
 		v.Step, v.File, v.FileTotal, v.Total = 2, ev.File, ev.Of, ev.Total

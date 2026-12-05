@@ -21,11 +21,12 @@ type RunningRuntime struct {
 }
 
 // ProbeRunningRuntimes concurrently probes active Colab runtimes for live served AI models.
-func ProbeRunningRuntimes(ctx context.Context, client *http.Client, runtimes []Runtime, warm *ProxyInfo) []RunningRuntime {
-	if client == nil {
-		client = &http.Client{Timeout: 2 * time.Second, Transport: envTransport()}
+func ProbeRunningRuntimes(ctx context.Context, cl *Client, runtimes []Runtime, warm *ProxyInfo) []RunningRuntime {
+	httpClient := &http.Client{Timeout: 3 * time.Second, Transport: envTransport()}
+	if cl != nil && cl.HTTP != nil {
+		httpClient = cl.HTTP
 	}
-	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
 	out := make([]RunningRuntime, len(runtimes))
@@ -34,7 +35,7 @@ func ProbeRunningRuntimes(ctx context.Context, client *http.Client, runtimes []R
 		wg.Add(1)
 		go func(idx int, r Runtime) {
 			defer wg.Done()
-			out[idx] = probeOneRuntime(pctx, client, r, warm)
+			out[idx] = probeOneRuntime(pctx, cl, httpClient, r, warm)
 		}(i, rt)
 	}
 	wg.Wait()
@@ -52,12 +53,20 @@ func ProbeRunningRuntimes(ctx context.Context, client *http.Client, runtimes []R
 	return out
 }
 
-func probeOneRuntime(ctx context.Context, client *http.Client, rt Runtime, warm *ProxyInfo) RunningRuntime {
+func probeOneRuntime(ctx context.Context, cl *Client, client *http.Client, rt Runtime, warm *ProxyInfo) RunningRuntime {
 	gpu := strings.TrimSpace(rt.RuntimeSpec.Accelerator)
 	if gpu == "" || strings.EqualFold(gpu, "NONE") {
 		gpu = "CPU"
 	}
-	models := probeRuntimeModels(ctx, client, rt.ConnectionInfo)
+	var models []string
+	if cl != nil && cl.Token != "" {
+		if pc, err := cl.FetchPortProxyToken(ctx, rt, 8000); err == nil {
+			models = fetchServedModels(ctx, client, strings.TrimRight(pc.URL, "/")+"/v1/models", pc.Token)
+		}
+	}
+	if len(models) == 0 {
+		models = probeRuntimeModels(ctx, client, rt.ConnectionInfo)
+	}
 	item := RunningRuntime{
 		RuntimeName: rt.Name,
 		GPU:         gpu,

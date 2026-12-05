@@ -93,14 +93,18 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
 	}
 	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), 0)
+	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	if opts.OnStage != nil {
 		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", gpu, shape))
 	}
 	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
-	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, Progress: progress, OnEvent: opts.OnEvent})
+	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
 		cleanup()
 		return colab.ProxyInfo{}, nil, err
+	}
+	if !subpath && portConn.URL != "" {
+		rt.ConnectionInfo = portConn
 	}
 	info := colab.ProxyInfo{
 		Model: opts.model, RemoteModel: rModel, GPU: gpu, Shape: shape,

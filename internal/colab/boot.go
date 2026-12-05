@@ -18,6 +18,7 @@ var bootLlamaPy []byte
 
 type BootConfig struct {
 	HTTP         *http.Client
+	PortConn     ConnectionInfo
 	PollInterval time.Duration
 	RemotePort   int
 	Progress     io.Writer
@@ -58,7 +59,7 @@ func Bootstrap(ctx context.Context, conn ConnectionInfo, remoteCmd string, cfg B
 	if err := launchRemoteCommand(ctx, client, conn, remoteCmd); err != nil {
 		return false, err
 	}
-	return waitReadyAndTail(ctx, client, conn, rport, poll, cfg.Progress, cfg.OnEvent)
+	return waitReadyAndTail(ctx, client, conn, cfg.PortConn, rport, poll, cfg.Progress, cfg.OnEvent)
 }
 
 func launchRemoteCommand(ctx context.Context, client *http.Client, conn ConnectionInfo, remoteCmd string) error {

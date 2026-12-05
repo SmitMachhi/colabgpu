@@ -89,7 +89,7 @@ func gatherLS(ctx context.Context, oauthPath, project, hfQuery string, port int)
 	}
 	var running []colab.RunningRuntime
 	if len(st.ActiveRuntimes) > 0 || warm != nil {
-		running = colab.ProbeRunningRuntimes(ctx, cfg.HTTPClient, st.ActiveRuntimes, warm)
+		running = colab.ProbeRunningRuntimes(ctx, cl, st.ActiveRuntimes, warm)
 	}
 	return lsPayload{
 		Tier: st.Tier, RawTier: st.RawTier, CCU: st.CCU, CCUError: st.CCUError, Specs: st.Specs,
