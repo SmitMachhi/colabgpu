@@ -154,20 +154,30 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 	}
 	sum, fits := summaryFromPayload(payload), payload.Models
 	for {
-		modelID, gpu, isQuery, quit, perr := tui.PickModel(f, out, sum, fits)
+		gpu, quit, perr := tui.PickGPU(f, out, sum)
 		if perr != nil || quit {
 			return perr
 		}
-		if isQuery {
-			if found, ferr := fetchModelsForQuery(ctx, []string{gpu}, modelID); ferr == nil && len(found) > 0 {
-				if strings.Contains(hf.NormalizeRepoInput(modelID), "/") {
-					return deployAndServeInteractive(ctx, found[0].Model.ID, gpu, f, out)
-				}
-				fits = found
+		sum.SelectedGPU = gpu
+		for {
+			modelID, isQuery, goBack, quitM, merr := tui.PickModel(f, out, sum, fits)
+			if merr != nil || quitM {
+				return merr
 			}
-			continue
+			if goBack {
+				break
+			}
+			if isQuery {
+				if found, ferr := fetchModelsForQuery(ctx, []string{gpu}, modelID); ferr == nil && len(found) > 0 {
+					if strings.Contains(hf.NormalizeRepoInput(modelID), "/") {
+						return deployAndServeInteractive(ctx, found[0].Model.ID, gpu, f, out)
+					}
+					fits = found
+				}
+				continue
+			}
+			return deployAndServeInteractive(ctx, modelID, gpu, f, out)
 		}
-		return deployAndServeInteractive(ctx, modelID, gpu, f, out)
 	}
 }
 

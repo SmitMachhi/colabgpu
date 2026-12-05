@@ -1,4 +1,4 @@
-// render.go draws Screen 1 (live compute + color-coded LLMs) and Screen 2 (deployed PQC API).
+// render.go draws the calm 3-step wizard screens and compact status view with single-write frames.
 package tui
 
 import (
@@ -22,53 +22,79 @@ type ComputeSummary struct {
 	Warm           *colab.ProxyInfo
 }
 
-// RenderScreen draws the live compute header, GPU selector pills, query line, and color-coded models.
-func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
-	var buf bytes.Buffer
-	target := w
-	if interactive {
-		target = &buf
+// RenderStepGPU draws Step 1 of 3: pick a live eligible GPU.
+func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int) {
+	var b bytes.Buffer
+	writeHeader(&b, sum)
+	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick a GPU\n\n")
+	for i, g := range sum.EligibleGPUs {
+		ptr, hi, vram := "  ", "", ""
+		if i == cursor {
+			ptr = "\x1b[36m> \x1b[0m"
+		}
+		if hasHighMem(sum.Specs, g) {
+			hi = " High-RAM"
+		}
+		if gb := catalog.ChipVRAMGB(g); gb > 0 {
+			vram = fmt.Sprintf("  (%d GB VRAM)", gb)
+		}
+		fmt.Fprintf(&b, "  %s%-16s%s\n", ptr, g+hi, vram)
 	}
-	writeHeader(target, sum)
-	writeComputeBar(target, sum)
-	if interactive {
-		fmt.Fprintf(target, "\n  > Paste HF URL / org/repo, or search: %s_\n", query)
-	}
-	writeModels(target, sum.SelectedGPU, fits, query, cursor, interactive)
-	if interactive {
-		fmt.Fprintln(target, "  Up/Down: select · Tab: GPU · Type/Paste: HF GGUF · Enter: deploy · Esc: quit")
-		flushInteractiveFrame(w, buf.String())
-		return
-	}
-	fmt.Fprintln(target, `  Run "colabllm" for interactive picker, or "colabllm <hf-repo> --serve".`)
+	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc quit\n")
+	flushInteractiveFrame(w, b.String())
 }
 
-// RenderDeployed draws Screen 2 showing the live post-quantum HTTPS endpoint and OpenCode setup.
-func RenderDeployed(w io.Writer, info colab.ProxyInfo, openCodeNote, envCmd string) {
-	var buf bytes.Buffer
-	shape := ""
-	if info.Shape == "SHAPE_HIGHMEM" {
-		shape = " (High-RAM)"
+// RenderStepModel draws Step 2 of 3: pick from top 5 models or type/paste a HF URL.
+func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int) {
+	var b bytes.Buffer
+	hi := ""
+	if hasHighMem(sum.Specs, sum.SelectedGPU) {
+		hi = " High-RAM"
 	}
-	fmt.Fprintf(&buf, "\n  READY · %s on %s%s\n\n", info.Model, info.GPU, shape)
+	fmt.Fprintf(&b, "\n  colabllm · %s%s\n", sum.SelectedGPU, hi)
+	fmt.Fprint(&b, "  Step 2 of 3 — Pick a model (or type/paste a Hugging Face link)\n\n")
+	fmt.Fprintf(&b, "  > %s_\n\n", query)
+	win, relCursor := visibleWindow(fits, cursor, 5)
+	writeModels(&b, sum.SelectedGPU, win, query, relCursor, true)
+	fmt.Fprint(&b, "\n  Up/Down · Type/Paste HF · Enter · Left back · Esc quit\n")
+	flushInteractiveFrame(w, b.String())
+}
+
+// RenderScreen draws compact non-interactive `colabllm status` output capped to 5 models.
+func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
+	writeHeader(w, sum)
+	if len(sum.EligibleGPUs) > 0 {
+		fmt.Fprintf(w, "  GPUs: %s\n", strings.Join(sum.EligibleGPUs, ", "))
+	}
+	fmt.Fprintln(w)
+	win, _ := visibleWindow(fits, 0, 5)
+	writeModels(w, sum.SelectedGPU, win, query, 0, false)
+	fmt.Fprintln(w, `  Run "colabllm" for the 3-step interactive setup, or "colabllm <hf-repo> --serve".`)
+}
+
+// RenderDeployed draws Step 3 of 3: live PQC HTTPS credentials + 3-action menu.
+func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote, envCmd string) {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "\n  colabllm · %s on %s\n", info.Model, info.GPU)
 	pqc := info.PQCGroup
 	if pqc == "" {
 		pqc = "X25519MLKEM768 (PQC)"
 	}
-	fmt.Fprintf(&buf, "  SECURE LOCAL API (127.0.0.1 · TLS 1.3 · %s · ECDSA P-384 · 256-bit key)\n", pqc)
-	fmt.Fprintf(&buf, "    Base URL:  %s\n", info.BaseURL)
-	fmt.Fprintf(&buf, "    API Key:   %s\n", info.APIKey)
-	fmt.Fprintf(&buf, "    CA Cert:   %s\n", info.CACertPath)
-	fmt.Fprintf(&buf, "    Model:     %s\n\n", info.Model)
+	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (Post-Quantum TLS 1.3 · %s)\n\n", pqc)
+	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n\n", info.BaseURL, info.APIKey, info.CACertPath)
 	if openCodeNote != "" {
-		fmt.Fprintf(&buf, "  OPENCODE CONFIGURED: %s\n", openCodeNote)
-		fmt.Fprintf(&buf, "    Trust CA:  %s\n", envCmd)
-		fmt.Fprintln(&buf, "    Launch:    opencode  ->  /models  ->  select colabllm")
-	} else {
-		fmt.Fprintln(&buf, "  OPENCODE: press 'o' to auto-configure ~/.config/opencode/opencode.json")
+		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
 	}
-	fmt.Fprintln(&buf, "\n  [Enter: chat here · o: setup OpenCode · s: stop & free GPU]")
-	flushInteractiveFrame(w, buf.String())
+	opts := []string{"Connect OpenCode (auto-writes config)", "Chat right here", "Stop & free GPU"}
+	for i, lbl := range opts {
+		ptr := "  "
+		if i == cursor {
+			ptr = "\x1b[36m> \x1b[0m"
+		}
+		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
+	}
+	fmt.Fprint(&b, "\n  Up/Down · Enter\n")
+	flushInteractiveFrame(w, b.String())
 }
 
 func flushInteractiveFrame(w io.Writer, body string) {
@@ -92,105 +118,26 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 	if sum.CCU != nil {
 		cu = fmt.Sprintf("%.1f CU", sum.CCU.CurrentBalance)
 	}
-	fmt.Fprintf(w, "\n  colabllm · %s · %s · Active: %d\n", tier, cu, sum.ActiveRuntimes)
-	if sum.Warm != nil {
-		fmt.Fprintf(w, "  Warm: %s on %s -> %s\n", sum.Warm.Model, sum.Warm.GPU, sum.Warm.BaseURL)
-	}
+	fmt.Fprintf(w, "\n  colabllm · %s · %s\n", tier, cu)
 }
 
-func writeComputeBar(w io.Writer, sum ComputeSummary) {
-	if len(sum.EligibleGPUs) == 0 {
+func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
+	if len(fits) == 0 {
+		if query != "" {
+			fmt.Fprintf(w, "  Press Enter to fetch %q live from Hugging Face\n", query)
+		}
 		return
-	}
-	var pills []string
-	for _, g := range sum.EligibleGPUs {
-		label := g
-		if hasHighMem(sum.Specs, g) {
-			label += " High-RAM"
-		}
-		if strings.EqualFold(g, sum.SelectedGPU) {
-			pills = append(pills, fmt.Sprintf("\x1b[36m[%s]\x1b[0m", label))
-		} else {
-			pills = append(pills, label)
-		}
-	}
-	fmt.Fprintf(w, "  Compute: %s\n", strings.Join(pills, "  "))
-}
-
-func writeModels(w io.Writer, selectedGPU string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
-	fmt.Fprintln(w, "\n  "+strings.Repeat("-", 78))
-	fmt.Fprintf(w, "     %-34s %7s  %6s  %s\n", "MODEL", "PARAMS", "DLS", "FIT ("+selectedGPU+")")
-	if len(fits) == 0 && query != "" {
-		fmt.Fprintf(w, "    No list match — press Enter to fetch %q live from Hugging Face\n", query)
 	}
 	for i, f := range fits {
 		ptr := "  "
 		if interactive && i == cursor {
 			ptr = "\x1b[36m> \x1b[0m"
 		}
-		badge, fitText := formatFitCell(f, selectedGPU)
-		sizeStr := FormatCount(f.Model.Params)
+		badge, fitText := formatFitCell(f, gpu)
+		sz := FormatCount(f.Model.Params)
 		if f.Model.Q4Bytes > 0 {
-			sizeStr = fmt.Sprintf("%.0fGB", float64(f.Model.Q4Bytes)/1e9)
+			sz = fmt.Sprintf("%.0fGB", float64(f.Model.Q4Bytes)/1e9)
 		}
-		fmt.Fprintf(w, "  %s%s %-34s %7s  %6s  %s\n",
-			ptr, badge, truncName(f.Model.ID, 34), sizeStr, FormatCount(int64(f.Model.Downloads)), fitText)
+		fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), sz, fitText)
 	}
-	fmt.Fprintln(w, "  "+strings.Repeat("-", 78))
-}
-
-func formatFitCell(f catalog.ModelFit, gpu string) (badge, text string) {
-	grade, label := catalog.FitGrade(f.Model, gpu)
-	if f.MeasuredTPS > 0 {
-		label = fmt.Sprintf("%.1f tok/s", f.MeasuredTPS)
-	}
-	switch grade {
-	case "good":
-		return "\x1b[32m●\x1b[0m", "\x1b[32m" + label + "\x1b[0m"
-	case "ok":
-		return "\x1b[33m◐\x1b[0m", "\x1b[33m" + label + "\x1b[0m"
-	case "bad":
-		return "\x1b[31m○\x1b[0m", "\x1b[31m" + label + "\x1b[0m"
-	default:
-		return "·", label
-	}
-}
-
-// FormatCount formats large integers concisely (e.g., 27.3B, 8.7M, 49K).
-func FormatCount(n int64) string {
-	switch {
-	case n <= 0:
-		return "-"
-	case n >= 1_000_000_000:
-		return fmt.Sprintf("%.1fB", float64(n)/1_000_000_000)
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
-	case n >= 1_000:
-		return fmt.Sprintf("%.0fK", float64(n)/1_000)
-	default:
-		return fmt.Sprintf("%d", n)
-	}
-}
-
-func hasHighMem(specs []colab.UnlockedSpec, gpu string) bool {
-	for _, s := range specs {
-		if s.Variant == "VARIANT_GPU" && strings.EqualFold(s.Accelerator, gpu) {
-			for _, sh := range s.Shapes {
-				if sh == "SHAPE_HIGHMEM" {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func truncName(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	if max <= 3 {
-		return s[:max]
-	}
-	return s[:max-3] + "..."
 }

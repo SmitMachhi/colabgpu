@@ -1,4 +1,4 @@
-// Package tui implements the 2-screen Spotlight model/GPU picker, PQC endpoint view, and chat prompt.
+// Package tui implements the calm 3-step wizard for GPU choice, model choice, and PQC API actions.
 package tui
 
 import (
@@ -17,7 +17,7 @@ const (
 	KeyNone Key = iota
 	KeyUp
 	KeyDown
-	KeyTab
+	KeyLeft
 	KeyEnter
 	KeyBackspace
 	KeyEsc
@@ -25,7 +25,7 @@ const (
 	KeyChar
 )
 
-// DecodeKey converts raw terminal bytes (arrows, Tab, Backspace, Esc, printable ASCII) into a Key.
+// DecodeKey converts raw terminal bytes into a typed Key and optional printable ASCII byte.
 func DecodeKey(b []byte) (Key, byte) {
 	if len(b) == 0 {
 		return KeyNone, 0
@@ -35,10 +35,10 @@ func DecodeKey(b []byte) (Key, byte) {
 		return KeyUp, 0
 	case bytes.HasPrefix(b, []byte("\x1b[B")), bytes.HasPrefix(b, []byte("\x1bOB")):
 		return KeyDown, 0
+	case bytes.HasPrefix(b, []byte("\x1b[D")), bytes.HasPrefix(b, []byte("\x1bOD")):
+		return KeyLeft, 0
 	case len(b) == 1 && b[0] == 0x1b:
 		return KeyEsc, 0
-	case b[0] == '\t':
-		return KeyTab, 0
 	case b[0] == '\r' || b[0] == '\n':
 		return KeyEnter, 0
 	case b[0] == 0x7f || b[0] == 0x08:
@@ -52,11 +52,44 @@ func DecodeKey(b []byte) (Key, byte) {
 	}
 }
 
-// PickModel runs Screen 1: live compute switching (Tab), Spotlight typing/pasting, and model selection.
-func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit) (modelID, gpu string, isQuery, quit bool, err error) {
+// PickGPU runs Step 1 of 3: select a live eligible GPU with Up/Down + Enter.
+func PickGPU(in *os.File, out io.Writer, sum ComputeSummary) (gpu string, quit bool, err error) {
+	if len(sum.EligibleGPUs) == 0 {
+		return "", true, nil
+	}
 	restore, rerr := enableRawInput(in)
 	if rerr != nil {
-		return "", sum.SelectedGPU, false, true, rerr
+		return "", true, rerr
+	}
+	defer restore()
+	defer enterAltScreen(out)()
+
+	cursor, buf := 0, make([]byte, 32)
+	for {
+		RenderStepGPU(out, sum, cursor)
+		n, readErr := in.Read(buf)
+		if readErr != nil || n == 0 {
+			return "", true, nil
+		}
+		k, _ := DecodeKey(buf[:n])
+		switch k {
+		case KeyUp:
+			cursor = (cursor - 1 + len(sum.EligibleGPUs)) % len(sum.EligibleGPUs)
+		case KeyDown:
+			cursor = (cursor + 1) % len(sum.EligibleGPUs)
+		case KeyEnter:
+			return sum.EligibleGPUs[cursor], false, nil
+		case KeyEsc, KeyQuit:
+			return "", true, nil
+		}
+	}
+}
+
+// PickModel runs Step 2 of 3: choose a model (max 5 visible), paste a HF URL, or press Left for Step 1.
+func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit) (modelID string, isQuery, goBack, quit bool, err error) {
+	restore, rerr := enableRawInput(in)
+	if rerr != nil {
+		return "", false, false, true, rerr
 	}
 	defer restore()
 	defer enterAltScreen(out)()
@@ -67,10 +100,10 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog
 		if cursor >= len(shown) {
 			cursor = 0
 		}
-		RenderScreen(out, sum, shown, query, cursor, true)
+		RenderStepModel(out, sum, shown, query, cursor)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
-			return "", sum.SelectedGPU, false, true, nil
+			return "", false, false, true, nil
 		}
 		k, _ := DecodeKey(buf[:n])
 		switch k {
@@ -82,26 +115,28 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog
 			if len(shown) > 0 {
 				cursor = (cursor + 1) % len(shown)
 			}
-		case KeyTab:
-			sum.SelectedGPU = nextGPU(sum.EligibleGPUs, sum.SelectedGPU)
+		case KeyLeft:
+			if query == "" {
+				return "", false, true, false, nil
+			}
 		case KeyBackspace:
 			if len(query) > 0 {
 				query, cursor = query[:len(query)-1], 0
 			}
 		case KeyEnter:
 			if len(shown) > 0 && (query == "" || !strings.Contains(query, "/")) {
-				return shown[cursor].Model.ID, sum.SelectedGPU, false, false, nil
+				return shown[cursor].Model.ID, false, false, false, nil
 			}
-			return strings.TrimSpace(query), sum.SelectedGPU, true, false, nil
+			return strings.TrimSpace(query), true, false, false, nil
 		case KeyEsc, KeyQuit:
-			return "", sum.SelectedGPU, false, true, nil
+			return "", false, false, true, nil
 		case KeyChar:
 			query, cursor = appendPrintable(query, buf[:n]), 0
 		}
 	}
 }
 
-// WaitDeployedAction waits on Screen 2 for Enter (chat), 'o' (configure OpenCode), or 's'/Esc (stop).
+// WaitDeployedAction runs Step 3 of 3: Up/Down + Enter between OpenCode, Chat, and Stop.
 func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) bool {
 	restore, err := enableRawInput(in)
 	if err != nil {
@@ -109,20 +144,30 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 	}
 	defer restore()
 	defer enterAltScreen(out)()
-	note, buf := "", make([]byte, 16)
+
+	cursor, note, buf := 0, "", make([]byte, 16)
 	for {
-		RenderDeployed(out, info, note, envCmd)
+		RenderDeployed(out, info, cursor, note, envCmd)
 		n, rerr := in.Read(buf)
 		if rerr != nil || n == 0 {
 			return false
 		}
-		k, ch := DecodeKey(buf[:n])
-		switch {
-		case k == KeyEnter:
-			return true
-		case k == KeyChar && (ch == 'o' || ch == 'O'):
-			note = onOpenCode()
-		case k == KeyEsc || k == KeyQuit || (k == KeyChar && (ch == 's' || ch == 'S' || ch == 'q' || ch == 'Q')):
+		k, _ := DecodeKey(buf[:n])
+		switch k {
+		case KeyUp:
+			cursor = (cursor + 2) % 3
+		case KeyDown:
+			cursor = (cursor + 1) % 3
+		case KeyEnter:
+			switch cursor {
+			case 0:
+				note = onOpenCode()
+			case 1:
+				return true
+			default:
+				return false
+			}
+		case KeyEsc, KeyQuit:
 			return false
 		}
 	}
@@ -133,41 +178,4 @@ func enterAltScreen(out io.Writer) func() {
 	return func() {
 		_, _ = io.WriteString(out, "\x1b[?25h\x1b[?1049l")
 	}
-}
-
-func filterFits(fits []catalog.ModelFit, query string) []catalog.ModelFit {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return fits
-	}
-	var out []catalog.ModelFit
-	for _, f := range fits {
-		if strings.Contains(strings.ToLower(f.Model.ID), q) {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-func nextGPU(eligible []string, cur string) string {
-	if len(eligible) == 0 {
-		return cur
-	}
-	for i, g := range eligible {
-		if strings.EqualFold(g, cur) {
-			return eligible[(i+1)%len(eligible)]
-		}
-	}
-	return eligible[0]
-}
-
-func appendPrintable(cur string, chunk []byte) string {
-	var b strings.Builder
-	b.WriteString(cur)
-	for _, c := range chunk {
-		if c >= 0x20 && c < 0x7f {
-			b.WriteByte(c)
-		}
-	}
-	return b.String()
 }
