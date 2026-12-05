@@ -40,7 +40,7 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 			ptr = "\x1b[36m> \x1b[0m"
 		}
 		if g == "auto" {
-			fmt.Fprintf(&b, "  %sAuto (best free GPU)\n", ptr)
+			fmt.Fprintf(&b, "  %sAuto (best available GPU)\n", ptr)
 			continue
 		}
 		hi, vram, tag := "", "", ""
@@ -64,7 +64,7 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, q
 	var b bytes.Buffer
 	gpuHdr, gradeGPU := sum.SelectedGPU, sum.SelectedGPU
 	if strings.EqualFold(gpuHdr, "auto") {
-		gpuHdr = "Auto (best free GPU)"
+		gpuHdr = "Auto (best available GPU)"
 		if len(sum.EligibleGPUs) > 0 {
 			gradeGPU = sum.EligibleGPUs[0]
 		}
