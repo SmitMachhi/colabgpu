@@ -2,6 +2,7 @@
 package tui
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
@@ -23,47 +24,63 @@ type ComputeSummary struct {
 
 // RenderScreen draws the live compute header, GPU selector pills, query line, and color-coded models.
 func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
+	var buf bytes.Buffer
+	target := w
 	if interactive {
-		fmt.Fprint(w, "\x1b[H\x1b[2J")
+		target = &buf
 	}
-	writeHeader(w, sum)
-	writeComputeBar(w, sum)
+	writeHeader(target, sum)
+	writeComputeBar(target, sum)
 	if interactive {
-		fmt.Fprintf(w, "\n  > Paste HF URL / org/repo, or search: %s_\n", query)
+		fmt.Fprintf(target, "\n  > Paste HF URL / org/repo, or search: %s_\n", query)
 	}
-	writeModels(w, sum.SelectedGPU, fits, query, cursor, interactive)
+	writeModels(target, sum.SelectedGPU, fits, query, cursor, interactive)
 	if interactive {
-		fmt.Fprintln(w, "  Up/Down: select · Tab: GPU · Type/Paste: HF GGUF · Enter: deploy · Esc: quit")
-	} else {
-		fmt.Fprintln(w, `  Run "colabllm" for interactive picker, or "colabllm <hf-repo> --serve".`)
+		fmt.Fprintln(target, "  Up/Down: select · Tab: GPU · Type/Paste: HF GGUF · Enter: deploy · Esc: quit")
+		flushInteractiveFrame(w, buf.String())
+		return
 	}
+	fmt.Fprintln(target, `  Run "colabllm" for interactive picker, or "colabllm <hf-repo> --serve".`)
 }
 
 // RenderDeployed draws Screen 2 showing the live post-quantum HTTPS endpoint and OpenCode setup.
 func RenderDeployed(w io.Writer, info colab.ProxyInfo, openCodeNote, envCmd string) {
-	fmt.Fprint(w, "\x1b[H\x1b[2J")
+	var buf bytes.Buffer
 	shape := ""
 	if info.Shape == "SHAPE_HIGHMEM" {
 		shape = " (High-RAM)"
 	}
-	fmt.Fprintf(w, "\n  READY · %s on %s%s\n\n", info.Model, info.GPU, shape)
+	fmt.Fprintf(&buf, "\n  READY · %s on %s%s\n\n", info.Model, info.GPU, shape)
 	pqc := info.PQCGroup
 	if pqc == "" {
 		pqc = "X25519MLKEM768 (PQC)"
 	}
-	fmt.Fprintf(w, "  SECURE LOCAL API (127.0.0.1 · TLS 1.3 · %s · ECDSA P-384 · 256-bit key)\n", pqc)
-	fmt.Fprintf(w, "    Base URL:  %s\n", info.BaseURL)
-	fmt.Fprintf(w, "    API Key:   %s\n", info.APIKey)
-	fmt.Fprintf(w, "    CA Cert:   %s\n", info.CACertPath)
-	fmt.Fprintf(w, "    Model:     %s\n\n", info.Model)
+	fmt.Fprintf(&buf, "  SECURE LOCAL API (127.0.0.1 · TLS 1.3 · %s · ECDSA P-384 · 256-bit key)\n", pqc)
+	fmt.Fprintf(&buf, "    Base URL:  %s\n", info.BaseURL)
+	fmt.Fprintf(&buf, "    API Key:   %s\n", info.APIKey)
+	fmt.Fprintf(&buf, "    CA Cert:   %s\n", info.CACertPath)
+	fmt.Fprintf(&buf, "    Model:     %s\n\n", info.Model)
 	if openCodeNote != "" {
-		fmt.Fprintf(w, "  OPENCODE CONFIGURED: %s\n", openCodeNote)
-		fmt.Fprintf(w, "    Trust CA:  %s\n", envCmd)
-		fmt.Fprintln(w, "    Launch:    opencode  ->  /models  ->  select colabllm")
+		fmt.Fprintf(&buf, "  OPENCODE CONFIGURED: %s\n", openCodeNote)
+		fmt.Fprintf(&buf, "    Trust CA:  %s\n", envCmd)
+		fmt.Fprintln(&buf, "    Launch:    opencode  ->  /models  ->  select colabllm")
 	} else {
-		fmt.Fprintln(w, "  OPENCODE: press 'o' to auto-configure ~/.config/opencode/opencode.json")
+		fmt.Fprintln(&buf, "  OPENCODE: press 'o' to auto-configure ~/.config/opencode/opencode.json")
 	}
-	fmt.Fprintln(w, "\n  [Enter: chat here · o: setup OpenCode · s: stop & free GPU]")
+	fmt.Fprintln(&buf, "\n  [Enter: chat here · o: setup OpenCode · s: stop & free GPU]")
+	flushInteractiveFrame(w, buf.String())
+}
+
+func flushInteractiveFrame(w io.Writer, body string) {
+	lines := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	var frame bytes.Buffer
+	frame.WriteString("\x1b[?2026h\x1b[H")
+	for _, line := range lines {
+		frame.WriteString(line)
+		frame.WriteString("\x1b[K\n")
+	}
+	frame.WriteString("\x1b[J\x1b[?2026l")
+	_, _ = w.Write(frame.Bytes())
 }
 
 func writeHeader(w io.Writer, sum ComputeSummary) {

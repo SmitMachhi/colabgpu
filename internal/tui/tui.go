@@ -3,7 +3,6 @@ package tui
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -60,6 +59,7 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog
 		return "", sum.SelectedGPU, false, true, rerr
 	}
 	defer restore()
+	defer enterAltScreen(out)()
 
 	query, cursor, buf := "", 0, make([]byte, 256)
 	for {
@@ -89,13 +89,11 @@ func PickModel(in *os.File, out io.Writer, sum ComputeSummary, allFits []catalog
 				query, cursor = query[:len(query)-1], 0
 			}
 		case KeyEnter:
-			fmt.Fprintln(out)
 			if len(shown) > 0 && (query == "" || !strings.Contains(query, "/")) {
 				return shown[cursor].Model.ID, sum.SelectedGPU, false, false, nil
 			}
 			return strings.TrimSpace(query), sum.SelectedGPU, true, false, nil
 		case KeyEsc, KeyQuit:
-			fmt.Fprintln(out)
 			return "", sum.SelectedGPU, false, true, nil
 		case KeyChar:
 			query, cursor = appendPrintable(query, buf[:n]), 0
@@ -110,6 +108,7 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		return true
 	}
 	defer restore()
+	defer enterAltScreen(out)()
 	note, buf := "", make([]byte, 16)
 	for {
 		RenderDeployed(out, info, note, envCmd)
@@ -120,14 +119,19 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		k, ch := DecodeKey(buf[:n])
 		switch {
 		case k == KeyEnter:
-			fmt.Fprintln(out)
 			return true
 		case k == KeyChar && (ch == 'o' || ch == 'O'):
 			note = onOpenCode()
 		case k == KeyEsc || k == KeyQuit || (k == KeyChar && (ch == 's' || ch == 'S' || ch == 'q' || ch == 'Q')):
-			fmt.Fprintln(out)
 			return false
 		}
+	}
+}
+
+func enterAltScreen(out io.Writer) func() {
+	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?25l")
+	return func() {
+		_, _ = io.WriteString(out, "\x1b[?25h\x1b[?1049l")
 	}
 }
 
