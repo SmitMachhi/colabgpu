@@ -17,17 +17,19 @@ type ComputeSummary struct {
 	CCU            *colab.CCUInfo
 	CCUError       string
 	ActiveRuntimes int
+	Running        []colab.RunningRuntime
 	Specs          []colab.UnlockedSpec
 	EligibleGPUs   []string
 	SelectedGPU    string
 	Warm           *colab.ProxyInfo
 }
 
-// RenderStepGPU draws Step 1 of 3: pick a live eligible GPU.
+// RenderStepGPU draws Step 1 of 3: live running compute/models plus available GPU choice.
 func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, busy map[string]bool) {
 	var b bytes.Buffer
 	writeHeader(&b, sum)
-	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick a GPU\n\n")
+	writeRunning(&b, sum.Running)
+	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick available compute\n\n")
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
@@ -73,14 +75,12 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, q
 // RenderScreen draws compact non-interactive `colabllm status` output capped to 5 models.
 func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
 	writeHeader(w, sum)
+	writeRunning(w, sum.Running)
+	if len(sum.Running) > 0 {
+		fmt.Fprintln(w)
+	}
 	if len(sum.EligibleGPUs) > 0 {
-		fmt.Fprintf(w, "  GPUs: %s\n", strings.Join(sum.EligibleGPUs, ", "))
-	}
-	if sum.ActiveRuntimes > 0 {
-		fmt.Fprintf(w, "  Active runtimes: %d\n", sum.ActiveRuntimes)
-	}
-	if sum.Warm != nil {
-		fmt.Fprintf(w, "  Warm API: %s (%s on %s)\n", sum.Warm.BaseURL, sum.Warm.Model, sum.Warm.GPU)
+		fmt.Fprintf(w, "  Available GPUs: %s\n", strings.Join(sum.EligibleGPUs, ", "))
 	}
 	fmt.Fprintln(w)
 	win, _ := visibleWindow(fits, 0, 5)
@@ -137,6 +137,31 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 		cu = "CU err"
 	}
 	fmt.Fprintf(w, "\n  colabllm · %s · %s\n", tier, cu)
+}
+
+func writeRunning(w io.Writer, running []colab.RunningRuntime) {
+	if len(running) == 0 {
+		return
+	}
+	fmt.Fprint(w, "\n  Running now\n")
+	limit := len(running)
+	if limit > 5 {
+		limit = 5
+	}
+	for _, r := range running[:limit] {
+		gpu := r.GPU
+		if r.Shape == "SHAPE_HIGHMEM" {
+			gpu += " High-RAM"
+		}
+		state := "\x1b[33m◐\x1b[0m no AI model serving"
+		if len(r.Models) > 0 {
+			state = "\x1b[32m●\x1b[0m " + truncName(strings.Join(r.Models, ", "), 38)
+		}
+		if r.BaseURL != "" {
+			state += " (" + r.BaseURL + ")"
+		}
+		fmt.Fprintf(w, "    %-14s %s\n", gpu, state)
+	}
 }
 
 func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {

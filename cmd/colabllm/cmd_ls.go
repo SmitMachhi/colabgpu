@@ -25,10 +25,11 @@ type lsPayload struct {
 	Specs        []colab.UnlockedSpec `json:"specs"`
 	EligibleGPUs []string             `json:"eligible_gpus"`
 	EligibleTPUs []string             `json:"eligible_tpus,omitempty"`
-	Models       []catalog.ModelFit   `json:"models"`
-	Runtimes     []colab.Runtime      `json:"runtimes,omitempty"`
-	WarmProxy    *colab.ProxyInfo     `json:"warm_proxy,omitempty"`
-	OAuthPath    string               `json:"oauth_path"`
+	Models       []catalog.ModelFit     `json:"models"`
+	Runtimes     []colab.Runtime        `json:"runtimes,omitempty"`
+	Running      []colab.RunningRuntime `json:"running,omitempty"`
+	WarmProxy    *colab.ProxyInfo       `json:"warm_proxy,omitempty"`
+	OAuthPath    string                 `json:"oauth_path"`
 }
 
 func cmdLS(ctx context.Context, args []string, out io.Writer) error {
@@ -86,10 +87,14 @@ func gatherLS(ctx context.Context, oauthPath, project, hfQuery string, port int)
 	if info, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), port); ok {
 		warm = &info
 	}
+	var running []colab.RunningRuntime
+	if len(st.ActiveRuntimes) > 0 || warm != nil {
+		running = colab.ProbeRunningRuntimes(ctx, cfg.HTTPClient, st.ActiveRuntimes, warm)
+	}
 	return lsPayload{
 		Tier: st.Tier, RawTier: st.RawTier, CCU: st.CCU, CCUError: st.CCUError, Specs: st.Specs,
 		EligibleGPUs: st.EligibleGPUs, EligibleTPUs: st.EligibleTPUs,
-		Models: fits, Runtimes: st.ActiveRuntimes, WarmProxy: warm, OAuthPath: auth.DefaultOAuthPath(),
+		Models: fits, Runtimes: st.ActiveRuntimes, Running: running, WarmProxy: warm, OAuthPath: auth.DefaultOAuthPath(),
 	}, nil
 }
 
@@ -134,7 +139,7 @@ func summaryFromPayload(p lsPayload) tui.ComputeSummary {
 	}
 	return tui.ComputeSummary{
 		TierLabel: label, RawTier: p.RawTier, CCU: p.CCU, CCUError: p.CCUError,
-		ActiveRuntimes: len(p.Runtimes), Specs: p.Specs, EligibleGPUs: p.EligibleGPUs,
+		ActiveRuntimes: len(p.Runtimes), Running: p.Running, Specs: p.Specs, EligibleGPUs: p.EligibleGPUs,
 		SelectedGPU: gpu, Warm: p.WarmProxy,
 	}
 }
