@@ -24,12 +24,15 @@ type ComputeSummary struct {
 }
 
 // RenderStepGPU draws Step 1 of 3: pick a live eligible GPU.
-func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int) {
+func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, busy map[string]bool) {
 	var b bytes.Buffer
 	writeHeader(&b, sum)
 	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick a GPU\n\n")
+	if notice != "" {
+		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
+	}
 	for i, g := range sum.EligibleGPUs {
-		ptr, hi, vram := "  ", "", ""
+		ptr, hi, vram, tag := "  ", "", "", ""
 		if i == cursor {
 			ptr = "\x1b[36m> \x1b[0m"
 		}
@@ -39,7 +42,10 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int) {
 		if gb := catalog.ChipVRAMGB(g); gb > 0 {
 			vram = fmt.Sprintf("  (%d GB VRAM)", gb)
 		}
-		fmt.Fprintf(&b, "  %s%-16s%s\n", ptr, g+hi, vram)
+		if busy[g] {
+			tag = "  \x1b[33m(busy)\x1b[0m"
+		}
+		fmt.Fprintf(&b, "  %s%-16s%s%s\n", ptr, g+hi, vram, tag)
 	}
 	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc quit\n")
 	flushInteractiveFrame(w, b.String())

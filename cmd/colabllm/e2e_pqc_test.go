@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +129,49 @@ func assertOpenCodeMergeAndSafety(t *testing.T, tmpDir string, info colab.ProxyI
 	still, _ := os.ReadFile(bad)
 	if string(still) != `{not valid json` {
 		t.Fatalf("malformed file was modified: %q", still)
+	}
+}
+
+func TestE2ECapacityAndGPUOrder(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/subscription":
+			_, _ = io.WriteString(w, `{"tier":"SUBSCRIPTION_TIER_PRO_PLUS"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/runtimespecs":
+			_, _ = io.WriteString(w, `{"runtimeSpecs":[
+				{"key":{"variant":"VARIANT_GPU","accelerator":"T4","shape":"SHAPE_STANDARD"},"eligible":true},
+				{"key":{"variant":"VARIANT_GPU","accelerator":"A100","shape":"SHAPE_HIGHMEM"},"eligible":true},
+				{"key":{"variant":"VARIANT_GPU","accelerator":"A100","shape":"SHAPE_STANDARD"},"eligible":true},
+				{"key":{"variant":"VARIANT_GPU","accelerator":"L4","shape":"SHAPE_STANDARD"},"eligible":true},
+				{"key":{"variant":"VARIANT_GPU","accelerator":"H100","shape":"SHAPE_STANDARD"},"eligible":true},
+				{"key":{"variant":"VARIANT_GPU","accelerator":"G4","shape":"SHAPE_STANDARD"},"eligible":true}
+			]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/runtimes":
+			_, _ = io.WriteString(w, `{}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1beta/runtimes":
+			http.Error(w, "CreateAssignment: generic::resource_exhausted: assignWithRetry: after 1 retries: context deadline exceeded", http.StatusTooManyRequests)
+		default:
+			_, _ = io.WriteString(w, `)]}'`+"\n"+`{"currentBalance":100}`)
+		}
+	}))
+	defer srv.Close()
+
+	cl := &colab.Client{BaseURL: srv.URL, TunnelURL: srv.URL, Token: "t", HTTP: srv.Client()}
+	st, err := cl.FetchAccountStatus(context.Background())
+	if err != nil {
+		t.Fatalf("FetchAccountStatus: %v", err)
+	}
+	wantOrder := []string{"G4", "H100", "A100", "L4", "T4"}
+	if !reflect.DeepEqual(st.EligibleGPUs, wantOrder) {
+		t.Fatalf("EligibleGPUs = %v, want %v", st.EligibleGPUs, wantOrder)
+	}
+	var prog bytes.Buffer
+	_, _, _, err = provisionWithFallback(context.Background(), cl, "A100", st, &prog)
+	if !errors.Is(err, errGPUBusy) || !strings.Contains(err.Error(), "at capacity on Google Colab") || strings.Contains(err.Error(), "generic::resource_exhausted") {
+		t.Fatalf("unexpected capacity error: %v", err)
+	}
+	if n := strings.Count(prog.String(), "trying next option"); n != 1 {
+		t.Fatalf("trying next option count = %d (want 1); output:\n%s", n, prog.String())
 	}
 }
 

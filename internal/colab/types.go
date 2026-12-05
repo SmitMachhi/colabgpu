@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 )
 
@@ -88,7 +89,27 @@ func ParseRuntimeSpecs(raw []byte) (specs []UnlockedSpec, gpus, tpus []string, e
 			seenTPU[accel], tpus = true, append(tpus, accel)
 		}
 	}
+	sort.SliceStable(gpus, func(i, j int) bool {
+		return gpuRank(gpus[i]) < gpuRank(gpus[j])
+	})
 	return specs, gpus, tpus, nil
+}
+
+func gpuRank(code string) int {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "G4":
+		return 0
+	case "H100":
+		return 1
+	case "A100":
+		return 2
+	case "L4":
+		return 3
+	case "T4":
+		return 4
+	default:
+		return 99
+	}
 }
 
 func appendUnlockedSpec(specs []UnlockedSpec, idx map[string]int, variant, accel, shape string) []UnlockedSpec {

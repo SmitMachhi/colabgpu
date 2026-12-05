@@ -83,13 +83,17 @@ func stripPaste(b []byte) ([]byte, bool) {
 }
 
 // PickGPU runs Step 1 of 3: select a live eligible GPU with Up/Down + Enter.
-func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary) (gpu string, quit bool, err error) {
+func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, notice string, busy map[string]bool) (gpu string, quit bool, err error) {
 	if len(sum.EligibleGPUs) == 0 {
 		return "", true, nil
 	}
-	cursor, buf := 0, make([]byte, 32)
+	cursor := startCursor
+	if cursor < 0 || cursor >= len(sum.EligibleGPUs) {
+		cursor = 0
+	}
+	buf := make([]byte, 32)
 	for {
-		RenderStepGPU(out, sum, cursor)
+		RenderStepGPU(out, sum, cursor, notice, busy)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
 			return "", true, nil

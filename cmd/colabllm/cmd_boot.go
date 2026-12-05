@@ -22,6 +22,8 @@ type upOptions struct {
 	jsonOut, dryRun, openCode          bool
 }
 
+var errGPUBusy = errors.New("GPU busy on Google Colab")
+
 func warmMatches(warm colab.ProxyInfo, wantModel, wantGPU string) bool {
 	if m := strings.TrimSpace(wantModel); m != "" && !strings.EqualFold(warm.Model, m) {
 		return false
@@ -85,10 +87,12 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	return info, cleanup, nil
 }
 
-func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer) (colab.Runtime, string, string, error) {
+type gpuAttempt struct{ gpu, shape string }
+
+func buildAttempts(gpuMode string, st colab.AccountStatus) ([]gpuAttempt, []string, error) {
 	primary, err := catalog.RouteGPU(gpuMode, st.EligibleGPUs)
 	if err != nil {
-		return colab.Runtime{}, "", "", err
+		return nil, nil, err
 	}
 	candidates := []string{primary}
 	if strings.TrimSpace(gpuMode) == "" || strings.EqualFold(gpuMode, "auto") {
@@ -98,19 +102,53 @@ func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string
 			}
 		}
 	}
-	var lastErr error
+	var out []gpuAttempt
 	for _, g := range candidates {
 		for _, sh := range colab.ShapesForGPU(st.Specs, g) {
-			fmt.Fprintf(progress, "  Requesting %s (%s)...\n", g, sh)
-			if rt, err := cl.CreateRuntime(ctx, g, sh); err == nil {
-				return rt, g, sh, nil
-			} else {
-				lastErr = err
-				if strings.Contains(err.Error(), "resource_exhausted") {
-					fmt.Fprintf(progress, "  %s busy on Colab — trying next option...\n", g)
+			out = append(out, gpuAttempt{g, sh})
+		}
+	}
+	return out, candidates, nil
+}
+
+func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer) (colab.Runtime, string, string, error) {
+	attempts, candidates, err := buildAttempts(gpuMode, st)
+	if err != nil {
+		return colab.Runtime{}, "", "", err
+	}
+	var lastErr error
+	sawBusy := false
+	for i, a := range attempts {
+		fmt.Fprintf(progress, "  Requesting %s (%s)...\n", a.gpu, a.shape)
+		if rt, err := cl.CreateRuntime(ctx, a.gpu, a.shape); err == nil {
+			return rt, a.gpu, a.shape, nil
+		} else {
+			lastErr = err
+			if isCapacityErr(err) {
+				sawBusy = true
+			}
+			if i+1 < len(attempts) {
+				if isCapacityErr(err) {
+					fmt.Fprintf(progress, "  %s busy on Colab — trying next option...\n", a.gpu)
+				} else {
+					fmt.Fprintf(progress, "  %s failed — trying next option...\n", a.gpu)
 				}
 			}
 		}
 	}
+	if sawBusy {
+		if len(candidates) == 1 {
+			return colab.Runtime{}, "", "", fmt.Errorf("%w: %s is at capacity on Google Colab (pick another GPU or use -g auto)", errGPUBusy, candidates[0])
+		}
+		return colab.Runtime{}, "", "", fmt.Errorf("%w: all eligible GPUs (%s) are at capacity on Google Colab", errGPUBusy, strings.Join(candidates, ", "))
+	}
 	return colab.Runtime{}, "", "", lastErr
+}
+
+func isCapacityErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "resource_exhausted") || strings.Contains(s, "capacity") || strings.Contains(s, "unavailable")
 }
