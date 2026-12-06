@@ -81,8 +81,8 @@ func secureMiddleware(apiKey string, next http.Handler) http.Handler {
 			http.Error(w, "loopback Host/Origin required", http.StatusForbidden)
 			return
 		}
-		if !pqc.VerifyBearer(r.Header.Get("Authorization"), apiKey) {
-			http.Error(w, "invalid Bearer API key", http.StatusUnauthorized)
+		if !pqc.VerifyRequestAuth(r, apiKey) {
+			http.Error(w, "invalid API key", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -104,6 +104,7 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int6
 				pr.SetURL(target)
 				pr.Out.Host = target.Host
 				pr.Out.Header.Del("Authorization")
+				pr.Out.Header.Del("x-api-key")
 				pr.Out.Header.Set("X-Colab-Client-Agent", "colab-cli")
 				if cur.Token != "" {
 					pr.Out.Header.Set("X-Colab-Runtime-Proxy-Token", cur.Token)

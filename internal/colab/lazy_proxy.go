@@ -101,6 +101,7 @@ func (s *lazyState) buildMux() http.Handler {
 				pr.SetURL(target)
 				pr.Out.Host = target.Host
 				pr.Out.Header.Del("Authorization")
+				pr.Out.Header.Del("x-api-key")
 				pr.Out.Header.Set("X-Colab-Client-Agent", "colab-cli")
 				if cur.Token != "" {
 					pr.Out.Header.Set("X-Colab-Runtime-Proxy-Token", cur.Token)

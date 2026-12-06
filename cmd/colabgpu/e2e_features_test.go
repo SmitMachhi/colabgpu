@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -280,5 +281,96 @@ func TestE2ELogoutClearsTokenAndOAuth(t *testing.T) {
 	}
 	if _, err := os.Stat(svcPath); err != nil {
 		t.Fatalf("service_account credentials must never be deleted by Logout: %v", err)
+	}
+}
+
+func TestE2EAnthropicXAPIKeyAndMessagesProxy(t *testing.T) {
+	var seenKey, seenAuth, seenPath string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenKey, seenAuth, seenPath = r.Header.Get("x-api-key"), r.Header.Get("Authorization"), r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"hi"}]}`)
+	}))
+	defer backend.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	info, err := colab.StartLazyProxy(ctx, colab.LazyConfig{
+		StateDir: t.TempDir(), Port: 0, DefaultModel: "unsloth/ModelA-GGUF", Idle: time.Minute,
+		Wake: func(_ context.Context, model string) (colab.WakeTarget, error) {
+			return colab.WakeTarget{
+				Info: colab.ProxyInfo{Model: model, RemoteModel: model, GPU: "T4", UseSubpathProxy: true},
+				Conn: colab.ConnectionInfo{URL: backend.URL, Token: "tok"},
+			}, nil
+		},
+	}, cancel)
+	if err != nil {
+		t.Fatalf("StartLazyProxy: %v", err)
+	}
+	hc := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 5*time.Second)
+
+	reqBad, _ := http.NewRequest(http.MethodPost, info.LocalURL+"/v1/messages", strings.NewReader(`{"model":"claude-sonnet"}`))
+	reqBad.Header.Set("x-api-key", "wrong-key")
+	if resp, err := hc.Do(reqBad); err != nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong x-api-key, got (%v, %v)", resp, err)
+	} else {
+		resp.Body.Close()
+	}
+
+	reqOK, _ := http.NewRequest(http.MethodPost, info.LocalURL+"/v1/messages", strings.NewReader(`{"model":"claude-sonnet"}`))
+	reqOK.Header.Set("x-api-key", info.APIKey)
+	resp, err := hc.Do(reqOK)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("valid x-api-key /v1/messages = (%v, %v)", resp, err)
+	}
+	resp.Body.Close()
+	if seenKey != "" || seenAuth != "" || seenPath != "/proxy/8000/v1/messages" {
+		t.Fatalf("upstream headers/path leaked or mismatched: x-api-key=%q auth=%q path=%q", seenKey, seenAuth, seenPath)
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	res, err := harness.Configure("claude", info)
+	if err != nil || len(res) != 1 {
+		t.Fatalf("Configure(claude): (%+v, %v)", res, err)
+	}
+	rawEnv, _ := os.ReadFile(res[0].Path)
+	if !strings.Contains(string(rawEnv), "ANTHROPIC_BASE_URL="+info.LocalURL+"\n") || !strings.Contains(string(rawEnv), "ANTHROPIC_API_KEY="+info.APIKey) {
+		t.Fatalf("bad claude colabgpu.env:\n%s", rawEnv)
+	}
+}
+
+func TestE2EDoctorAndShellCompletions(t *testing.T) {
+	cli := buildCLI(t)
+	cmd := exec.Command(cli.exe, "doctor", "--json")
+	cmd.Env = []string{
+		"APPDATA=" + cli.appDir, "USERPROFILE=" + cli.appDir,
+		"HOME=" + cli.appDir, "XDG_CONFIG_HOME=" + cli.appDir, "PATH=" + os.Getenv("PATH"),
+	}
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	err := cmd.Run()
+	if err == nil {
+		t.Fatalf("expected doctor --json without auth to exit non-zero")
+	}
+	var report struct {
+		OK     bool `json:"ok"`
+		Checks []struct {
+			Name, Status, Fix string
+		} `json:"checks"`
+	}
+	if jerr := json.Unmarshal(stdout.Bytes(), &report); jerr != nil {
+		t.Fatalf("parse doctor JSON (%v): %s", jerr, stdout.String())
+	}
+	if report.OK || len(report.Checks) < 5 || report.Checks[0].Name != "auth" || report.Checks[0].Status != "fail" {
+		t.Fatalf("unexpected doctor report: %+v", report)
+	}
+
+	for _, sh := range []string{"powershell", "bash", "zsh"} {
+		out, code := cli.run("", "completion", sh)
+		if code != 0 || !strings.Contains(out, "colabgpu") || !strings.Contains(out, "doctor") || !strings.Contains(out, "daemon") {
+			t.Fatalf("completion %s failed (%d): %s", sh, code, out)
+		}
 	}
 }

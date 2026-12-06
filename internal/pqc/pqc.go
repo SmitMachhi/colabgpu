@@ -90,6 +90,18 @@ func VerifyBearer(headerVal, expected string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(expected)) == 1
 }
 
+// VerifyRequestAuth validates Authorization: Bearer or Anthropic x-api-key in constant time.
+func VerifyRequestAuth(r *http.Request, expected string) bool {
+	if VerifyBearer(r.Header.Get("Authorization"), expected) {
+		return true
+	}
+	if expected == "" {
+		return false
+	}
+	key := strings.TrimSpace(r.Header.Get("x-api-key"))
+	return key != "" && subtle.ConstantTimeCompare([]byte(key), []byte(expected)) == 1
+}
+
 // IsLoopbackRequest rejects non-loopback Host or Origin headers (DNS rebinding & CSRF guard).
 func IsLoopbackRequest(r *http.Request) bool {
 	if !isLoopbackHost(r.Host) {

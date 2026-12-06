@@ -35,8 +35,8 @@ colabgpu stop
 
 ## 4. Exit codes & safety
 `0` ok | `1` runtime/API error | `2` not signed in (`colabgpu login`) | `3` FREE tier or quota blocked | `4` GPU unavailable (retry `-g auto`)
-- Local OpenAI gateway uses `https://127.0.0.1:<port>/v1` with `TLS 1.3 X25519MLKEM768`, ECDSA P-384 CA (`ca_cert_path`), and `Authorization: Bearer <api_key>`.
-- Always call `colabgpu stop` when done so paid Compute Units never leak (deletes `colabgpu`-managed leases only; pass `--all` to wipe every runtime). Never send `.env`, OAuth tokens, or API keys in prompts.
+- Local OpenAI + Anthropic (`/v1/messages`) gateway uses `https://127.0.0.1:<port>/v1` (or root for `ANTHROPIC_BASE_URL`) with `TLS 1.3 X25519MLKEM768`, ECDSA P-384 CA (`ca_cert_path`), and `Authorization: Bearer <api_key>` or `x-api-key: <api_key>`.
+- Run `colabgpu doctor --json` to inspect auth, Colab API, gcloud, PQC CA, port, and leases; always call `colabgpu stop` when done so paid Compute Units never leak. Never send `.env`, OAuth tokens, or API keys in prompts.
 
 ## 5. Self-healing error loop (`error[E0xxx]`)
 On failure, `stderr` emits a Rust-style diagnostic (or compact JSON with `error_code`, `category`, `cause`, `help`, `next_command`, `retryable` when `--json` or `COLABGPU_DIAG_JSON=1` is set):

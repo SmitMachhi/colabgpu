@@ -62,6 +62,10 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		return cmdStop(ctx, args[1:], out)
 	case "daemon":
 		return cmdDaemon(ctx, args[1:], out)
+	case "doctor":
+		return cmdDoctor(ctx, args[1:], out)
+	case "completion":
+		return cmdCompletion(args[1:], out)
 	case "skill":
 		return cmdSkill(args[1:], out)
 	default:
@@ -82,6 +86,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  colabgpu status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")
 	fmt.Fprintln(w, "  colabgpu stop                         Stop local PQC API and delete active Colab GPU")
 	fmt.Fprintln(w, "  colabgpu login | logout | skill       Google OAuth setup, sign out, or agent SKILL.md install")
+	fmt.Fprintln(w, "  colabgpu doctor [--json] | completion Diagnose setup or output bash/zsh/powershell completions")
 }
 
 func authConfig(oauthPath, project string, timeout time.Duration) auth.Config {

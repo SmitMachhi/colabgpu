@@ -33,11 +33,12 @@ gh attestation verify colabgpu_*.exe --repo SmitMachhi/colabllm
 # 1. Interactive 3-step TUI (guides OAuth login on first run)
 colabgpu
 
-# 2. Deploy a PQC HTTPS OpenAI API or always-on lazy-wake daemon (0 CU/hr until first prompt)
+# 2. Deploy a PQC HTTPS OpenAI + Anthropic API or always-on lazy-wake daemon (0 CU/hr until first prompt)
 colabgpu unsloth/Qwen3.8-27B-GGUF --serve --connect all --keep
 colabgpu daemon --connect all --idle 15m
 
-# 3. Direct prompt / stdin pipe / JSONL batch / interactive chat (/bench, /stats, /system, /clear)
+# 3. Direct prompt / stdin pipe / JSONL batch / health check / chat (/bench, /stats, /system, /clear)
+colabgpu doctor
 colabgpu status
 colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"
 git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Review for bugs"

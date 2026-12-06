@@ -138,7 +138,11 @@ func configureClaude(home string, info colab.ProxyInfo) (Result, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return Result{}, err
 	}
-	body := fmt.Sprintf("COLABGPU_BASE_URL=%s\nCOLABGPU_API_KEY=%s\nNODE_EXTRA_CA_CERTS=%s\nSSL_CERT_FILE=%s\n",
-		info.BaseURL, info.APIKey, info.CACertPath, info.CACertPath)
+	anthropicBase := strings.TrimRight(info.LocalURL, "/")
+	if anthropicBase == "" {
+		anthropicBase = strings.TrimSuffix(strings.TrimRight(info.BaseURL, "/"), "/v1")
+	}
+	body := fmt.Sprintf("ANTHROPIC_BASE_URL=%s\nANTHROPIC_API_KEY=%s\nANTHROPIC_AUTH_TOKEN=%s\nANTHROPIC_MODEL=%s\nNODE_EXTRA_CA_CERTS=%s\nSSL_CERT_FILE=%s\nCOLABGPU_BASE_URL=%s\nCOLABGPU_API_KEY=%s\n",
+		anthropicBase, info.APIKey, info.APIKey, info.Model, info.CACertPath, info.CACertPath, info.BaseURL, info.APIKey)
 	return Result{Tool: "claude", Path: path}, os.WriteFile(path, []byte(body), 0600)
 }
