@@ -89,11 +89,12 @@ type DeployedAction int
 
 const (
 	ActionChat DeployedAction = iota
+	ActionSwitch
 	ActionDetach
 	ActionStop
 )
 
-// WaitDeployedAction runs Step 3 of 3: OpenCode, Chat, Close/Keep Warm (Esc), or Stop/Delete (Ctrl+C).
+// WaitDeployedAction runs Step 3 of 3: OpenCode, Chat, Switch model, Close/Keep Warm (Esc), or Stop/Delete (Ctrl+C).
 func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) DeployedAction {
 	restore, err := BeginScreen(in, out)
 	if err != nil {
@@ -111,9 +112,9 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		k, _ := DecodeInput(buf[:n])
 		switch k {
 		case KeyUp:
-			cursor = (cursor + 3) % 4
+			cursor = (cursor + 4) % 5
 		case KeyDown:
-			cursor = (cursor + 1) % 4
+			cursor = (cursor + 1) % 5
 		case KeyEnter:
 			switch cursor {
 			case 0:
@@ -121,6 +122,8 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 			case 1:
 				return ActionChat
 			case 2:
+				return ActionSwitch
+			case 3:
 				return ActionDetach
 			default:
 				return ActionStop

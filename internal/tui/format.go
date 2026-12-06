@@ -91,6 +91,24 @@ func FormatBytesGB(n int64) string {
 	return fmt.Sprintf("%.1fGB", gb)
 }
 
+// FormatCostLine renders live CU burn rate, hours remaining, and balance without prebaked estimates.
+func FormatCostLine(balance, burnRate float64) string {
+	if balance <= 0 && burnRate <= 0 {
+		return ""
+	}
+	if burnRate > 0 {
+		if balance <= 0 {
+			return fmt.Sprintf("%.1f CU/hr", burnRate)
+		}
+		hrs := balance / burnRate
+		if hrs >= 10 {
+			return fmt.Sprintf("%.1f CU/hr · ~%.0fh left (%.1f CU)", burnRate, hrs, balance)
+		}
+		return fmt.Sprintf("%.1f CU/hr · ~%.1fh left (%.1f CU)", burnRate, hrs, balance)
+	}
+	return fmt.Sprintf("%.1f CU available", balance)
+}
+
 func hasHighMem(specs []colab.UnlockedSpec, gpu string) bool {
 	for _, s := range specs {
 		if s.Variant == "VARIANT_GPU" && strings.EqualFold(s.Accelerator, gpu) {

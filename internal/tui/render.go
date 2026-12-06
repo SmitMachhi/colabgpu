@@ -108,7 +108,7 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 	fmt.Fprintln(w, `  Run "colabllm" for the 3-step interactive setup, or "colabllm <hf-repo> --serve".`)
 }
 
-// RenderDeployed draws Step 3 of 3: live PQC HTTPS credentials + 3-action menu.
+// RenderDeployed draws Step 3 of 3: live PQC HTTPS credentials + 5-action menu.
 func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote, envCmd string) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "\n  colabllm · %s on %s\n", info.Model, info.GPU)
@@ -121,11 +121,14 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	if info.LastTPS > 0 {
 		fmt.Fprintf(&b, "  Speed:     %s\n", FormatTPSBar(info.LastTPS))
 	}
+	if cost := FormatCostLine(info.Balance, info.BurnRate); cost != "" {
+		fmt.Fprintf(&b, "  Cost:      %s\n", cost)
+	}
 	fmt.Fprintln(&b)
 	if openCodeNote != "" {
 		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
 	}
-	opts := []string{"Connect OpenCode (auto-writes config)", "Chat right here", "Close app & keep GPU warm", "Stop & delete GPU"}
+	opts := []string{"Connect OpenCode (auto-writes config)", "Chat right here", "Switch model on this GPU", "Close app & keep GPU warm", "Stop & delete GPU"}
 	for i, lbl := range opts {
 		ptr := "  "
 		if i == cursor {

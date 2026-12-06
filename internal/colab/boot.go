@@ -21,6 +21,7 @@ type BootConfig struct {
 	PortConn     ConnectionInfo
 	PollInterval time.Duration
 	RemotePort   int
+	WantModel    string
 	Progress     io.Writer
 	OnEvent      func(BootEvent)
 }
@@ -59,7 +60,7 @@ func Bootstrap(ctx context.Context, conn ConnectionInfo, remoteCmd string, cfg B
 	if err := launchRemoteCommand(ctx, client, conn, remoteCmd); err != nil {
 		return false, err
 	}
-	return waitReadyAndTail(ctx, client, conn, cfg.PortConn, rport, poll, cfg.Progress, cfg.OnEvent)
+	return waitReadyAndTail(ctx, client, conn, cfg.PortConn, rport, poll, cfg.WantModel, cfg.Progress, cfg.OnEvent)
 }
 
 func launchRemoteCommand(ctx context.Context, client *http.Client, conn ConnectionInfo, remoteCmd string) error {

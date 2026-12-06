@@ -4,6 +4,7 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -71,4 +72,52 @@ func FitGrade(m Model, gpuCode string) (grade, label string) {
 		return "ok", "CPU+GPU offload"
 	}
 	return "bad", "heavy offload"
+}
+
+// OrderGPUsForModel sorts eligible GPUs by lowest CU burn that fits needBytes in VRAM, then strongest offload.
+func OrderGPUsForModel(eligible []string, needBytes int64) []string {
+	cp := append([]string(nil), eligible...)
+	if len(cp) <= 1 || needBytes <= 0 {
+		return cp
+	}
+	var fits, offload []string
+	for _, g := range cp {
+		if v := ChipVRAMGB(g); v > 0 && float64(needBytes) <= float64(v)*1e9*0.85 {
+			fits = append(fits, g)
+		} else {
+			offload = append(offload, g)
+		}
+	}
+	sort.SliceStable(fits, func(i, j int) bool {
+		vi, vj := ChipVRAMGB(fits[i]), ChipVRAMGB(fits[j])
+		if vi != vj {
+			return vi < vj
+		}
+		return gpuCostRank(fits[i]) < gpuCostRank(fits[j])
+	})
+	sort.SliceStable(offload, func(i, j int) bool {
+		vi, vj := ChipVRAMGB(offload[i]), ChipVRAMGB(offload[j])
+		if vi != vj {
+			return vi > vj
+		}
+		return gpuCostRank(offload[i]) > gpuCostRank(offload[j])
+	})
+	return append(fits, offload...)
+}
+
+func gpuCostRank(code string) int {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "T4":
+		return 1
+	case "L4":
+		return 2
+	case "A100":
+		return 3
+	case "H100":
+		return 4
+	case "G4":
+		return 5
+	default:
+		return 99
+	}
 }

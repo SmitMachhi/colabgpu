@@ -61,7 +61,7 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 		if ready {
 			return attachLiveRuntime(ctx, cancelAll, cl, rt, opts, progress)
 		}
-		if err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
+		if _, err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
 			return runtimeHandles{}, err
 		}
 		return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape, cfg.HTTPClient, progress, true)
@@ -69,10 +69,11 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if opts.OnStage != nil {
 		opts.OnStage(0, "Checking Hugging Face model...")
 	}
-	if err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
+	fit, err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken())
+	if err != nil {
 		return runtimeHandles{}, err
 	}
-	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress, opts.OnStage)
+	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, progress, opts.OnStage)
 	if err != nil {
 		return runtimeHandles{}, exitError{code: 4, err: err}
 	}
@@ -87,7 +88,7 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", gpu, shape))
 	}
 	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
-	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, Progress: progress, OnEvent: opts.OnEvent})
+	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, WantModel: rModel, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
 		if !reused {
 			cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
@@ -104,6 +105,7 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 		Model: opts.model, RemoteModel: rModel, GPU: gpu, Shape: shape,
 		RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),
 	}
+	fillLiveCCU(ctx, cl, &info)
 	if opts.OnStage != nil {
 		opts.OnStage(4, "Starting local PQC TLS 1.3 gateway...")
 	}
@@ -116,18 +118,14 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 
 type gpuAttempt struct{ gpu, shape string }
 
-func buildAttempts(gpuMode string, st colab.AccountStatus) ([]gpuAttempt, []string, error) {
+func buildAttempts(gpuMode string, st colab.AccountStatus, needBytes int64) ([]gpuAttempt, []string, error) {
 	primary, err := catalog.RouteGPU(gpuMode, st.EligibleGPUs)
 	if err != nil {
 		return nil, nil, err
 	}
 	candidates := []string{primary}
 	if strings.TrimSpace(gpuMode) == "" || strings.EqualFold(gpuMode, "auto") {
-		for _, g := range st.EligibleGPUs {
-			if g != primary {
-				candidates = append(candidates, g)
-			}
-		}
+		candidates = catalog.OrderGPUsForModel(st.EligibleGPUs, needBytes)
 	}
 	var out []gpuAttempt
 	for _, g := range candidates {
@@ -138,8 +136,8 @@ func buildAttempts(gpuMode string, st colab.AccountStatus) ([]gpuAttempt, []stri
 	return out, candidates, nil
 }
 
-func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
-	attempts, candidates, err := buildAttempts(gpuMode, st)
+func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, needBytes int64, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
+	attempts, candidates, err := buildAttempts(gpuMode, st, needBytes)
 	if err != nil {
 		return colab.Runtime{}, "", "", err
 	}

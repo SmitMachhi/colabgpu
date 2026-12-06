@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -28,6 +29,10 @@ type deployMsg struct {
 	stage   int
 	note    string
 }
+
+type errSwitchModel struct{ gpu, runtimeName string }
+
+func (e errSwitchModel) Error() string { return "switch model on " + e.gpu }
 
 func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string) error {
 	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -57,8 +62,18 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 		h.info.LastTPS = tps
 		catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
 	}
+	return runDeployedMenu(sessCtx, f, out, stopScreen, c, h, envCmd, onOC, onTPS)
+}
+
+func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), c *http.Client, h runtimeHandles, envCmd string, onOC func() string, onTPS func(float64)) error {
 	for {
 		switch tui.WaitDeployedAction(f, out, h.info, envCmd, onOC) {
+		case tui.ActionSwitch:
+			h.detachFn()
+			if s, serr := tui.BeginScreen(f, out); serr == nil {
+				*stopScreen = s
+			}
+			return errSwitchModel{gpu: h.info.GPU, runtimeName: h.info.RuntimeName}
 		case tui.ActionDetach:
 			h.detachFn()
 			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabllm  |  Stop billing: colabllm stop\n", h.info.GPU, h.info.Model)
@@ -68,7 +83,7 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 			fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", h.info.GPU)
 			return nil
 		case tui.ActionChat:
-			if err := tui.ChatLoop(sessCtx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, onTPS); err != nil || sessCtx.Err() != nil {
+			if err := tui.ChatLoop(ctx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, onTPS); err != nil || ctx.Err() != nil {
 				h.deleteFn()
 				return err
 			}

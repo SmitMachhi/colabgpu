@@ -91,11 +91,11 @@ func TestE2EGatedPreflightAndBootToken(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := preflightModel(context.Background(), srv.Client(), srv.URL, "org/gated-gguf:Q4", "")
+	_, err := preflightModel(context.Background(), srv.Client(), srv.URL, "org/gated-gguf:Q4", "")
 	if err == nil || !strings.Contains(err.Error(), "accept its license") || !strings.Contains(err.Error(), "HF_TOKEN") {
 		t.Fatalf("expected gated preflight error, got %v", err)
 	}
-	if err := preflightModel(context.Background(), srv.Client(), srv.URL, "org/gated-gguf:Q4", "hf_test123"); err != nil {
+	if _, err := preflightModel(context.Background(), srv.Client(), srv.URL, "org/gated-gguf:Q4", "hf_test123"); err != nil {
 		t.Fatalf("preflight with token failed: %v", err)
 	}
 	if _, plain := colab.BuildBootCommand("org/gated-gguf", "", 0); strings.Contains(plain, "HF_TOKEN") {

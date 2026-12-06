@@ -1,4 +1,4 @@
-import collections, json, os, re, shutil, subprocess, sys, tarfile, threading, time
+import collections, contextlib, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -55,18 +55,14 @@ def download_file(url, dest, expected_bytes=0, token="", stage="download", idx=1
 
 def detect_hardware():
     vram_bytes, gpu_name, mem_avail = 0, "CPU", 0
-    try:
+    with contextlib.suppress(Exception):
         out = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], text=True).strip()
         if out:
             p = out.splitlines()[0].split(",")
             gpu_name, vram_bytes = p[0].strip(), int(float(p[1].strip())) * 1024 * 1024
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         with open("/proc/meminfo") as f:
             mem_avail = next((int(l.split()[1]) * 1024 for l in f if l.startswith("MemAvailable:")), 0)
-    except Exception:
-        pass
     mounts = [p for p in ("/content", "/tmp", "/root") if os.path.isdir(p)]
     best_mount = max(mounts, key=lambda p: shutil.disk_usage(p).free)
     free_disk = shutil.disk_usage(best_mount).free
@@ -113,7 +109,19 @@ def ensure_llama_server(mount):
     os.chmod(srv, 0o755)
     return srv, libs
 
-def pick_gguf_group(repo, quant_filter, hf_token=""):
+PID_FILE = "/tmp/colabllm_llama.pid"
+
+def stop_existing_server(port):
+    killed = subprocess.call(["pkill", "-f", f"llama-server.*--port {port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+    with contextlib.suppress(OSError, ValueError):
+        os.kill(int(pathlib.Path(PID_FILE).read_text().strip()), signal.SIGTERM)
+        killed = True
+    with contextlib.suppress(OSError):
+        os.remove(PID_FILE)
+    if killed:
+        time.sleep(0.5)
+
+def pick_gguf_group(repo, quant_filter, vram_bytes=0, hf_token=""):
     meta = http_json(f"https://huggingface.co/api/models/{repo}?blobs=true", hf_token)
     groups = collections.defaultdict(list)
     for s in meta.get("siblings", []):
@@ -127,19 +135,45 @@ def pick_gguf_group(repo, quant_filter, hf_token=""):
     if not groups:
         print(f"COLABLLM_FATAL: no matching GGUF files in {repo}", flush=True)
         sys.exit(2)
+    gsize = lambda k: sum(x[1] for x in groups[k])
+    best = min(groups.keys(), key=gsize)
     if not quant_filter and len(groups) > 1:
-        q4 = {k: v for k, v in groups.items() if "q4" in k.lower()}
-        groups = q4 or groups
-    best = min(groups.keys(), key=lambda k: sum(x[1] for x in groups[k]))
+        fit = [k for k in groups if vram_bytes > 0 and gsize(k) <= vram_bytes * 0.80]
+        q4 = [k for k in groups if "q4" in k.lower()]
+        best = max(fit, key=gsize) if fit else min(q4 or groups.keys(), key=gsize)
     files = sorted(groups[best])
-    return files, sum(x[1] for x in files)
+    return files, gsize(best)
+
+def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_bytes, env):
+    emit("load", detail="Loading model weights into GPU...")
+    base = [srv, "-m", model_path, "--alias", repo, "--host", "127.0.0.1", "--port", str(port), "--jinja"]
+    profiles = [["-ngl", "999", "-c", str(ctx_len)], ["-ngl", "999", "-c", "8192"], ["-ngl", "999", "-c", "4096"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "4096"], ["-ngl", "0", "-c", "4096"]]
+    rc, tail = 1, collections.deque(maxlen=40)
+    for idx, extra in enumerate(profiles):
+        if idx > 0:
+            emit("load", detail=f"Retrying lighter GPU offload ({idx+1}/{len(profiles)})...")
+        t0, _ = time.monotonic(), tail.clear()
+        proc = subprocess.Popen(base + extra, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        with contextlib.suppress(OSError):
+            pathlib.Path(PID_FILE).write_text(str(proc.pid))
+        for line in proc.stdout:
+            tail.append(line.rstrip())
+        rc = proc.wait()
+        if rc == 0 or (time.monotonic() - t0) >= 90 or idx == len(profiles) - 1:
+            break
+    if rc != 0:
+        if tail:
+            print("\n".join(tail), flush=True)
+        print(f"COLABLLM_FATAL: llama-server exited {rc}", flush=True)
+        sys.exit(rc)
 
 def main():
     repo_arg, ctx_len, port = sys.argv[1].strip().strip("'\""), int(sys.argv[2]), int(sys.argv[3])
     repo, quant = (repo_arg.split(":", 1) + [""])[:2]
     hf_token = os.environ.get("HF_TOKEN", "").strip()
+    stop_existing_server(port)
     vram_bytes, mem_avail, mount, free_disk = detect_hardware()
-    files, total_size = pick_gguf_group(repo, quant, hf_token)
+    files, total_size = pick_gguf_group(repo, quant, vram_bytes, hf_token)
     emit("select", file=files[0][0], total=total_size, of=len(files))
     if total_size > free_disk - 2_000_000_000:
         print(f"COLABLLM_FATAL: GGUF size ({total_size/1e9:.1f} GB) exceeds VM disk ({free_disk/1e9:.1f} GB)", flush=True)
@@ -157,29 +191,8 @@ def main():
             emit("download", file=os.path.basename(fn), done=sz, total=sz, idx=idx, of=len(files))
             continue
         download_file(f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, sz, hf_token, "download", idx, len(files))
-    env = os.environ.copy()
-    if libs:
-        env["LD_LIBRARY_PATH"] = ":".join(libs) + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
-    emit("load", detail="Loading model weights into GPU...")
-    base = [srv, "-m", local_files[0], "--alias", repo, "--host", "127.0.0.1", "--port", str(port), "--jinja"]
-    profiles = [["-ngl", "999", "-c", str(ctx_len)], ["-ngl", "999", "-c", "8192"], ["-ngl", "999", "-c", "4096"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "4096"], ["-ngl", "0", "-c", "4096"]]
-    rc, tail = 1, collections.deque(maxlen=40)
-    for idx, extra in enumerate(profiles):
-        if idx > 0:
-            emit("load", detail=f"Retrying lighter GPU offload ({idx+1}/{len(profiles)})...")
-        t0 = time.monotonic()
-        tail.clear()
-        proc = subprocess.Popen(base + extra, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        for line in proc.stdout:
-            tail.append(line.rstrip())
-        rc = proc.wait()
-        if rc == 0 or (time.monotonic() - t0) >= 90 or idx == len(profiles) - 1:
-            break
-    if rc != 0:
-        for t in tail:
-            print(t, flush=True)
-        print(f"COLABLLM_FATAL: llama-server exited {rc}", flush=True)
-        sys.exit(rc)
+    env = {**os.environ, **({"LD_LIBRARY_PATH": ":".join(libs) + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")} if libs else {})}
+    start_llama_server(srv, local_files[0], repo, ctx_len, port, total_size, vram_bytes, env)
 
 if __name__ == "__main__":
     main()

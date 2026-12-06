@@ -30,6 +30,8 @@ type ProxyInfo struct {
 	PQCGroup        string    `json:"pqc_group,omitempty"`
 	UseSubpathProxy bool      `json:"use_subpath_proxy,omitempty"`
 	LastTPS         float64   `json:"last_tps,omitempty"`
+	Balance         float64   `json:"ccu_balance,omitempty"`
+	BurnRate        float64   `json:"ccu_burn_rate,omitempty"`
 	StartedAt       time.Time `json:"started_at"`
 }
 

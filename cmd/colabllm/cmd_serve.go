@@ -13,6 +13,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/opencode"
+	"github.com/SmitMachhi/colabllm/internal/tui"
 )
 
 func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
@@ -69,6 +70,9 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, withOC bool) err
 	}
 	fmt.Fprintf(w, "\n  READY %s on %s (%s)\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  TLS:      TLS 1.3 · %s\n",
 		info.Model, info.GPU, info.Shape, info.BaseURL, info.APIKey, info.CACertPath, info.PQCGroup)
+	if cost := tui.FormatCostLine(info.Balance, info.BurnRate); cost != "" {
+		fmt.Fprintf(w, "  Cost:     %s\n", cost)
+	}
 	if ocPath != "" {
 		fmt.Fprintf(w, "  OpenCode: %s (%s)\n", ocPath, opencode.CAEnvCommand(info.CACertPath))
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/hf"
 )
@@ -111,6 +112,7 @@ func attachLiveRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *co
 		Model: opts.model, RemoteModel: opts.model, GPU: gpu, Shape: shape,
 		RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),
 	}
+	fillLiveCCU(ctx, cl, &info)
 	info, err := colab.StartProxy(ctx, cl, rt, info, auth.DefaultDir(), opts.port, opts.idle, opts.ttl, cancelAll)
 	if err != nil {
 		return runtimeHandles{}, err
@@ -118,17 +120,28 @@ func attachLiveRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *co
 	return makeRuntimeHandles(cl, cancelAll, info, true), nil
 }
 
-func preflightModel(ctx context.Context, client *http.Client, apiURL, modelID, hfToken string) error {
+func preflightModel(ctx context.Context, client *http.Client, apiURL, modelID, hfToken string) (catalog.ModelFit, error) {
 	repo := modelID
 	if i := strings.Index(repo, ":"); i > 0 {
 		repo = repo[:i]
 	}
 	fit, err := hf.FetchRepo(ctx, client, apiURL, repo, "", nil)
 	if err != nil {
-		return fmt.Errorf("check %s: %w", repo, err)
+		return catalog.ModelFit{}, fmt.Errorf("check %s: %w", repo, err)
 	}
 	if fit.Model.Gated && strings.TrimSpace(hfToken) == "" {
-		return fmt.Errorf("%s is gated on Hugging Face: accept its license at https://huggingface.co/%s and set HF_TOKEN", fit.Model.ID, fit.Model.ID)
+		return catalog.ModelFit{}, fmt.Errorf("%s is gated on Hugging Face: accept its license at https://huggingface.co/%s and set HF_TOKEN", fit.Model.ID, fit.Model.ID)
 	}
-	return nil
+	return fit, nil
+}
+
+func fillLiveCCU(ctx context.Context, cl *colab.Client, info *colab.ProxyInfo) {
+	if cl == nil {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if ccu, err := cl.FetchCCUInfo(cctx); err == nil && ccu != nil {
+		info.Balance, info.BurnRate = ccu.CurrentBalance, ccu.ConsumptionRateHourly
+	}
 }
