@@ -95,8 +95,8 @@ func TestE2EResumeAndDetachProof(t *testing.T) {
 	var step1, step3 bytes.Buffer
 	tui.RenderStepGPU(&step1, sum, 0, "", nil)
 	tui.RenderDeployed(&step3, h.info, 0, "", "")
-	if !strings.Contains(step1.String(), "Resume T4") || !strings.Contains(step1.String(), "16 GB VRAM") {
-		t.Fatalf("Step 1 must show Resume first & all GPUs:\n%s", step1.String())
+	if !strings.Contains(step1.String(), "Resume T4") || !strings.Contains(step1.String(), "16 GB") || !strings.Contains(step1.String(), "█") {
+		t.Fatalf("Step 1 must show Resume first & all GPUs with capacity bars:\n%s", step1.String())
 	}
 	if !strings.Contains(step3.String(), "Close app & keep GPU warm") || !strings.Contains(step3.String(), "Stop & delete GPU") {
 		t.Fatalf("Step 3 missing detach/stop options:\n%s", step3.String())

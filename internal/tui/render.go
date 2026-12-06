@@ -35,18 +35,19 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
+	maxVRAM := maxEligibleVRAM(sum.EligibleGPUs)
 	for i, c := range BuildStep1Choices(sum) {
 		ptr := "  "
 		if i == cursor {
 			ptr = "\x1b[36m> \x1b[0m"
 		}
-		fmt.Fprintf(&b, "  %s%s\n", ptr, formatStep1Row(sum, c, busy))
+		fmt.Fprintf(&b, "  %s%s\n", ptr, formatStep1Row(sum, c, busy, maxVRAM))
 	}
 	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc quit\n")
 	flushInteractiveFrame(w, b.String())
 }
 
-func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool) string {
+func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool, maxVRAM int) string {
 	switch c.Kind {
 	case "resume":
 		return fmt.Sprintf("\x1b[32m●\x1b[0m Resume %-6s · %s", c.GPU, truncName(c.Model, 34))
@@ -55,17 +56,17 @@ func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool) str
 	case "auto":
 		return "Auto (best available GPU)"
 	default:
-		hi, vram, tag := "", "", ""
+		hi, bar, tag := "", "", ""
 		if hasHighMem(sum.Specs, c.GPU) {
 			hi = " High-RAM"
 		}
 		if gb := catalog.ChipVRAMGB(c.GPU); gb > 0 {
-			vram = fmt.Sprintf("  (%d GB VRAM)", gb)
+			bar = formatGPUCapacityBar(gb, maxVRAM)
 		}
 		if busy[c.GPU] {
 			tag = "  \x1b[33m(busy)\x1b[0m"
 		}
-		return fmt.Sprintf("%-16s%s%s", c.GPU+hi, vram, tag)
+		return fmt.Sprintf("%-14s %s%s", c.GPU+hi, bar, tag)
 	}
 }
 
@@ -91,23 +92,32 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 	fmt.Fprintln(w, `  Run "colabllm" for the 3-step interactive setup, or "colabllm <hf-repo> --serve".`)
 }
 
-// RenderDeployed draws Step 3 of 3: live PQC HTTPS credentials + 5-action menu.
+// RenderDeployed draws Step 3 of 3: hairline credential card + 5-action menu.
 func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote, envCmd string) {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "\n  colabllm · %s on %s\n", info.Model, info.GPU)
+	b.WriteByte('\n')
 	pqc := info.PQCGroup
 	if pqc == "" {
 		pqc = "TLS 1.3"
 	}
-	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (TLS 1.3 · %s · ECDSA P-384)\n\n", pqc)
-	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n  Guard:     Auto-stop after 30m idle / 2h max\n", info.BaseURL, info.APIKey, info.CACertPath)
+	lines := []string{
+		"Base URL:  " + info.BaseURL,
+		"API Key:   " + info.APIKey,
+		"CA Cert:   " + info.CACertPath,
+		fmt.Sprintf("TLS:       TLS 1.3 · %s · ECDSA P-384 · 30m idle / 2h max", pqc),
+	}
 	if info.LastTPS > 0 {
-		fmt.Fprintf(&b, "  Speed:     %s\n", formatTPSBar(info.LastTPS))
+		sp := formatSparkline(info.TPSHistory)
+		if sp != "" {
+			sp += " "
+		}
+		lines = append(lines, "Speed:     "+sp+formatTPSBar(info.LastTPS))
 	}
-	if cost := FormatCostLine(info.Balance, info.BurnRate); cost != "" {
-		fmt.Fprintf(&b, "  Cost:      %s\n", cost)
+	if cost := formatCUFuel(info.Balance, info.BurnRate); cost != "" {
+		lines = append(lines, "Cost:      "+cost)
 	}
-	fmt.Fprintln(&b)
+	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), info.GPU), lines)
+	b.WriteByte('\n')
 	if openCodeNote != "" {
 		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
 	}

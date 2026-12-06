@@ -60,6 +60,10 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 	}
 	onTPS := func(tps float64) {
 		h.info.LastTPS = tps
+		h.info.TPSHistory = append(h.info.TPSHistory, tps)
+		if len(h.info.TPSHistory) > 12 {
+			h.info.TPSHistory = h.info.TPSHistory[len(h.info.TPSHistory)-12:]
+		}
 		catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
 	}
 	return runDeployedMenu(sessCtx, f, out, stopScreen, c, h, envCmd, onOC, onTPS)

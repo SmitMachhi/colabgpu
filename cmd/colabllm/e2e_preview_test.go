@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/hf"
 	"github.com/SmitMachhi/colabllm/internal/tui"
 )
@@ -53,17 +54,31 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 		t.Fatalf("T4 offload estimate invalid (%+v vs L4 %+v)", off, est)
 	}
 
-	var out bytes.Buffer
+	var out, offOut, step3 bytes.Buffer
 	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: eligible}
 	tui.RenderModelPreview(&out, sum, est, 0)
+	tui.RenderModelPreview(&offOut, sum, off, 0)
 	txt := out.String()
-	for _, want := range []string{"Performance preview", "Auto -> L4", "Q4_K_M · 14GB", "Est. Speed:", "First Token:", "Deploy on L4 now", "Pick a different GPU"} {
+	for _, want := range []string{"╭─", "╰─", "Performance preview", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Est. Speed:", "First Token:", "Deploy on L4 now", "Pick a different GPU"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("preview missing %q:\n%s", want, txt)
 		}
 	}
-	if strings.Contains(txt, "\x1b[2J") {
-		t.Fatal("preview emitted forbidden ESC[2J")
+	if !strings.Contains(offOut.String(), "CPU spill") || strings.Contains(txt, "\x1b[2J") {
+		t.Fatalf("offload preview or ESC[2J check failed:\n%s", offOut.String())
+	}
+	tui.RenderDeployed(&step3, colab.ProxyInfo{
+		Model: "m", GPU: "L4", BaseURL: "https://127.0.0.1:18100/v1", APIKey: "sk-123",
+		CACertPath: "ca.pem", LastTPS: 24.0, TPSHistory: []float64{12.0, 18.5, 24.0},
+		Balance: 1000.0, BurnRate: 12.3,
+	}, 0, "", "")
+	for _, want := range []string{"╭─", "╰─", "▁", "█", "Speed:", "Cost:", "12.3 CU/hr"} {
+		if !strings.Contains(step3.String(), want) {
+			t.Fatalf("Step 3 visual card missing %q:\n%s", want, step3.String())
+		}
+	}
+	if strings.Contains(step3.String(), "\x1b[2J") {
+		t.Fatal("Step 3 emitted forbidden ESC[2J")
 	}
 	var sink bytes.Buffer
 	if act := tui.ConfirmModelPreview(strings.NewReader("\r"), &sink, sum, est); act != tui.PreviewDeploy {

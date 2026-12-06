@@ -44,6 +44,7 @@ func ChatLoop(ctx context.Context, client *http.Client, baseURL, apiKey, model s
 	fmt.Fprintf(out, "\n  READY on %s (model: %s)\n  Type a prompt or /quit:\n\n", baseURL, model)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	var tpsHist []float64
 	for {
 		fmt.Fprint(out, "  > ")
 		if !sc.Scan() {
@@ -61,7 +62,14 @@ func ChatLoop(ctx context.Context, client *http.Client, baseURL, apiKey, model s
 		if err != nil {
 			fmt.Fprintf(out, "\n  error: %v\n", err)
 		} else if st.TPS > 0 || st.Tokens > 0 {
-			fmt.Fprintf(out, "\n%s\n", FormatTPSMeter(st))
+			if st.TPS > 0 {
+				tpsHist = append(tpsHist, st.TPS)
+			}
+			line := FormatTPSMeter(st)
+			if sp := formatSparkline(tpsHist); sp != "" {
+				line = "  " + sp + " " + strings.TrimPrefix(line, " ")
+			}
+			fmt.Fprintf(out, "\n%s\n", line)
 			if onTPS != nil && st.TPS > 0 {
 				onTPS(st.TPS)
 			}

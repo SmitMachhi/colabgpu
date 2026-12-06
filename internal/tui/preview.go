@@ -50,16 +50,16 @@ func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est ca
 	}
 }
 
-// RenderModelPreview draws hardware, quant size, fit grade, and approx TPS / First Token speed.
+// RenderModelPreview draws a crisp hairline card with VRAM fill gauge and TPS / First Token preview.
 func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimate, cursor int) {
 	var b bytes.Buffer
+	b.WriteByte('\n')
 	gpuHdr, _ := gpuHeader(sum)
 	if est.AutoPicked && est.TargetGPU != "" {
-		gpuHdr = fmt.Sprintf("Auto -> %s (%d GB VRAM)", est.TargetGPU, est.VRAMGB)
+		gpuHdr = fmt.Sprintf("Auto -> %s (%d GB)", est.TargetGPU, est.VRAMGB)
 	}
-	fmt.Fprintf(&b, "\n  colabllm · %s\n", gpuHdr)
-	fmt.Fprint(&b, "  Step 2 of 3 — Performance preview\n\n")
-	writePreviewMetrics(&b, est)
+	writeCardBox(&b, gpuHdr+" · Performance preview", previewCardLines(est))
+	b.WriteByte('\n')
 	deployLbl := "Deploy now"
 	if est.TargetGPU != "" {
 		deployLbl = fmt.Sprintf("Deploy on %s now", est.TargetGPU)
@@ -75,24 +75,22 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 	flushInteractiveFrame(w, b.String())
 }
 
-func writePreviewMetrics(b *bytes.Buffer, est catalog.PerfEstimate) {
+func previewCardLines(est catalog.PerfEstimate) []string {
 	badge, fitText := formatFitCell(catalog.ModelFit{Model: catalog.Model{Q4Bytes: est.ModelBytes}}, est.TargetGPU)
-	fmt.Fprintf(b, "  Model:       %s\n", truncName(est.ModelID, 56))
-	fmt.Fprintf(b, "  Quant:       %s · %s   %s %s\n", est.Quant, formatBytesGB(est.ModelBytes), badge, fitText)
-	hwNote := ""
-	if est.AutoPicked {
-		hwNote = "  \x1b[2m· auto-selected for best CU fit\x1b[0m"
+	lines := []string{
+		"Model:       " + truncName(est.ModelID, 52),
+		fmt.Sprintf("Quant:       %s · %s  %s %s", est.Quant, formatBytesGB(est.ModelBytes), badge, fitText),
+		"VRAM:        " + formatVRAMGauge(est.ModelBytes, est.VRAMGB),
 	}
-	fmt.Fprintf(b, "  Hardware:    %s (%d GB VRAM)%s\n\n", est.TargetGPU, est.VRAMGB, hwNote)
 	if est.MeasuredTPS > 0 {
-		fmt.Fprintf(b, "  Speed:       %s  \x1b[2m(measured)\x1b[0m\n", formatTPSBar(est.MeasuredTPS))
+		lines = append(lines, "Speed:       "+formatTPSBar(est.MeasuredTPS)+"  \x1b[2m(measured)\x1b[0m")
 	} else if est.EstTPS > 0 {
-		fmt.Fprintf(b, "  Est. Speed:  ~%s  \x1b[2m(approx)\x1b[0m\n", formatTPSBar(est.EstTPS))
+		lines = append(lines, "Est. Speed:  ~"+formatTPSBar(est.EstTPS))
 	}
 	if est.EstTTFT > 0 {
-		fmt.Fprintf(b, "  First Token: ~%s  \x1b[2m(approx · ~512-tok prompt)\x1b[0m\n", formatTTFT(est.EstTTFT))
+		lines = append(lines, fmt.Sprintf("First Token: ~%s  \x1b[2m(512-tok prompt)\x1b[0m", formatTTFT(est.EstTTFT)))
 	}
-	b.WriteByte('\n')
+	return lines
 }
 
 func formatTTFT(sec float64) string {
