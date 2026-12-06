@@ -57,7 +57,7 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: eligible}
 	tui.RenderModelPreview(&out, sum, est, 0)
 	txt := out.String()
-	for _, want := range []string{"Performance preview", "Auto -> L4", "Q4_K_M · 14GB", "Est. Speed:", "First Token:", "Deploy on L4 now"} {
+	for _, want := range []string{"Performance preview", "Auto -> L4", "Q4_K_M · 14GB", "Est. Speed:", "First Token:", "Deploy on L4 now", "Pick a different GPU"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("preview missing %q:\n%s", want, txt)
 		}
@@ -66,13 +66,24 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 		t.Fatal("preview emitted forbidden ESC[2J")
 	}
 	var sink bytes.Buffer
-	if dep, back, quit := tui.ConfirmModelPreview(strings.NewReader("\r"), &sink, sum, est); !dep || back || quit {
-		t.Fatalf("Confirm Enter = (%v, %v, %v)", dep, back, quit)
+	if act := tui.ConfirmModelPreview(strings.NewReader("\r"), &sink, sum, est); act != tui.PreviewDeploy {
+		t.Fatalf("Confirm Enter = %v, want PreviewDeploy", act)
 	}
-	if dep, back, quit := tui.ConfirmModelPreview(strings.NewReader("\x1b[B\r"), &sink, sum, est); dep || !back || quit {
-		t.Fatalf("Confirm Down+Enter = (%v, %v, %v)", dep, back, quit)
+	if act := tui.ConfirmModelPreview(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, &sink, sum, est); act != tui.PreviewPickGPU {
+		t.Fatalf("Confirm Down+Enter = %v, want PreviewPickGPU", act)
 	}
-	if dep, back, quit := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est); dep || !back || quit {
-		t.Fatalf("Confirm Esc = (%v, %v, %v)", dep, back, quit)
+	if act := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est); act != tui.PreviewEditModel {
+		t.Fatalf("Confirm Esc = %v, want PreviewEditModel", act)
 	}
+}
+
+type sliceReader struct{ chunks []string }
+
+func (s *sliceReader) Read(p []byte) (int, error) {
+	if len(s.chunks) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, s.chunks[0])
+	s.chunks = s.chunks[1:]
+	return n, nil
 }

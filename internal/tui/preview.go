@@ -9,25 +9,43 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 )
 
-// ConfirmModelPreview shows estimated hardware performance and waits for Deploy, Edit/Back, or Quit.
-func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate) (deploy, back, quit bool) {
+type PreviewAction int
+
+const (
+	PreviewDeploy PreviewAction = iota
+	PreviewPickGPU
+	PreviewEditModel
+	PreviewQuit
+)
+
+// ConfirmModelPreview shows estimated hardware performance and waits for Deploy, Pick GPU, Edit, or Quit.
+func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate) PreviewAction {
 	cursor, buf := 0, make([]byte, 32)
 	for {
 		RenderModelPreview(out, sum, est, cursor)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
-			return false, true, false
+			return PreviewEditModel
 		}
 		k, _ := DecodeInput(buf[:n])
 		switch k {
-		case KeyUp, KeyDown:
-			cursor = 1 - cursor
+		case KeyUp:
+			cursor = (cursor + 2) % 3
+		case KeyDown:
+			cursor = (cursor + 1) % 3
 		case KeyEnter:
-			return cursor == 0, cursor == 1, false
+			switch cursor {
+			case 0:
+				return PreviewDeploy
+			case 1:
+				return PreviewPickGPU
+			default:
+				return PreviewEditModel
+			}
 		case KeyEsc, KeyLeft:
-			return false, true, false
+			return PreviewEditModel
 		case KeyQuit:
-			return false, false, true
+			return PreviewQuit
 		}
 	}
 }
@@ -46,7 +64,7 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 	if est.TargetGPU != "" {
 		deployLbl = fmt.Sprintf("Deploy on %s now", est.TargetGPU)
 	}
-	for i, lbl := range []string{deployLbl, "Edit / pick a different model"} {
+	for i, lbl := range []string{deployLbl, "Pick a different GPU", "Edit / pick a different model"} {
 		ptr := "  "
 		if i == cursor {
 			ptr = "\x1b[36m> \x1b[0m"

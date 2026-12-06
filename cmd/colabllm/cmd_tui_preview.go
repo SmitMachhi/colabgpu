@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
@@ -20,7 +21,29 @@ type previewResult struct {
 	err   error
 }
 
-func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string) (deploy, quit bool, errMsg string) {
+func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string) (deploy bool, pickedGPU, pickedRT string, quit bool, errMsg string) {
+	for {
+		pr := fetchPreviewEstimate(ctx, out, sum, rawModel)
+		if pr.err != nil {
+			return false, "", "", false, pr.err.Error()
+		}
+		switch tui.ConfirmModelPreview(f, out, sum, pr.est) {
+		case tui.PreviewDeploy:
+			return true, sum.SelectedGPU, pickedRT, false, ""
+		case tui.PreviewPickGPU:
+			c, cancel, perr := tui.PickGPU(f, out, sum, 0, "Pick hardware for "+pr.est.ModelID, nil)
+			if perr == nil && !cancel {
+				sum.SelectedGPU, pickedRT = c.GPU, c.RuntimeName
+			}
+		case tui.PreviewEditModel:
+			return false, "", "", false, ""
+		case tui.PreviewQuit:
+			return false, "", "", true, ""
+		}
+	}
+}
+
+func fetchPreviewEstimate(ctx context.Context, out io.Writer, sum tui.ComputeSummary, rawModel string) previewResult {
 	ch := make(chan previewResult, 1)
 	go func() {
 		client, bench := auth.NewHTTPClient(12*time.Second), catalog.LoadBench(benchPath())
@@ -40,10 +63,17 @@ func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum 
 		est := catalog.EstimatePerf(fit.Model, sum.SelectedGPU, sum.EligibleGPUs, qLabel, qBytes, bench[fit.Model.ID+"@"+targetGPU])
 		ch <- previewResult{est: est}
 	}()
-	pr := waitWithSpinner(out, "Analyzing hardware fit", "Fetching GGUF quants & estimating speed for "+rawModel+"...", ch)
-	if pr.err != nil {
-		return false, false, pr.err.Error()
+	return waitWithSpinner(out, "Analyzing hardware fit", "Fetching GGUF quants & estimating speed for "+rawModel+"...", ch)
+}
+
+func cloneWithBench(src []catalog.ModelFit, sum tui.ComputeSummary) []catalog.ModelFit {
+	out := append([]catalog.ModelFit(nil), src...)
+	gpu := sum.SelectedGPU
+	if (gpu == "" || strings.EqualFold(gpu, "auto")) && len(sum.EligibleGPUs) > 0 {
+		gpu = sum.EligibleGPUs[0]
 	}
-	dep, _, q := tui.ConfirmModelPreview(f, out, sum, pr.est)
-	return dep, q, ""
+	if gpu != "" {
+		applyBenchGPU(out, gpu)
+	}
+	return out
 }

@@ -103,28 +103,25 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 	gpuNotice, pendingModel, switchGPU, switchRT := "", "", "", ""
 	opts := tui.BuildStep1Choices(sum)
 	for {
-		var choice tui.Step1Choice
-		if switchRT != "" {
-			choice = tui.Step1Choice{Kind: "reuse", GPU: switchGPU, RuntimeName: switchRT}
-			switchGPU, switchRT = "", ""
-		} else {
-			c, quit, err := tui.PickGPU(f, out, sum, firstAvailableChoice(opts, busy), gpuNotice, busy)
-			if err != nil || quit {
-				return err
-			}
-			choice = c
+		choice, quit, err := nextStep1Choice(f, out, sum, opts, busy, gpuNotice, switchGPU, switchRT)
+		switchGPU, switchRT = "", ""
+		if err != nil || quit {
+			return err
 		}
 		sum.SelectedGPU, gpuNotice = choice.GPU, ""
 		modelID := pendingModel
 		if choice.Kind == "resume" {
 			modelID = choice.Model
 		} else if modelID == "" {
-			m, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, store)
+			m, pg, pr, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, store)
 			if perr != nil || quitM {
 				return perr
 			}
 			if goBack {
 				continue
+			}
+			if pg != "" {
+				choice.GPU, choice.RuntimeName, sum.SelectedGPU = pg, pr, pg
 			}
 			modelID = m
 		}
@@ -140,6 +137,13 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 		busy[choice.GPU], pendingModel = true, modelID
 		gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
 	}
+}
+
+func nextStep1Choice(f *os.File, out io.Writer, sum tui.ComputeSummary, opts []tui.Step1Choice, busy map[string]bool, notice, switchGPU, switchRT string) (tui.Step1Choice, bool, error) {
+	if switchRT != "" {
+		return tui.Step1Choice{Kind: "reuse", GPU: switchGPU, RuntimeName: switchRT}, false, nil
+	}
+	return tui.PickGPU(f, out, sum, firstAvailableChoice(opts, busy), notice, busy)
 }
 
 func firstAvailableChoice(opts []tui.Step1Choice, busy map[string]bool) int {

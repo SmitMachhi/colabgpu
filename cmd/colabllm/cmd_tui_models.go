@@ -97,7 +97,7 @@ func waitCategoryInPlace(f *os.File, out io.Writer, sum tui.ComputeSummary, stor
 	}
 }
 
-func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore) (modelID string, goBack, quit bool, err error) {
+func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore) (modelID, pickedGPU, pickedRT string, goBack, quit bool, err error) {
 	cats, activeIdx, notice, searchLabel := hf.Categories(), 0, "", ""
 	sum.Categories = categoryLabels()
 	var customFits []catalog.ModelFit
@@ -115,7 +115,7 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 		}
 		pick, merr := tui.PickModel(f, out, sum, fits, searchLabel, notice)
 		if merr != nil || pick.GoBack || pick.Quit {
-			return "", pick.GoBack, pick.Quit, merr
+			return "", "", "", pick.GoBack, pick.Quit, merr
 		}
 		if pick.CatDelta != 0 {
 			activeIdx = (activeIdx + pick.CatDelta + len(cats)) % len(cats)
@@ -124,9 +124,9 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 		}
 		if !pick.OpenManual {
 			if searchLabel != "" {
-				dep, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, pick.ModelID)
+				dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, pick.ModelID)
 				if qm {
-					return "", false, true, nil
+					return "", "", "", false, true, nil
 				}
 				if errMsg != "" {
 					notice = errMsg
@@ -135,15 +135,16 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 				if !dep {
 					continue
 				}
+				return pick.ModelID, pg, pr, false, false, nil
 			}
-			return pick.ModelID, false, false, nil
+			return pick.ModelID, "", "", false, false, nil
 		}
-		id, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
+		id, pg, pr, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
 		if qm {
-			return "", false, true, nil
+			return "", "", "", false, true, nil
 		}
 		if id != "" {
-			return id, false, false, nil
+			return id, pg, pr, false, false, nil
 		}
 		if len(found) > 0 {
 			customFits, searchLabel, notice = found, qLabel, ""
@@ -151,38 +152,26 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 	}
 }
 
-func cloneWithBench(src []catalog.ModelFit, sum tui.ComputeSummary) []catalog.ModelFit {
-	out := append([]catalog.ModelFit(nil), src...)
-	gpu := sum.SelectedGPU
-	if (gpu == "" || strings.EqualFold(gpu, "auto")) && len(sum.EligibleGPUs) > 0 {
-		gpu = sum.EligibleGPUs[0]
-	}
-	if gpu != "" {
-		applyBenchGPU(out, gpu)
-	}
-	return out
-}
-
-func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, seed string) (modelID string, found []catalog.ModelFit, label string, quit bool) {
+func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, seed string) (modelID, gpu, rt string, found []catalog.ModelFit, label string, quit bool) {
 	val, notice := seed, ""
 	for {
 		entered, back, q := tui.PromptManualGGUF(f, out, sum, val, notice)
 		if q || back {
-			return "", nil, "", q
+			return "", "", "", nil, "", q
 		}
 		val = entered
 		norm := hf.NormalizeRepoInput(entered)
 		if strings.Contains(norm, "/") {
-			dep, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, norm)
+			dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, norm)
 			if qm {
-				return "", nil, "", true
+				return "", "", "", nil, "", true
 			}
 			if errMsg != "" {
 				notice = errMsg
 				continue
 			}
 			if dep {
-				return norm, nil, "", false
+				return norm, pg, pr, nil, "", false
 			}
 			notice = ""
 			continue
@@ -193,7 +182,7 @@ func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.C
 		} else if len(hr.fits) == 0 {
 			notice = fmt.Sprintf("No GGUF models matched %q — try another keyword or org/repo", entered)
 		} else {
-			return "", hr.fits, entered, false
+			return "", "", "", hr.fits, entered, false
 		}
 	}
 }
