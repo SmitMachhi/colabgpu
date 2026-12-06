@@ -18,6 +18,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/harness"
 	"github.com/SmitMachhi/colabllm/internal/hf"
+	"github.com/SmitMachhi/colabllm/internal/opencode"
 )
 
 func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
@@ -153,7 +154,10 @@ func printDaemonReady(w io.Writer, info colab.ProxyInfo, idle time.Duration, har
 	fmt.Fprintf(w, "\n  LAZY DAEMON READY · %s (0 CU/hr until first prompt)\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  Sleep:    after %s idle (hot-swaps models on request)\n",
 		info.Model, info.BaseURL, info.APIKey, info.CACertPath, idle)
 	for _, r := range harnesses {
-		fmt.Fprintf(w, "  Tool %-8s %s\n", r.Tool+":", r.Path)
+		fmt.Fprintf(w, "  Tool %-9s %s\n", r.Tool+":", r.Path)
+	}
+	if len(harnesses) > 0 {
+		fmt.Fprintf(w, "  Trust CA: %s\n", opencode.CAEnvCommand(info.CACertPath))
 	}
 	fmt.Fprintln(w, "  (Ctrl+C or `colabgpu stop` to shut down)")
 }

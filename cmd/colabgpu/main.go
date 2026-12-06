@@ -54,6 +54,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		return nil
 	case "login":
 		return cmdLogin(ctx, args[1:], in, out)
+	case "logout":
+		return cmdLogout(args[1:], out)
 	case "status":
 		return cmdLS(ctx, args[1:], out)
 	case "stop":
@@ -79,7 +81,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  colabgpu daemon [hf-repo]             Always-on PQC daemon (0 CU until first prompt)")
 	fmt.Fprintln(w, "  colabgpu status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")
 	fmt.Fprintln(w, "  colabgpu stop                         Stop local PQC API and delete active Colab GPU")
-	fmt.Fprintln(w, "  colabgpu login | skill install        Google OAuth setup or agent SKILL.md install")
+	fmt.Fprintln(w, "  colabgpu login | logout | skill       Google OAuth setup, sign out, or agent SKILL.md install")
 }
 
 func authConfig(oauthPath, project string, timeout time.Duration) auth.Config {

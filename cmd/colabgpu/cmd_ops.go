@@ -61,6 +61,28 @@ func printOAuthSetup(out io.Writer, destPath string) {
 	fmt.Fprintln(out, "  3. Set OAuth External + Desktop client JSON -> save as oauth.json")
 }
 
+func cmdLogout(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("logout", flag.ContinueOnError)
+	all := fs.Bool("all", false, "Also remove cached oauth.json client config")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	removed, err := auth.Logout(*all)
+	if err != nil {
+		return err
+	}
+	if len(removed) == 0 {
+		fmt.Fprintln(out, "Already logged out.")
+		return nil
+	}
+	fmt.Fprintf(out, "Logged out (removed %d file(s)):\n", len(removed))
+	for _, p := range removed {
+		fmt.Fprintf(out, "  %s\n", p)
+	}
+	fmt.Fprintln(out, "Run \"colabgpu login\" to sign in again.")
+	return nil
+}
+
 func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("stop", flag.ContinueOnError)
 	port := fs.Int("port", 18100, "Local proxy port to signal")

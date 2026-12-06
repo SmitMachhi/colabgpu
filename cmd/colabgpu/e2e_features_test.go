@@ -219,3 +219,36 @@ func TestE2EAgentHarnessConfigs(t *testing.T) {
 		}
 	}
 }
+
+func TestE2ELogoutClearsTokenAndOAuth(t *testing.T) {
+	cli := buildCLI(t)
+	tokPath := filepath.Join(cli.stateDir(), "token.json")
+	oauthPath := filepath.Join(cli.stateDir(), "oauth.json")
+	if err := os.MkdirAll(cli.stateDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tokPath, []byte(`{"access_token":"x"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oauthPath, []byte(`{"installed":{"client_id":"c"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := cli.run("", "logout"); code != 0 || !strings.Contains(out, "Logged out") {
+		t.Fatalf("logout = (%d, %q)", code, out)
+	}
+	if _, err := os.Stat(tokPath); !os.IsNotExist(err) {
+		t.Fatalf("expected token.json removed, err=%v", err)
+	}
+	if _, err := os.Stat(oauthPath); err != nil {
+		t.Fatalf("expected oauth.json preserved on plain logout, err=%v", err)
+	}
+	if out, code := cli.run("", "logout", "--all"); code != 0 || !strings.Contains(out, "Logged out") {
+		t.Fatalf("logout --all = (%d, %q)", code, out)
+	}
+	if _, err := os.Stat(oauthPath); !os.IsNotExist(err) {
+		t.Fatalf("expected oauth.json removed with --all, err=%v", err)
+	}
+	if out, code := cli.run("", "logout"); code != 0 || !strings.Contains(out, "Already logged out") {
+		t.Fatalf("idempotent logout = (%d, %q)", code, out)
+	}
+}

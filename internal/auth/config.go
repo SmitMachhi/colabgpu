@@ -41,6 +41,26 @@ func legacyPath(name string) string {
 	return filepath.Join(base, "colabllm", name)
 }
 
+// Logout removes cached Google Colab tokens (and optionally oauth.json) from current and legacy config dirs.
+func Logout(removeOAuth bool) ([]string, error) {
+	targets := []string{defaultTokenPath(), legacyPath("token.json")}
+	if removeOAuth {
+		targets = append(targets, DefaultOAuthPath(), legacyPath("oauth.json"))
+	}
+	var removed []string
+	for _, p := range targets {
+		if p == "" {
+			continue
+		}
+		if err := os.Remove(p); err == nil {
+			removed = append(removed, p)
+		} else if !os.IsNotExist(err) {
+			return removed, err
+		}
+	}
+	return removed, nil
+}
+
 func readTokenFile(path string) ([]byte, error) {
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) && path == defaultTokenPath() {
