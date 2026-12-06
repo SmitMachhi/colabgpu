@@ -36,7 +36,7 @@ func RenderLoading(w io.Writer, title, detail string, tick int) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "\n  colabllm · %s\n\n", title)
 	fmt.Fprintf(&b, "  %s  %s\n", pulseBar(tick, 18), detail)
-	fmt.Fprint(&b, "\n  Ctrl+C to cancel\n")
+	fmt.Fprint(&b, "\n  \x1b[2mCtrl+C to cancel\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 
@@ -50,24 +50,30 @@ func RenderDeploy(w io.Writer, d DeployView) {
 	elapsed := time.Since(d.StartedAt).Truncate(time.Second)
 	fmt.Fprintf(&b, "\n  colabllm · Deploying %s on %s · %s\n\n", truncName(d.Model, 34), gpuLabel, formatElapsed(elapsed))
 	if d.VMHW != "" {
-		fmt.Fprintf(&b, "  %s\n\n", d.VMHW)
+		fmt.Fprintf(&b, "  \x1b[2m%s\x1b[0m\n\n", d.VMHW)
 	}
-	spin := []string{"|", "/", "-", "\\"}[d.Tick%4]
+	spin := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}[d.Tick%10]
 	for i, lbl := range deployStages {
-		mark := " "
-		if i < d.Step {
-			mark = "\x1b[32mx\x1b[0m"
-		} else if i == d.Step {
-			mark = "\x1b[36m" + spin + "\x1b[0m"
+		switch {
+		case i < d.Step:
+			fmt.Fprintf(&b, "  \x1b[32m✓\x1b[0m  %s\n", lbl)
+		case i == d.Step:
+			fmt.Fprintf(&b, "  \x1b[36m%s\x1b[0m  \x1b[1m%s\x1b[0m\n", spin, lbl)
+		default:
+			fmt.Fprintf(&b, "  \x1b[2m·  %s\x1b[0m\n", lbl)
 		}
-		fmt.Fprintf(&b, "  [%s] %s\n", mark, lbl)
 	}
 	fmt.Fprintln(&b)
 	writeTransferBar(&b, d)
 	if d.Note != "" {
-		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n", truncName(d.Note, 74))
+		clr := "\x1b[2m"
+		low := strings.ToLower(d.Note)
+		if strings.Contains(low, "busy") || strings.Contains(low, "failed") || strings.Contains(low, "retry") {
+			clr = "\x1b[33m"
+		}
+		fmt.Fprintf(&b, "  %s%s\x1b[0m\n", clr, truncName(d.Note, 74))
 	}
-	fmt.Fprint(&b, "\n  Esc / Ctrl+C to cancel & free GPU\n")
+	fmt.Fprint(&b, "\n  \x1b[2mEsc / Ctrl+C to cancel & free GPU\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 
@@ -106,7 +112,7 @@ func formatBar(done, total int64, width int) string {
 			fill = width
 		}
 	}
-	return "[" + strings.Repeat("█", fill) + strings.Repeat("░", width-fill) + "]"
+	return thinRail(fill, width, "\x1b[36m")
 }
 
 // FormatETA formats remaining transfer time from byte rate, or "--" if unknown.
@@ -119,7 +125,8 @@ func formatETA(done, total, bps int64) string {
 }
 
 func pulseBar(tick, width int) string {
-	span := width - 4
+	const seg = 4
+	span := width - seg
 	if span < 1 {
 		span = 1
 	}
@@ -127,7 +134,7 @@ func pulseBar(tick, width int) string {
 	if pos >= span {
 		pos = (span * 2) - pos
 	}
-	return "[" + strings.Repeat(" ", pos) + "====" + strings.Repeat(" ", width-4-pos) + "]"
+	return "\x1b[2m" + strings.Repeat("─", pos) + "\x1b[0m\x1b[36m" + strings.Repeat("━", seg) + "\x1b[0m\x1b[2m" + strings.Repeat("─", width-seg-pos) + "\x1b[0m"
 }
 
 func writeRunning(w io.Writer, running []colab.RunningRuntime) {

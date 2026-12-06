@@ -36,7 +36,7 @@ func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
 	var loadOut bytes.Buffer
 	tui.RenderLoading(&loadOut, "Connecting to Google Colab", "Checking live GPU stock...", 2)
 	sLoad := loadOut.String()
-	if !strings.Contains(sLoad, "\x1b[?2026h\x1b[H") || strings.Contains(sLoad, "\x1b[2J") || !strings.Contains(sLoad, "====") {
+	if !strings.Contains(sLoad, "\x1b[?2026h\x1b[H") || strings.Contains(sLoad, "\x1b[2J") || !strings.Contains(sLoad, "━━━━") {
 		t.Fatalf("RenderLoading bad frame: %q", sLoad)
 	}
 

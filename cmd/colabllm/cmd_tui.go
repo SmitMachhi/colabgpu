@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
@@ -134,8 +135,13 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 		if !errors.Is(derr, errGPUBusy) {
 			return derr
 		}
-		busy[choice.GPU], pendingModel = true, modelID
-		gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
+		if strings.EqualFold(choice.GPU, "auto") {
+			pendingModel = modelID
+			gpuNotice = "All GPUs are busy on Colab — retry or pick one"
+		} else {
+			busy[choice.GPU], pendingModel = true, modelID
+			gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
+		}
 	}
 }
 

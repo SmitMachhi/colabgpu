@@ -11,7 +11,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/hf"
 )
 
-const step2Footer = "\n  Up/Down · Tab/→ category · Enter select · Left back · Esc quit\n"
+const step2Footer = "\n  \x1b[2mUp/Down · Tab/→ category · Enter select · Left back · Esc quit\x1b[0m\n"
 
 // RenderStepModel draws Step 2 of 3: [Enter Manually] + up to 4 live models (max 5 visible rows).
 func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, searchLabel, notice string, cursor int) {
@@ -24,7 +24,7 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, s
 			ptr = "\x1b[36m> \x1b[0m"
 		}
 		if idx == 0 {
-			fmt.Fprintf(&b, "  %s\x1b[36m[Enter Manually]\x1b[0m  Paste HF GGUF URL, org/repo, or search\n", ptr)
+			fmt.Fprintf(&b, "  %s\x1b[36m+\x1b[0m \x1b[1mEnter manually\x1b[0m  \x1b[2mPaste HF link, org/repo, or search\x1b[0m\n", ptr)
 			continue
 		}
 		formatModelRow(&b, ptr, gradeGPU, fits[idx-1])
@@ -45,7 +45,7 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, s
 func RenderStepModelLoading(w io.Writer, sum ComputeSummary, tick int) {
 	var b bytes.Buffer
 	writeStep2Chrome(&b, sum, "", "", -1, -1)
-	fmt.Fprint(&b, "  \x1b[36m> \x1b[0m\x1b[36m[Enter Manually]\x1b[0m  Paste HF GGUF URL, org/repo, or search\n")
+	fmt.Fprint(&b, "  \x1b[36m> \x1b[0m\x1b[36m+\x1b[0m \x1b[1mEnter manually\x1b[0m  \x1b[2mPaste HF link, org/repo, or search\x1b[0m\n")
 	for row := 0; row < 4; row++ {
 		b.WriteString(formatSkeletonRow(row, tick))
 	}
@@ -113,18 +113,18 @@ func RenderManualGGUF(w io.Writer, sum ComputeSummary, input, notice string) {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
 	writeManualPreview(&b, input)
-	fmt.Fprint(&b, "\n  Enter verify & continue · Ctrl+U clear · Esc back to models\n")
+	fmt.Fprint(&b, "\n  \x1b[2mEnter verify & continue · Ctrl+U clear · Esc back to models\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 
 func writeManualPreview(w io.Writer, input string) {
 	trimmed := strings.TrimSpace(input)
 	if trimmed == "" {
-		fmt.Fprint(w, "  Accepted formats:\n")
+		fmt.Fprint(w, "  \x1b[2mAccepted formats:\n")
 		fmt.Fprint(w, "    · https://huggingface.co/unsloth/Qwen3.8-27B-GGUF\n")
 		fmt.Fprint(w, "    · unsloth/Qwen3.8-27B-GGUF\n")
 		fmt.Fprint(w, "    · unsloth/Qwen3.8-27B-GGUF:Q4_K_M   (pin exact quant)\n")
-		fmt.Fprint(w, "    · deepseek                           (search Hugging Face)\n")
+		fmt.Fprint(w, "    · deepseek                           (search Hugging Face)\x1b[0m\n")
 		return
 	}
 	norm := hf.NormalizeRepoInput(trimmed)

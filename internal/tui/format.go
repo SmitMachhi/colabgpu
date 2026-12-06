@@ -100,12 +100,12 @@ func formatCategoryTabs(categories []string, active, cursor, total int) string {
 	var parts []string
 	for i, c := range categories {
 		if i == active {
-			parts = append(parts, "\x1b[1;30;46m "+c+" \x1b[0m")
+			parts = append(parts, "\x1b[1;4;97m"+c+"\x1b[0m")
 		} else {
-			parts = append(parts, "\x1b[2m "+c+" \x1b[0m")
+			parts = append(parts, "\x1b[2m"+c+"\x1b[0m")
 		}
 	}
-	line := "\x1b[2m◀\x1b[0m " + strings.Join(parts, " ") + " \x1b[2m▶\x1b[0m"
+	line := "  " + strings.Join(parts, "   ")
 	switch {
 	case total < 0:
 		return line + "  \x1b[36mloading...\x1b[0m"
@@ -123,17 +123,16 @@ func formatCategoryTabs(categories []string, active, cursor, total int) string {
 }
 
 func formatSkeletonRow(row, tick int) string {
-	glyphs := []string{"░", "▒", "▓", "▒"}
 	pos := (tick + row*2) % 24
 	var name strings.Builder
 	for i := 0; i < 28; i++ {
-		if i >= pos && i < pos+5 {
-			name.WriteString("\x1b[36m" + glyphs[(i-pos)%len(glyphs)] + "\x1b[0m")
+		if i >= pos && i < pos+4 {
+			name.WriteString("\x1b[36m━\x1b[0m")
 		} else {
-			name.WriteString("\x1b[2m░\x1b[0m")
+			name.WriteString("\x1b[2m─\x1b[0m")
 		}
 	}
-	return fmt.Sprintf("  \x1b[2m·\x1b[0m %s       \x1b[2m░░░░   ░░░░░\x1b[0m\n", name.String())
+	return fmt.Sprintf("  \x1b[2m·\x1b[0m %s       \x1b[2m────   ─────\x1b[0m\n", name.String())
 }
 
 func gpuHeader(sum ComputeSummary) (hdr, gradeGPU string) {

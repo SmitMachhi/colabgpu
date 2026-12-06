@@ -71,7 +71,7 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
 	}
-	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc back\n")
+	fmt.Fprint(&b, "\n  \x1b[2mUp/Down · Enter · Esc back\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 

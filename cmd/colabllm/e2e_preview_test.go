@@ -72,7 +72,7 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 		CACertPath: "ca.pem", LastTPS: 24.0, TPSHistory: []float64{12.0, 18.5, 24.0},
 		Balance: 1000.0, BurnRate: 12.3,
 	}, 0, "", "")
-	for _, want := range []string{"╭─", "╰─", "▁", "█", "Speed:", "Cost:", "12.3 CU/hr"} {
+	for _, want := range []string{"╭─", "╰─", "▁", "━", "Speed:", "Cost:", "12.3 CU/hr"} {
 		if !strings.Contains(step3.String(), want) {
 			t.Fatalf("Step 3 visual card missing %q:\n%s", want, step3.String())
 		}

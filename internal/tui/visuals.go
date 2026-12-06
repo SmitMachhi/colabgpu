@@ -33,15 +33,14 @@ func formatGPUCapacityBar(vramGB, maxVRAM int) string {
 	if fill > width {
 		fill = width
 	}
-	return fmt.Sprintf("\x1b[36m%s\x1b[0m\x1b[2m%s\x1b[0m  %2d GB",
-		strings.Repeat("█", fill), strings.Repeat("░", width-fill), vramGB)
+	return fmt.Sprintf("%s  %2d GB", thinRail(fill, width, "\x1b[36m"), vramGB)
 }
 
 func formatVRAMGauge(modelBytes int64, vramGB int) string {
 	if vramGB <= 0 || modelBytes <= 0 {
 		return "-"
 	}
-	const width = 16
+	const width = 14
 	sizeGB := float64(modelBytes) / 1e9
 	if sizeGB <= float64(vramGB)*0.85 {
 		fill := int(math.Round((sizeGB / float64(vramGB)) * width))
@@ -52,12 +51,12 @@ func formatVRAMGauge(modelBytes int64, vramGB int) string {
 			fill = width
 		}
 		freeKV := math.Max(0, float64(vramGB)-sizeGB)
-		return fmt.Sprintf("[\x1b[32m%s\x1b[0m\x1b[2m%s\x1b[0m] %.1f / %d GB · %.1f GB KV free",
-			strings.Repeat("█", fill), strings.Repeat("░", width-fill), sizeGB, vramGB, freeKV)
+		return fmt.Sprintf("%s  %.1f / %d GB · %.1f GB KV free",
+			thinRail(fill, width, "\x1b[32m"), sizeGB, vramGB, freeKV)
 	}
 	spill := math.Max(0, sizeGB-float64(vramGB))
-	return fmt.Sprintf("[\x1b[33m%s\x1b[0m] %.0f / %d GB · +%.0f GB CPU spill",
-		strings.Repeat("█", width), sizeGB, vramGB, spill)
+	return fmt.Sprintf("%s  %.0f / %d GB · +%.0f GB CPU spill",
+		thinRail(width, width, "\x1b[33m"), sizeGB, vramGB, spill)
 }
 
 func formatSparkline(samples []float64) string {
@@ -114,8 +113,26 @@ func formatCUFuel(balance, burnRate float64) string {
 	} else if hrs >= 5 {
 		color = "\x1b[33m"
 	}
-	return fmt.Sprintf("[%s%s\x1b[0m\x1b[2m%s\x1b[0m] %s",
-		color, strings.Repeat("█", fill), strings.Repeat("░", width-fill), cost)
+	return fmt.Sprintf("%s  %s", thinRail(fill, width, color), cost)
+}
+
+func thinRail(fill, width int, color string) string {
+	if width <= 0 {
+		width = 10
+	}
+	if fill < 0 {
+		fill = 0
+	}
+	if fill > width {
+		fill = width
+	}
+	if fill == 0 {
+		return "\x1b[2m" + strings.Repeat("─", width) + "\x1b[0m"
+	}
+	if fill == width {
+		return color + strings.Repeat("━", width) + "\x1b[0m"
+	}
+	return color + strings.Repeat("━", fill) + "\x1b[0m\x1b[2m" + strings.Repeat("─", width-fill) + "\x1b[0m"
 }
 
 func writeCardBox(w *bytes.Buffer, title string, lines []string) {

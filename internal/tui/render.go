@@ -31,7 +31,7 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 	var b bytes.Buffer
 	writeHeader(&b, sum)
 	writeRunning(&b, sum.Running)
-	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick compute or resume running session\n\n")
+	fmt.Fprint(&b, "\n  \x1b[2mStep 1 of 3 — Pick compute or resume running session\x1b[0m\n\n")
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
@@ -43,7 +43,7 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, formatStep1Row(sum, c, busy, maxVRAM))
 	}
-	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc quit\n")
+	fmt.Fprint(&b, "\n  \x1b[2mUp/Down · Enter · Esc quit\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 
@@ -129,7 +129,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
 	}
-	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc keep warm · Ctrl+C delete GPU\n")
+	fmt.Fprint(&b, "\n  \x1b[2mUp/Down · Enter · Esc keep warm · Ctrl+C delete GPU\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 

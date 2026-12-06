@@ -68,7 +68,7 @@ func TestE2ECategoryBrowseDedupeAndScroll(t *testing.T) {
 	tui.RenderStepModel(&out, sum, fits, "", "", 0)
 	tui.RenderStepModel(&outPos, sum, fits, "", "", 1)
 	txt := out.String()
-	for _, want := range []string{"[Enter Manually]", "\x1b[1;30;46m Trending \x1b[0m", "Coding", "Reasoning", "Vision", "Chat", "(7 models)", "────"} {
+	for _, want := range []string{"Enter manually", "\x1b[1;4;97mTrending\x1b[0m", "Coding", "Reasoning", "Vision", "Chat", "(7 models)", "────"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("Step 2 missing %q:\n%s", want, txt)
 		}
@@ -102,7 +102,7 @@ func TestE2EManualGGUFScreenAndURLParse(t *testing.T) {
 	sum = tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: categoryLabels(), ActiveCategory: 1}
 	var loadOut bytes.Buffer
 	tui.RenderStepModelLoading(&loadOut, sum, 2)
-	if !strings.Contains(loadOut.String(), "\x1b[1;30;46m Coding \x1b[0m") || !strings.Contains(loadOut.String(), "loading...") || !strings.Contains(loadOut.String(), "░") || strings.Contains(loadOut.String(), "\x1b[2J") {
+	if !strings.Contains(loadOut.String(), "\x1b[1;4;97mCoding\x1b[0m") || !strings.Contains(loadOut.String(), "loading...") || !strings.Contains(loadOut.String(), "━") || strings.Contains(loadOut.String(), "\x1b[2J") {
 		t.Fatalf("in-place shimmer screen broken:\n%s", loadOut.String())
 	}
 	var sink bytes.Buffer

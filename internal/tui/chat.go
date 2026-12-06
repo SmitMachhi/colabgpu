@@ -15,7 +15,7 @@ import (
 
 // FormatTPSBar formats a 14-cell color-coded speed bar + tok/s readout.
 func formatTPSBar(tps float64) string {
-	const width = 14
+	const width = 12
 	fill := int(math.Round((tps / 60.0) * width))
 	if fill < 1 && tps > 0 {
 		fill = 1
@@ -29,8 +29,7 @@ func formatTPSBar(tps float64) string {
 	} else if tps >= 10 {
 		color = "\x1b[36m"
 	}
-	bar := color + strings.Repeat("█", fill) + "\x1b[0m" + strings.Repeat("░", width-fill)
-	return fmt.Sprintf("[%s] %.1f tok/s", bar, tps)
+	return fmt.Sprintf("%s  %.1f tok/s", thinRail(fill, width, color), tps)
 }
 
 // FormatTPSMeter renders the per-turn speed meter (bar, tok/s, token count, TTFT, total duration).
