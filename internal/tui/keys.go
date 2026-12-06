@@ -15,6 +15,8 @@ const (
 	KeyUp
 	KeyDown
 	KeyLeft
+	KeyTab
+	KeyShiftTab
 	KeyEnter
 	KeyBackspace
 	KeyEsc
@@ -53,8 +55,12 @@ func DecodeInput(b []byte) (Key, []byte) {
 		return KeyDown, nil
 	case bytes.HasPrefix(b, []byte("\x1b[D")), bytes.HasPrefix(b, []byte("\x1bOD")):
 		return KeyLeft, nil
+	case bytes.HasPrefix(b, []byte("\x1b[Z")):
+		return KeyShiftTab, nil
 	case len(b) == 1 && b[0] == 0x1b:
 		return KeyEsc, nil
+	case b[0] == '\t':
+		return KeyTab, nil
 	case b[0] == '\r' || b[0] == '\n':
 		return KeyEnter, nil
 	case b[0] == 0x7f || b[0] == 0x08:

@@ -107,6 +107,10 @@ func applyBenchGPU(fits []catalog.ModelFit, gpu string) {
 }
 
 func fetchModelsForQuery(ctx context.Context, gpu, query string) ([]catalog.ModelFit, error) {
+	return fetchModelsForCategory(ctx, gpu, "trending", query, 5)
+}
+
+func fetchModelsForCategory(ctx context.Context, gpu, category, query string, limit int) ([]catalog.ModelFit, error) {
 	client, bench := auth.NewHTTPClient(12*time.Second), catalog.LoadBench(benchPath())
 	norm := hf.NormalizeRepoInput(query)
 	if strings.Contains(norm, "/") {
@@ -120,7 +124,7 @@ func fetchModelsForQuery(ctx context.Context, gpu, query string) ([]catalog.Mode
 	if gpu != "" {
 		eligible = []string{gpu}
 	}
-	return hf.SearchGGUF(ctx, client, hf.DefaultAPIURL, query, eligible, bench, 5)
+	return hf.SearchCategory(ctx, client, hf.DefaultAPIURL, category, query, eligible, bench, limit)
 }
 
 func summaryFromPayload(p lsPayload) tui.ComputeSummary {

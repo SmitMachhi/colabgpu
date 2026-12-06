@@ -109,6 +109,30 @@ func FormatCostLine(balance, burnRate float64) string {
 	return fmt.Sprintf("%.1f CU available", balance)
 }
 
+// FormatCategoryTabs formats Step 2 category tabs plus a calm position counter.
+func FormatCategoryTabs(categories []string, active, cursor, total int) string {
+	var parts []string
+	for i, c := range categories {
+		if i == active {
+			parts = append(parts, "\x1b[36m["+c+"]\x1b[0m")
+		} else {
+			parts = append(parts, "\x1b[2m"+c+"\x1b[0m")
+		}
+	}
+	line := strings.Join(parts, "  ")
+	if total > 0 {
+		pos := cursor + 1
+		if pos < 1 {
+			pos = 1
+		}
+		if pos > total {
+			pos = total
+		}
+		line += fmt.Sprintf("  \x1b[2m(%d/%d)\x1b[0m", pos, total)
+	}
+	return line
+}
+
 func hasHighMem(specs []colab.UnlockedSpec, gpu string) bool {
 	for _, s := range specs {
 		if s.Variant == "VARIANT_GPU" && strings.EqualFold(s.Accelerator, gpu) {

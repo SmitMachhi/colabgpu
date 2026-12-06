@@ -21,6 +21,8 @@ type ComputeSummary struct {
 	Specs          []colab.UnlockedSpec
 	EligibleGPUs   []string
 	SelectedGPU    string
+	Categories     []string
+	ActiveCategory int
 	Warm           *colab.ProxyInfo
 }
 
@@ -85,10 +87,13 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, q
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
+	if len(sum.Categories) > 0 && strings.TrimSpace(query) == "" {
+		fmt.Fprintf(&b, "  %s\n\n", FormatCategoryTabs(sum.Categories, sum.ActiveCategory, cursor, len(fits)))
+	}
 	fmt.Fprintf(&b, "  > %s_\n\n", query)
 	win, relCursor := visibleWindow(fits, cursor, 5)
 	writeModels(&b, gradeGPU, win, query, relCursor, true)
-	fmt.Fprint(&b, "\n  Up/Down · Type/Paste HF · Enter · Left back · Esc quit\n")
+	fmt.Fprint(&b, "\n  Up/Down · Tab category · Type/Paste HF · Enter · Left back · Esc quit\n")
 	flushInteractiveFrame(w, b.String())
 }
 

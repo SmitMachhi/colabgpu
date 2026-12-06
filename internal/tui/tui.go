@@ -41,8 +41,8 @@ func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, n
 	}
 }
 
-// PickModel runs Step 2 of 3: choose a model (max 5 visible), paste a HF URL, or press Left for Step 1.
-func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, notice string) (modelID string, isQuery, goBack, quit bool, err error) {
+// PickModel runs Step 2 of 3: choose a model (max 5 visible), Tab category, paste a HF URL, or Left back.
+func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, notice string) (modelID string, catDelta int, isQuery, goBack, quit bool, err error) {
 	query, cursor, buf := "", 0, make([]byte, 512)
 	for {
 		shown := filterFits(allFits, query)
@@ -52,7 +52,7 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 		RenderStepModel(out, sum, shown, query, notice, cursor)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
-			return "", false, false, true, nil
+			return "", 0, false, false, true, nil
 		}
 		k, chunk := DecodeInput(buf[:n])
 		switch k {
@@ -64,9 +64,17 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 			if len(shown) > 0 {
 				cursor = (cursor + 1) % len(shown)
 			}
+		case KeyTab:
+			if len(sum.Categories) > 1 {
+				return "", 1, false, false, false, nil
+			}
+		case KeyShiftTab:
+			if len(sum.Categories) > 1 {
+				return "", -1, false, false, false, nil
+			}
 		case KeyLeft:
 			if query == "" {
-				return "", false, true, false, nil
+				return "", 0, false, true, false, nil
 			}
 		case KeyBackspace:
 			if len(query) > 0 {
@@ -74,11 +82,11 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 			}
 		case KeyEnter:
 			if len(shown) > 0 && (query == "" || !strings.Contains(query, "/")) {
-				return shown[cursor].Model.ID, false, false, false, nil
+				return shown[cursor].Model.ID, 0, false, false, false, nil
 			}
-			return strings.TrimSpace(query), true, false, false, nil
+			return strings.TrimSpace(query), 0, true, false, false, nil
 		case KeyEsc, KeyQuit:
-			return "", false, false, true, nil
+			return "", 0, false, false, true, nil
 		case KeyChar:
 			query, notice, cursor = appendPrintable(query, chunk), "", 0
 		}

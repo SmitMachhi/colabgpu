@@ -53,21 +53,12 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 	}()
 
-	hfCh := startHFSearch(ctx, "", "")
+	hfCh := startHFCategory(ctx, "", "trending", "", 15)
 	sr := loadStatusAnimated(ctx, creds, out)
 	if sr.err != nil {
 		return sr.err
 	}
 	return runWizardLoop(ctx, f, out, &stopScreen, sr.sum, hfCh)
-}
-
-func startHFSearch(ctx context.Context, gpu, query string) <-chan hfResult {
-	ch := make(chan hfResult, 1)
-	go func() {
-		fits, err := fetchModelsForQuery(ctx, gpu, query)
-		ch <- hfResult{fits, err}
-	}()
-	return ch
 }
 
 func loadStatusAnimated(ctx context.Context, creds auth.Credentials, out io.Writer) statusResult {
@@ -108,7 +99,7 @@ func waitWithSpinner[T any](out io.Writer, title, detail string, ch <-chan T) T 
 }
 
 func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), sum tui.ComputeSummary, hfCh <-chan hfResult) error {
-	var defaultFits []catalog.ModelFit
+	catCache := make(map[string][]catalog.ModelFit)
 	busy := make(map[string]bool)
 	gpuNotice, pendingModel, switchGPU, switchRT := "", "", "", ""
 	opts := tui.BuildStep1Choices(sum)
@@ -129,15 +120,15 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 		if choice.Kind == "resume" {
 			modelID = choice.Model
 		} else if modelID == "" {
-			if defaultFits == nil {
+			if _, ok := catCache["trending"]; !ok {
 				df, err := resolveDefaultFits(out, sum.EligibleGPUs, hfCh)
 				if err != nil {
 					gpuNotice = err.Error()
 					continue
 				}
-				defaultFits = df
+				catCache["trending"] = df
 			}
-			m, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, defaultFits)
+			m, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, catCache)
 			if perr != nil || quitM {
 				return perr
 			}
@@ -157,35 +148,6 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 		}
 		busy[choice.GPU], pendingModel = true, modelID
 		gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
-	}
-}
-
-func resolveDefaultFits(out io.Writer, eligible []string, hfCh <-chan hfResult) ([]catalog.ModelFit, error) {
-	hr := waitWithSpinner(out, "Loading Hugging Face GGUF models", "Fetching live Q4 sizes...", hfCh)
-	if hr.err != nil {
-		return nil, hr.err
-	}
-	if len(eligible) > 0 {
-		applyBenchGPU(hr.fits, eligible[0])
-	}
-	return hr.fits, nil
-}
-
-func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, defaultFits []catalog.ModelFit) (modelID string, goBack, quit bool, err error) {
-	fits, notice := defaultFits, ""
-	for {
-		picked, isQuery, back, q, merr := tui.PickModel(f, out, sum, fits, notice)
-		if merr != nil || back || q || !isQuery {
-			return picked, back, q, merr
-		}
-		hr := waitWithSpinner(out, "Searching Hugging Face", "Fetching "+picked+"...", startHFSearch(ctx, sum.SelectedGPU, picked))
-		if hr.err != nil {
-			notice = hr.err.Error()
-		} else if len(hr.fits) == 0 {
-			notice = fmt.Sprintf("No GGUF models matched %q", picked)
-		} else {
-			fits, notice = hr.fits, ""
-		}
 	}
 }
 

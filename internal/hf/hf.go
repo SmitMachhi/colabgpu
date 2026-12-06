@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,15 +49,15 @@ func ResolveToken() string {
 	return ""
 }
 
-// SearchGGUF queries live Hugging Face GGUF LLMs sorted by downloads, filtering out audio/ASR/embeddings.
+// SearchGGUF queries live trending Hugging Face GGUF LLMs (or searches a query).
 func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
+	return SearchCategory(ctx, client, apiURL, "trending", query, eligible, bench, limit)
+}
+
+// SearchCategory queries a live Hugging Face GGUF category, deduplicating forks when browsing.
+func SearchCategory(ctx context.Context, client *http.Client, apiURL, categoryID, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
 	apiURL, client, limit = normalizeArgs(apiURL, client, limit)
-	u := fmt.Sprintf("%s?filter=gguf&sort=downloads&direction=-1&limit=50&expand[]=gguf&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag",
-		strings.TrimRight(apiURL, "/"))
-	if t := strings.TrimSpace(query); t != "" {
-		u += "&search=" + url.QueryEscape(t)
-	}
-	raw, err := getJSON(ctx, client, u)
+	raw, err := getJSON(ctx, client, categoryQueryURL(apiURL, categoryID, query))
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +65,7 @@ func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, 
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, fmt.Errorf("decode huggingface response: %w", err)
 	}
-	fits := filterLLMs(items, eligible, bench, limit)
+	fits := filterLLMs(items, eligible, bench, limit, strings.TrimSpace(query) == "")
 	enrichQ4Sizes(ctx, client, apiURL, fits)
 	return fits, nil
 }
@@ -121,15 +120,23 @@ func getJSON(ctx context.Context, client *http.Client, u string) ([]byte, error)
 	return body, nil
 }
 
-func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, limit int) []catalog.ModelFit {
+func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, limit int, browse bool) []catalog.ModelFit {
 	gpu := ""
 	if len(eligible) > 0 {
 		gpu = eligible[0]
 	}
+	seen := make(map[string]bool)
 	var out []catalog.ModelFit
 	for _, it := range items {
 		if !isLLM(it) {
 			continue
+		}
+		if browse {
+			k := dedupeKey(it.ID)
+			if isBrowseNoise(it) || seen[k] {
+				continue
+			}
+			seen[k] = true
 		}
 		m := toCatalogModel(it)
 		out = append(out, catalog.ModelFit{Model: m, BestGPU: gpu, MeasuredTPS: bench[it.ID+"@"+gpu]})
