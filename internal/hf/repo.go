@@ -151,11 +151,30 @@ func collectGGUFGroups(it apiModel, qFilter string) map[string]int64 {
 		}
 		groups[shardRe.ReplaceAllString(s.RFilename, "")] += s.Size
 	}
+	if qf == "" && len(groups) > 1 {
+		var maxSz int64
+		for _, sz := range groups {
+			if sz > maxSz {
+				maxSz = sz
+			}
+		}
+		if maxSz >= 1_000_000_000 {
+			for k, sz := range groups {
+				if sz < maxSz/20 {
+					delete(groups, k)
+				}
+			}
+		}
+	}
 	return groups
 }
 
 func isAuxGGUF(low string) bool {
-	for _, skip := range []string{"mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab"} {
+	skips := []string{
+		"mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab",
+		"-lora", "_lora", "lora.", "adapter", "cvector", "control-vector", "projector", "/speculative", "speculative-",
+	}
+	for _, skip := range skips {
 		if strings.Contains(low, skip) {
 			return true
 		}

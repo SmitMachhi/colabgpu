@@ -1,0 +1,105 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/hf"
+)
+
+func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{
+			"id": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+			"gguf": {"total": 35000000000},
+			"siblings": [
+				{"rfilename": "Qwen4-35B-A3B-Uncensored-LoRA.gguf", "size": 110000000},
+				{"rfilename": "mystery-patch-Q4_K_M.gguf", "size": 150000000},
+				{"rfilename": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf", "size": 24230000000},
+				{"rfilename": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf", "size": 38580000000},
+				{"rfilename": "Qwen4-35B-A3B-Uncensored-Q8_0-00001-of-00002.gguf", "size": 44910000000},
+				{"rfilename": "Qwen4-35B-A3B-Uncensored-Q8_0-00002-of-00002.gguf", "size": 15080000000},
+				{"rfilename": "mmproj-Qwen4-35B-A3B-BF16.gguf", "size": 900000000}
+			]
+		}`)
+	}))
+	defer srv.Close()
+
+	eligible := []string{"G4", "H100", "A100", "L4", "T4"}
+	fit, gpu, qLbl, sz, err := hf.ResolveRepoForGPU(context.Background(), srv.Client(), srv.URL, "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", "auto", eligible, nil)
+	if err != nil || gpu != "A100" || qLbl != "Q8_0" || sz != 59_990_000_000 || fit.Model.Q4Bytes != 38_580_000_000 {
+		t.Fatalf("auto resolve = (gpu=%q q=%q sz=%d q4=%d err=%v), want A100 Q8_0 59.99GB (q4=38.58GB)", gpu, qLbl, sz, fit.Model.Q4Bytes, err)
+	}
+	for _, g := range []string{"L4", "T4"} {
+		if _, _, gotQ, gotSz, rerr := hf.ResolveRepoForGPU(context.Background(), srv.Client(), srv.URL, "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", g, eligible, nil); rerr != nil || gotSz < 20_000_000_000 {
+			t.Fatalf("%s selected aux/patch (%q, %d, err=%v)", g, gotQ, gotSz, rerr)
+		}
+	}
+
+	_, bootCmd := colab.BuildBootCommand("org/model", "", 0)
+	s := strings.Index(bootCmd, "b64decode('") + len("b64decode('")
+	e := strings.Index(bootCmd[s:], "'") + s
+	pyBytes, err := base64.StdEncoding.DecodeString(bootCmd[s:e])
+	if err != nil {
+		t.Fatalf("decode boot_llama.py: %v", err)
+	}
+	py := string(pyBytes)
+	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:"} {
+		if !strings.Contains(py, want) {
+			t.Fatalf("boot_llama.py missing %q", want)
+		}
+	}
+}
+
+func TestE2ERustStyleDiagnosticsHumanAndAgentJSON(t *testing.T) {
+	crash := errors.New("remote boot failed:\nkey not found in model: qwen4exp.context_length\nfailed to load model, '/content/colabllm_models/Qwen4-35B-A3B-Uncensored-LoRA.gguf'")
+	d := diagnoseError(crash, []string{"AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", "-g", "H100", "--serve"})
+	if d.Code != "E0302" || !d.Retryable || !strings.Contains(d.Location, "LoRA.gguf") || !strings.Contains(d.Cause, "qwen4exp.context_length") || !strings.Contains(d.NextCommand, ":Q4_K_M") {
+		t.Fatalf("bad E0302 diag: %+v", d)
+	}
+	var human, js bytes.Buffer
+	writeDiagnostic(&human, d, false)
+	writeDiagnostic(&js, d, true)
+	for _, want := range []string{"error[E0302]", "--> /content/colabllm_models/", "= help:", "= fix:"} {
+		if !strings.Contains(human.String(), want) {
+			t.Fatalf("human diag missing %q:\n%s", want, human.String())
+		}
+	}
+	var parsed Diagnostic
+	if err := json.Unmarshal(js.Bytes(), &parsed); err != nil || parsed.Code != "E0302" || parsed.NextCommand == "" {
+		t.Fatalf("invalid JSON diag: err=%v raw=%s", err, js.String())
+	}
+
+	cases := []struct {
+		err       error
+		wantCode  string
+		wantRetry bool
+	}{
+		{auth.ErrNotAuthenticated, "E0101", false},
+		{errGPUBusy, "E0201", true},
+		{errors.New("repo is gated — set HF_TOKEN"), "E0301", false},
+		{errors.New("unknown model architecture: 'glm5next'"), "E0303", true},
+		{errors.New("GGUF size (157 GB) exceeds VRAM (80 GB) + RAM (50 GB)"), "E0304", true},
+	}
+	for _, tc := range cases {
+		got := diagnoseError(tc.err, []string{"org/m"})
+		if got.Code != tc.wantCode || got.Retryable != tc.wantRetry {
+			t.Fatalf("diagnose(%v) = (%s, retry=%v), want (%s, retry=%v)", tc.err, got.Code, got.Retryable, tc.wantCode, tc.wantRetry)
+		}
+	}
+
+	cli := buildCLI(t)
+	if out, code := cli.run("", "status", "--json"); code != 2 || !strings.Contains(out, `"error_code":"E0101"`) || !strings.Contains(out, `"retryable":false`) {
+		t.Fatalf("live binary unauth JSON diag = (%d, %q)", code, out)
+	}
+}

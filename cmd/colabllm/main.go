@@ -29,10 +29,10 @@ func main() {
 	if err == nil {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "error: %v\n", err)
-	var ex exitError
-	if errors.As(err, &ex) && ex.code > 0 {
-		os.Exit(ex.code)
+	d := diagnoseError(err, os.Args[1:])
+	writeDiagnostic(os.Stderr, d, wantsDiagJSON(os.Args[1:]))
+	if d.ExitCode > 0 {
+		os.Exit(d.ExitCode)
 	}
 	os.Exit(1)
 }
