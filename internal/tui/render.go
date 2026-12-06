@@ -108,7 +108,11 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 		pqc = "TLS 1.3"
 	}
 	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (TLS 1.3 · %s · ECDSA P-384)\n\n", pqc)
-	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n  Guard:     Auto-stop after 30m idle / 2h max\n\n", info.BaseURL, info.APIKey, info.CACertPath)
+	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n  Guard:     Auto-stop after 30m idle / 2h max\n", info.BaseURL, info.APIKey, info.CACertPath)
+	if info.LastTPS > 0 {
+		fmt.Fprintf(&b, "  Speed:     %s\n", FormatTPSBar(info.LastTPS))
+	}
+	fmt.Fprintln(&b)
 	if openCodeNote != "" {
 		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
 	}

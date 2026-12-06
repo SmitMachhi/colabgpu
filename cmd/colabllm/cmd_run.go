@@ -20,6 +20,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/hf"
 	"github.com/SmitMachhi/colabllm/internal/infer"
 	"github.com/SmitMachhi/colabllm/internal/pqc"
+	"github.com/SmitMachhi/colabllm/internal/tui"
 )
 
 func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
@@ -105,9 +106,12 @@ func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Wri
 		catalog.SaveBench(benchPath(), ep.Model, ep.GPU, avgTPS)
 		return nil
 	}
-	toks, dur, err := infer.ChatStreamAuth(ctx, hc, ep.LocalURL, ep.APIKey, ep.RemoteModel, prompt, out)
-	if err == nil && toks > 0 && dur > 0 {
-		catalog.SaveBench(benchPath(), ep.Model, ep.GPU, float64(toks)/dur.Seconds())
+	st, err := infer.ChatStreamStats(ctx, hc, ep.LocalURL, ep.APIKey, ep.RemoteModel, prompt, out, false)
+	if err == nil && st.TPS > 0 {
+		catalog.SaveBench(benchPath(), ep.Model, ep.GPU, st.TPS)
+		if !s.jsonMode {
+			fmt.Fprintln(errOut, "\n"+tui.FormatTPSMeter(st))
+		}
 	}
 	fmt.Fprintln(out)
 	return err

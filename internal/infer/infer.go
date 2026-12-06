@@ -10,37 +10,31 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
-type BatchIn struct {
-	ID     string `json:"id"`
-	Prompt string `json:"prompt"`
-}
-
-type BatchOut struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Tokens int    `json:"tokens"`
-	MS     int64  `json:"ms"`
-	Error  string `json:"error,omitempty"`
+type StreamStats struct {
+	Tokens int
+	TTFT   time.Duration
+	Total  time.Duration
+	TPS    float64
 }
 
 // ChatStreamAuth sends one prompt with optional Bearer apiKey and streams SSE chunks to out.
 func ChatStreamAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer) (int, time.Duration, error) {
+	st, err := ChatStreamStats(ctx, client, baseURL, apiKey, model, prompt, out, false)
+	return st.Tokens, st.Total, err
+}
+
+// ChatStreamStats streams one prompt with optional dim reasoning separation and returns TTFT/TPS stats.
+func ChatStreamStats(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer, styled bool) (StreamStats, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Minute}
 	}
-	payload := map[string]any{
-		"model":    model,
-		"stream":   true,
-		"messages": []map[string]string{{"role": "user", "content": prompt}},
-	}
-	b, _ := json.Marshal(payload)
+	b, _ := json.Marshal(map[string]any{"model": model, "stream": true, "messages": []map[string]string{{"role": "user", "content": prompt}}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/chat/completions", bytes.NewReader(b))
 	if err != nil {
-		return 0, 0, err
+		return StreamStats{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if apiKey != "" {
@@ -49,21 +43,22 @@ func ChatStreamAuth(ctx context.Context, client *http.Client, baseURL, apiKey, m
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, 0, err
+		return StreamStats{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return 0, 0, fmt.Errorf("inference HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return StreamStats{}, fmt.Errorf("inference HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	tokens, err := readSSE(resp.Body, out)
-	return tokens, time.Since(start), err
+	return readSSE(resp.Body, out, start, styled)
 }
 
-func readSSE(r io.Reader, out io.Writer) (int, error) {
+func readSSE(r io.Reader, out io.Writer, start time.Time, styled bool) (StreamStats, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 2<<20)
-	tokens := 0
+	var st StreamStats
+	var firstTok time.Time
+	inReason, serverTPS, serverTok := false, 0.0, 0
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -73,105 +68,79 @@ func readSSE(r io.Reader, out io.Writer) (int, error) {
 		if data == "[DONE]" {
 			break
 		}
-		var chunk struct {
-			Choices []struct {
-				Delta struct {
-					ReasoningContent string `json:"reasoning_content"`
-					Content          string `json:"content"`
-				} `json:"delta"`
-			} `json:"choices"`
+		n, nextR, sTok, sTPS := handleSSEData(data, out, styled, inReason)
+		inReason = nextR
+		if n > 0 && firstTok.IsZero() {
+			firstTok = time.Now()
 		}
-		if json.Unmarshal([]byte(data), &chunk) == nil && len(chunk.Choices) > 0 {
-			d := chunk.Choices[0].Delta
-			if d.ReasoningContent != "" {
-				tokens++
-				_, _ = io.WriteString(out, d.ReasoningContent)
-			}
-			if d.Content != "" {
-				tokens++
-				_, _ = io.WriteString(out, d.Content)
-			}
+		st.Tokens += n
+		if sTok > 0 {
+			serverTok = sTok
+		}
+		if sTPS > 0 {
+			serverTPS = sTPS
 		}
 	}
-	return tokens, sc.Err()
+	if styled && inReason {
+		_, _ = io.WriteString(out, "\x1b[0m")
+	}
+	st.Total = time.Since(start)
+	if !firstTok.IsZero() {
+		st.TTFT = firstTok.Sub(start)
+	}
+	if serverTok > 0 {
+		st.Tokens = serverTok
+	}
+	genDur := time.Since(firstTok)
+	switch {
+	case serverTPS > 0:
+		st.TPS = serverTPS
+	case st.Tokens > 0 && !firstTok.IsZero() && genDur > 0:
+		st.TPS = float64(st.Tokens) / genDur.Seconds()
+	case st.Tokens > 0 && st.Total > 0:
+		st.TPS = float64(st.Tokens) / st.Total.Seconds()
+	}
+	return st, sc.Err()
 }
 
-// BatchJSONLAuth reads and executes concurrent JSONL batch inference with Bearer apiKey.
-func BatchJSONLAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, in io.Reader, out io.Writer) (float64, error) {
-	items, err := ReadBatchInputs(in)
-	if err != nil {
-		return 0, err
+func handleSSEData(data string, out io.Writer, styled, inReason bool) (tokens int, nextInReason bool, srvTok int, srvTPS float64) {
+	var chunk struct {
+		Choices []struct {
+			Delta struct {
+				ReasoningContent string `json:"reasoning_content"`
+				Content          string `json:"content"`
+			} `json:"delta"`
+		} `json:"choices"`
+		Timings *struct {
+			PredictedN         int     `json:"predicted_n"`
+			PredictedPerSecond float64 `json:"predicted_per_second"`
+		} `json:"timings"`
 	}
-	return RunBatchInputs(ctx, client, baseURL, apiKey, model, jobs, items, out), nil
-}
-
-// RunBatchInputs executes pre-parsed BatchIn items across concurrent workers.
-func RunBatchInputs(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, items []BatchIn, out io.Writer) float64 {
-	if jobs <= 0 {
-		jobs = 4
+	if json.Unmarshal([]byte(data), &chunk) != nil {
+		return 0, inReason, 0, 0
 	}
-	if len(items) == 0 {
-		return 0
+	if chunk.Timings != nil {
+		srvTok, srvTPS = chunk.Timings.PredictedN, chunk.Timings.PredictedPerSecond
 	}
-	ch := make(chan BatchIn, len(items))
-	for _, it := range items {
-		ch <- it
+	if len(chunk.Choices) == 0 {
+		return 0, inReason, srvTok, srvTPS
 	}
-	close(ch)
-
-	var mu sync.Mutex
-	var totalTokens int
-	var totalDur time.Duration
-	var wg sync.WaitGroup
-	for i := 0; i < jobs; i++ {
-		wg.Add(1)
-		go runBatchWorker(ctx, client, baseURL, apiKey, model, ch, out, &mu, &totalTokens, &totalDur, &wg)
-	}
-	wg.Wait()
-	if totalDur <= 0 || totalTokens == 0 {
-		return 0
-	}
-	return float64(totalTokens) / totalDur.Seconds()
-}
-
-// ReadBatchInputs parses JSONL batch lines before runtime provisioning.
-func ReadBatchInputs(in io.Reader) ([]BatchIn, error) {
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 0, 64*1024), 4<<20)
-	var items []BatchIn
-	idx := 0
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
+	d := chunk.Choices[0].Delta
+	if d.ReasoningContent != "" {
+		tokens++
+		if styled && !inReason {
+			_, _ = io.WriteString(out, "\x1b[2m")
+			inReason = true
 		}
-		idx++
-		var it BatchIn
-		if err := json.Unmarshal([]byte(line), &it); err != nil {
-			return nil, fmt.Errorf("line %d: invalid JSONL (%w)", idx, err)
-		}
-		if it.ID == "" {
-			it.ID = fmt.Sprintf("%d", idx)
-		}
-		items = append(items, it)
+		_, _ = io.WriteString(out, d.ReasoningContent)
 	}
-	return items, sc.Err()
-}
-
-func runBatchWorker(ctx context.Context, client *http.Client, baseURL, apiKey, model string, ch <-chan BatchIn, out io.Writer, mu *sync.Mutex, totTok *int, totDur *time.Duration, wg *sync.WaitGroup) {
-	defer wg.Done()
-	for it := range ch {
-		var buf bytes.Buffer
-		tok, dur, err := ChatStreamAuth(ctx, client, baseURL, apiKey, model, it.Prompt, &buf)
-		res := BatchOut{ID: it.ID, Text: buf.String(), Tokens: tok, MS: dur.Milliseconds()}
-		if err != nil {
-			res.Error = err.Error()
+	if d.Content != "" {
+		tokens++
+		if styled && inReason {
+			_, _ = io.WriteString(out, "\x1b[0m\n\n")
+			inReason = false
 		}
-		line, _ := json.Marshal(res)
-		mu.Lock()
-		*totTok += tok
-		*totDur += dur
-		_, _ = fmt.Fprintln(out, string(line))
-		mu.Unlock()
+		_, _ = io.WriteString(out, d.Content)
 	}
+	return tokens, inReason, srvTok, srvTPS
 }

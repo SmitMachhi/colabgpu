@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/opencode"
 	"github.com/SmitMachhi/colabllm/internal/pqc"
@@ -54,11 +55,15 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 			return p
 		}
 	}
+	onTPS := func(tps float64) {
+		info.LastTPS = tps
+		catalog.SaveBench(benchPath(), info.Model, info.GPU, tps)
+	}
 	for {
 		if !tui.WaitDeployedAction(f, out, info, envCmd, onOC) {
 			return nil
 		}
-		if err := tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, f, out); err != nil {
+		if err := tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, f, out, onTPS); err != nil {
 			return err
 		}
 		if sessCtx.Err() != nil {

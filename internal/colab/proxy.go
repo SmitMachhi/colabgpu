@@ -29,6 +29,7 @@ type ProxyInfo struct {
 	CACertPath      string    `json:"ca_cert_path,omitempty"`
 	PQCGroup        string    `json:"pqc_group,omitempty"`
 	UseSubpathProxy bool      `json:"use_subpath_proxy,omitempty"`
+	LastTPS         float64   `json:"last_tps,omitempty"`
 	StartedAt       time.Time `json:"started_at"`
 }
 

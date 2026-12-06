@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/infer"
 	"github.com/SmitMachhi/colabllm/internal/tui"
 )
 
@@ -71,5 +76,36 @@ func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
 	wrapped := colab.WrapBootShell(bootCmd)
 	if strings.Contains(wrapped, `"'unsloth/`) || !strings.Contains(wrapped, `'unsloth/Qwen3.8-27B-GGUF'`) || !strings.Contains(wrapped, `HF_TOKEN='hf_abc'`) {
 		t.Fatalf("WrapBootShell corrupted shell quotes:\n%s", wrapped)
+	}
+}
+
+func TestE2ETPSMeterAndReasoningSplit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think...\"}}]}\n\n")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hello!\"}}],\"timings\":{\"predicted_n\":16,\"predicted_per_second\":16.8}}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+
+	var out bytes.Buffer
+	st, err := infer.ChatStreamStats(context.Background(), srv.Client(), srv.URL, "", "m", "hi", &out, true)
+	if err != nil {
+		t.Fatalf("ChatStreamStats: %v", err)
+	}
+	if !strings.Contains(out.String(), "\x1b[2mthink...\x1b[0m\n\nHello!") {
+		t.Fatalf("unexpected styled stream output: %q", out.String())
+	}
+	if st.Tokens != 16 || st.TPS != 16.8 || st.TTFT <= 0 {
+		t.Fatalf("unexpected StreamStats: %+v", st)
+	}
+	meter := tui.FormatTPSMeter(st)
+	if !strings.Contains(meter, "16.8 tok/s") || !strings.Contains(meter, "16 tok") || !strings.Contains(meter, "TTFT") {
+		t.Fatalf("bad FormatTPSMeter: %q", meter)
+	}
+	var step3 bytes.Buffer
+	tui.RenderDeployed(&step3, colab.ProxyInfo{Model: "m", GPU: "L4", LastTPS: 16.8, BaseURL: "https://127.0.0.1:18100/v1"}, 0, "", "")
+	if !strings.Contains(step3.String(), "Speed:") || !strings.Contains(step3.String(), "16.8 tok/s") {
+		t.Fatalf("Step 3 missing Speed bar:\n%s", step3.String())
 	}
 }
