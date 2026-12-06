@@ -18,9 +18,8 @@ import (
 )
 
 type bootResult struct {
-	info    colab.ProxyInfo
-	cleanup func()
-	err     error
+	h   runtimeHandles
+	err error
 }
 
 type deployMsg struct {
@@ -30,58 +29,63 @@ type deployMsg struct {
 	note    string
 }
 
-func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode string) error {
+func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string) error {
 	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 	sessCtx, cancelAll := context.WithCancel(sessCtx)
 	defer cancelAll()
 
-	info, cleanup, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode)
+	h, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode, runtimeName)
 	if err != nil {
 		return err
 	}
-	defer cleanup()
 	if *stopScreen != nil {
 		(*stopScreen)()
 		*stopScreen = nil
 	}
 
-	c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 15*time.Minute)
-	envCmd := opencode.CAEnvCommand(info.CACertPath)
+	c := pqc.ClientHTTP("127.0.0.1", h.info.CACertPath, 15*time.Minute)
+	envCmd := opencode.CAEnvCommand(h.info.CACertPath)
 	onOC := func() string {
-		if p, cerr := opencode.Configure("", info); cerr != nil {
+		if p, cerr := opencode.Configure("", h.info); cerr != nil {
 			return "error: " + cerr.Error()
 		} else {
 			return p
 		}
 	}
 	onTPS := func(tps float64) {
-		info.LastTPS = tps
-		catalog.SaveBench(benchPath(), info.Model, info.GPU, tps)
+		h.info.LastTPS = tps
+		catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
 	}
 	for {
-		if !tui.WaitDeployedAction(f, out, info, envCmd, onOC) {
+		switch tui.WaitDeployedAction(f, out, h.info, envCmd, onOC) {
+		case tui.ActionDetach:
+			h.detachFn()
+			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabllm  |  Stop billing: colabllm stop\n", h.info.GPU, h.info.Model)
 			return nil
-		}
-		if err := tui.ChatLoop(sessCtx, c, info.LocalURL, info.APIKey, info.RemoteModel, f, out, onTPS); err != nil {
-			return err
-		}
-		if sessCtx.Err() != nil {
+		case tui.ActionStop:
+			h.deleteFn()
+			fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", h.info.GPU)
 			return nil
+		case tui.ActionChat:
+			if err := tui.ChatLoop(sessCtx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, onTPS); err != nil || sessCtx.Err() != nil {
+				h.deleteFn()
+				return err
+			}
 		}
 	}
 }
 
-func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode string) (colab.ProxyInfo, func(), error) {
+func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string) (runtimeHandles, error) {
 	msgCh, resCh := make(chan deployMsg, 32), make(chan bootResult, 1)
 	opts := upOptions{
-		model: modelID, gpuMode: gpuCode, port: 18100, ttl: 2 * time.Hour, idle: 30 * time.Minute,
+		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ttl: 2 * time.Hour, idle: 30 * time.Minute,
 		OnStage: func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
 		OnEvent: func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
 	}
 	go func() {
-		info, clean, err := bootManagedRuntime(ctx, cancelAll, opts, io.Discard)
-		resCh <- bootResult{info, clean, err}
+		h, err := bootManagedRuntime(ctx, cancelAll, opts, io.Discard)
+		resCh <- bootResult{h, err}
 	}()
 
 	view := tui.DeployView{Model: modelID, GPU: gpuCode, StartedAt: time.Now()}
@@ -91,7 +95,7 @@ func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.Fil
 		tui.RenderDeploy(out, view)
 		select {
 		case r := <-resCh:
-			return r.info, r.cleanup, r.err
+			return r.h, r.err
 		case m := <-msgCh:
 			applyDeployMsg(&view, m)
 		case <-tick.C:

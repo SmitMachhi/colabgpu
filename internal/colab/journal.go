@@ -16,6 +16,7 @@ type Lease struct {
 	GPU         string    `json:"gpu"`
 	Model       string    `json:"model"`
 	Port        int       `json:"port"`
+	Detached    bool      `json:"detached,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 }
 
@@ -71,7 +72,18 @@ func RemoveLease(path, runtimeName string) error {
 	return writeLeases(path, next)
 }
 
-// ReapStale deletes any journaled runtime whose local loopback port is no longer listening.
+// MarkDetached marks a journaled lease as deliberately detached so future runs never reap it.
+func MarkDetached(path, runtimeName string) error {
+	leases := ReadLeases(path)
+	for i := range leases {
+		if leases[i].RuntimeName == runtimeName {
+			leases[i].Detached = true
+		}
+	}
+	return writeLeases(path, leases)
+}
+
+// ReapStale deletes non-detached journaled runtimes whose local loopback port is no longer listening.
 func ReapStale(ctx context.Context, client *Client, path string) ([]string, error) {
 	leases := ReadLeases(path)
 	if len(leases) == 0 {
@@ -80,7 +92,7 @@ func ReapStale(ctx context.Context, client *Client, path string) ([]string, erro
 	var keep []Lease
 	var reaped []string
 	for _, l := range leases {
-		if portListening(l.Port) {
+		if l.Detached || portListening(l.Port) {
 			keep = append(keep, l)
 			continue
 		}

@@ -17,12 +17,13 @@ import (
 )
 
 type upOptions struct {
-	model, gpuMode, oauthPath, project string
-	port                               int
-	ttl, idle                          time.Duration
-	jsonOut, dryRun, openCode          bool
-	OnEvent                            func(colab.BootEvent)
-	OnStage                            func(stage int, note string)
+	model, gpuMode, runtimeName, oauthPath, project string
+	port                                            int
+	ttl, idle                                       time.Duration
+	jsonOut, dryRun, openCode, keepWarm             bool
+	useSubpathFallback                              bool
+	OnEvent                                         func(colab.BootEvent)
+	OnStage                                         func(stage int, note string)
 }
 
 var errGPUBusy = errors.New("GPU busy on Google Colab")
@@ -37,61 +38,49 @@ func warmMatches(warm colab.ProxyInfo, wantModel, wantGPU string) bool {
 	return true
 }
 
-func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts upOptions, progress io.Writer) (colab.ProxyInfo, func(), error) {
+func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts upOptions, progress io.Writer) (runtimeHandles, error) {
 	cfg := authConfig(opts.oauthPath, opts.project, 2*time.Minute)
 	creds, err := auth.GetCredentials(ctx, cfg)
 	if err != nil {
-		return colab.ProxyInfo{}, nil, mapAuthErr(err)
+		return runtimeHandles{}, mapAuthErr(err)
 	}
 	cl := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
 	_, _ = colab.ReapStale(ctx, cl, colab.DefaultJournalPath())
 
 	st, err := cl.FetchAccountStatus(ctx)
 	if err != nil {
-		return colab.ProxyInfo{}, nil, err
+		return runtimeHandles{}, err
 	}
 	if st.Tier == "FREE" {
-		return colab.ProxyInfo{}, nil, exitError{code: 3, err: errors.New("paid Google AI Pro / Colab Pro subscription required")}
+		return runtimeHandles{}, exitError{code: 3, err: errors.New("paid Google AI Pro / Colab Pro subscription required")}
 	}
 	if strings.TrimSpace(opts.model) == "" {
-		return colab.ProxyInfo{}, nil, errors.New("model repo required")
+		return runtimeHandles{}, errors.New("model repo required")
+	}
+	if rt, ready, found := findReusableRuntime(ctx, cl, st.ActiveRuntimes, opts.model, opts.gpuMode, opts.runtimeName); found {
+		if ready {
+			return attachLiveRuntime(ctx, cancelAll, cl, rt, opts, progress)
+		}
+		if err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
+			return runtimeHandles{}, err
+		}
+		return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape, cfg.HTTPClient, progress, true)
 	}
 	if opts.OnStage != nil {
 		opts.OnStage(0, "Checking Hugging Face model...")
 	}
 	if err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
-		return colab.ProxyInfo{}, nil, err
+		return runtimeHandles{}, err
 	}
 	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, progress, opts.OnStage)
 	if err != nil {
-		return colab.ProxyInfo{}, nil, exitError{code: 4, err: err}
+		return runtimeHandles{}, exitError{code: 4, err: err}
 	}
-	return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, pickedGPU, pickedShape, cfg.HTTPClient, progress)
+	return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, pickedGPU, pickedShape, cfg.HTTPClient, progress, false)
 }
 
-func preflightModel(ctx context.Context, client *http.Client, apiURL, modelID, hfToken string) error {
-	repo := modelID
-	if i := strings.Index(repo, ":"); i > 0 {
-		repo = repo[:i]
-	}
-	fit, err := hf.FetchRepo(ctx, client, apiURL, repo, "", nil)
-	if err != nil {
-		return fmt.Errorf("check %s: %w", repo, err)
-	}
-	if fit.Model.Gated && strings.TrimSpace(hfToken) == "" {
-		return fmt.Errorf("%s is gated on Hugging Face: accept its license at https://huggingface.co/%s and set HF_TOKEN", fit.Model.ID, fit.Model.ID)
-	}
-	return nil
-}
-
-func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer) (colab.ProxyInfo, func(), error) {
+func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer, reused bool) (runtimeHandles, error) {
 	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, CreatedAt: time.Now()})
-	cleanup := func() {
-		cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
-		defer c()
-		_ = cl.DeleteRuntime(cctx, rt.Name)
-		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
-	}
 	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), 0)
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	if opts.OnStage != nil {
@@ -100,8 +89,13 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
-		cleanup()
-		return colab.ProxyInfo{}, nil, err
+		if !reused {
+			cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
+			_ = cl.DeleteRuntime(cctx, rt.Name)
+			c()
+			_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
+		}
+		return runtimeHandles{}, err
 	}
 	if !subpath && portConn.URL != "" {
 		rt.ConnectionInfo = portConn
@@ -115,10 +109,9 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	}
 	info, err = colab.StartProxy(ctx, cl, rt, info, auth.DefaultDir(), opts.port, opts.idle, opts.ttl, cancelAll)
 	if err != nil {
-		cleanup()
-		return colab.ProxyInfo{}, nil, err
+		return runtimeHandles{}, err
 	}
-	return info, cleanup, nil
+	return makeRuntimeHandles(cl, cancelAll, info, reused), nil
 }
 
 type gpuAttempt struct{ gpu, shape string }

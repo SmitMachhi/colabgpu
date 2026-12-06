@@ -111,15 +111,17 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 	var defaultFits []catalog.ModelFit
 	busy := make(map[string]bool)
 	gpuNotice, pendingModel := "", ""
-	opts := tui.GPUChoices(sum.EligibleGPUs)
+	opts := tui.BuildStep1Choices(sum)
 	for {
-		gpu, quit, perr := tui.PickGPU(f, out, sum, firstAvailableGPU(opts, busy), gpuNotice, busy)
+		choice, quit, perr := tui.PickGPU(f, out, sum, firstAvailableChoice(opts, busy), gpuNotice, busy)
 		if perr != nil || quit {
 			return perr
 		}
-		sum.SelectedGPU, gpuNotice = gpu, ""
+		sum.SelectedGPU, gpuNotice = choice.GPU, ""
 		modelID := pendingModel
-		if modelID == "" {
+		if choice.Kind == "resume" {
+			modelID = choice.Model
+		} else if modelID == "" {
 			if defaultFits == nil {
 				hr := waitWithSpinner(out, "Loading Hugging Face GGUF models", "Fetching live Q4 sizes...", hfCh)
 				if hr.err != nil {
@@ -138,12 +140,12 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 				continue
 			}
 		}
-		derr := deployInteractiveView(ctx, f, out, stopScreen, modelID, gpu)
+		derr := deployInteractiveView(ctx, f, out, stopScreen, modelID, choice.GPU, choice.RuntimeName)
 		if !errors.Is(derr, errGPUBusy) {
 			return derr
 		}
-		busy[gpu], pendingModel = true, modelID
-		gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", gpu, modelID)
+		busy[choice.GPU], pendingModel = true, modelID
+		gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
 	}
 }
 
@@ -170,9 +172,9 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 	}
 }
 
-func firstAvailableGPU(opts []string, busy map[string]bool) int {
-	for i, g := range opts {
-		if !busy[g] {
+func firstAvailableChoice(opts []tui.Step1Choice, busy map[string]bool) int {
+	for i, c := range opts {
+		if !busy[c.GPU] {
 			return i
 		}
 	}

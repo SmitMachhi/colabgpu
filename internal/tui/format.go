@@ -23,7 +23,15 @@ func visibleWindow(fits []catalog.ModelFit, cursor, max int) ([]catalog.ModelFit
 	return fits[start : start+max], cursor - start
 }
 
-func visibleStrings(items []string, cursor, max int) ([]string, int) {
+type Step1Choice struct {
+	Kind        string
+	GPU         string
+	RuntimeName string
+	Model       string
+	BaseURL     string
+}
+
+func visibleChoices(items []Step1Choice, cursor, max int) ([]Step1Choice, int) {
 	if len(items) <= max {
 		return items, cursor
 	}
@@ -37,11 +45,21 @@ func visibleStrings(items []string, cursor, max int) ([]string, int) {
 	return items[start : start+max], cursor - start
 }
 
-// GPUChoices prepends "auto" before live eligible GPUs so Step 1 starts with smart failover.
-func GPUChoices(eligible []string) []string {
-	out := make([]string, 0, len(eligible)+1)
-	out = append(out, "auto")
-	return append(out, eligible...)
+// BuildStep1Choices puts live resumable/reusable compute first, then Auto, then unlocked GPUs.
+func BuildStep1Choices(sum ComputeSummary) []Step1Choice {
+	out := make([]Step1Choice, 0, len(sum.Running)+len(sum.EligibleGPUs)+1)
+	for _, r := range sum.Running {
+		if len(r.Models) > 0 {
+			out = append(out, Step1Choice{Kind: "resume", GPU: r.GPU, RuntimeName: r.RuntimeName, Model: r.Models[0], BaseURL: r.BaseURL})
+		} else {
+			out = append(out, Step1Choice{Kind: "reuse", GPU: r.GPU, RuntimeName: r.RuntimeName})
+		}
+	}
+	out = append(out, Step1Choice{Kind: "auto", GPU: "auto"})
+	for _, g := range sum.EligibleGPUs {
+		out = append(out, Step1Choice{Kind: "gpu", GPU: g})
+	}
+	return out
 }
 
 func formatFitCell(f catalog.ModelFit, gpu string) (badge, text string) {

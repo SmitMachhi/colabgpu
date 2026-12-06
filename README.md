@@ -23,8 +23,8 @@ colabllm skill install
 # 1. Interactive 3-step TUI (guides OAuth login on first run)
 colabllm
 
-# 2. Deploy a PQC HTTPS OpenAI API and configure OpenCode in one command
-colabllm unsloth/Qwen3.8-27B-GGUF --serve --opencode
+# 2. Deploy a PQC HTTPS OpenAI API (pass --keep to leave GPU warm on exit)
+colabllm unsloth/Qwen3.8-27B-GGUF --serve --opencode --keep
 
 # 3. Direct prompt / stdin pipe / JSONL batch
 colabllm status

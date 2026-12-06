@@ -2,91 +2,19 @@
 package tui
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"strings"
-	"sync"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 )
 
-type Key int
-
-const (
-	KeyNone Key = iota
-	KeyUp
-	KeyDown
-	KeyLeft
-	KeyEnter
-	KeyBackspace
-	KeyEsc
-	KeyQuit
-	KeyChar
-)
-
-// BeginScreen enables raw single-key input + alternate screen once across consecutive steps.
-func BeginScreen(in *os.File, out io.Writer) (func(), error) {
-	restoreRaw, err := enableRawInput(in)
-	if err != nil {
-		return func() {}, err
-	}
-	_, _ = io.WriteString(out, "\x1b[?1049h\x1b[?25l\x1b[?2004h")
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			_, _ = io.WriteString(out, "\x1b[?2004l\x1b[?25h\x1b[?1049l")
-			restoreRaw()
-		})
-	}, nil
-}
-
-// DecodeInput converts raw key bytes or bracketed paste sequences into a Key and ASCII payload.
-func DecodeInput(b []byte) (Key, []byte) {
-	if len(b) == 0 {
-		return KeyNone, nil
-	}
-	if clean, pasted := stripPaste(b); pasted {
-		return KeyChar, clean
-	}
-	switch {
-	case bytes.HasPrefix(b, []byte("\x1b[A")), bytes.HasPrefix(b, []byte("\x1bOA")):
-		return KeyUp, nil
-	case bytes.HasPrefix(b, []byte("\x1b[B")), bytes.HasPrefix(b, []byte("\x1bOB")):
-		return KeyDown, nil
-	case bytes.HasPrefix(b, []byte("\x1b[D")), bytes.HasPrefix(b, []byte("\x1bOD")):
-		return KeyLeft, nil
-	case len(b) == 1 && b[0] == 0x1b:
-		return KeyEsc, nil
-	case b[0] == '\r' || b[0] == '\n':
-		return KeyEnter, nil
-	case b[0] == 0x7f || b[0] == 0x08:
-		return KeyBackspace, nil
-	case b[0] == 0x03:
-		return KeyQuit, nil
-	case b[0] >= 0x20 && b[0] < 0x7f:
-		return KeyChar, b
-	default:
-		return KeyNone, nil
-	}
-}
-
-func stripPaste(b []byte) ([]byte, bool) {
-	s, e := []byte("\x1b[200~"), []byte("\x1b[201~")
-	if !bytes.Contains(b, s) && !bytes.Contains(b, e) {
-		return nil, false
-	}
-	c := bytes.ReplaceAll(b, s, nil)
-	c = bytes.ReplaceAll(c, e, nil)
-	return bytes.TrimSpace(c), true
-}
-
-// PickGPU runs Step 1 of 3: select "auto" or a live eligible GPU with Up/Down + Enter.
-func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, notice string, busy map[string]bool) (gpu string, quit bool, err error) {
-	opts := GPUChoices(sum.EligibleGPUs)
-	if len(opts) <= 1 {
-		return "", true, nil
+// PickGPU runs Step 1 of 3: resume/reuse running compute, pick "auto", or pick a specific GPU.
+func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, notice string, busy map[string]bool) (choice Step1Choice, quit bool, err error) {
+	opts := BuildStep1Choices(sum)
+	if len(sum.EligibleGPUs) == 0 && len(sum.Running) == 0 {
+		return Step1Choice{}, true, nil
 	}
 	cursor := startCursor
 	if cursor < 0 || cursor >= len(opts) {
@@ -97,7 +25,7 @@ func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, n
 		RenderStepGPU(out, sum, cursor, notice, busy)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
-			return "", true, nil
+			return Step1Choice{}, true, nil
 		}
 		k, _ := DecodeInput(buf[:n])
 		switch k {
@@ -108,7 +36,7 @@ func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, n
 		case KeyEnter:
 			return opts[cursor], false, nil
 		case KeyEsc, KeyQuit:
-			return "", true, nil
+			return Step1Choice{}, true, nil
 		}
 	}
 }
@@ -157,11 +85,19 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 	}
 }
 
-// WaitDeployedAction runs Step 3 of 3: Up/Down + Enter between OpenCode, Chat, and Stop.
-func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) bool {
+type DeployedAction int
+
+const (
+	ActionChat DeployedAction = iota
+	ActionDetach
+	ActionStop
+)
+
+// WaitDeployedAction runs Step 3 of 3: OpenCode, Chat, Close/Keep Warm (Esc), or Stop/Delete (Ctrl+C).
+func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) DeployedAction {
 	restore, err := BeginScreen(in, out)
 	if err != nil {
-		return true
+		return ActionChat
 	}
 	defer restore()
 
@@ -170,25 +106,29 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		RenderDeployed(out, info, cursor, note, envCmd)
 		n, rerr := in.Read(buf)
 		if rerr != nil || n == 0 {
-			return false
+			return ActionDetach
 		}
 		k, _ := DecodeInput(buf[:n])
 		switch k {
 		case KeyUp:
-			cursor = (cursor + 2) % 3
+			cursor = (cursor + 3) % 4
 		case KeyDown:
-			cursor = (cursor + 1) % 3
+			cursor = (cursor + 1) % 4
 		case KeyEnter:
 			switch cursor {
 			case 0:
 				note = onOpenCode()
 			case 1:
-				return true
+				return ActionChat
+			case 2:
+				return ActionDetach
 			default:
-				return false
+				return ActionStop
 			}
-		case KeyEsc, KeyQuit:
-			return false
+		case KeyEsc:
+			return ActionDetach
+		case KeyQuit:
+			return ActionStop
 		}
 	}
 }

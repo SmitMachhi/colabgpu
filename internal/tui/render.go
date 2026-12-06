@@ -24,39 +24,48 @@ type ComputeSummary struct {
 	Warm           *colab.ProxyInfo
 }
 
-// RenderStepGPU draws Step 1 of 3: running state plus max 5 compute options starting with Auto.
+// RenderStepGPU draws Step 1 of 3: resume running models, reuse running GPUs, Auto, or pick a GPU.
 func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, busy map[string]bool) {
 	var b bytes.Buffer
 	writeHeader(&b, sum)
 	writeRunning(&b, sum.Running)
-	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick available compute\n\n")
+	fmt.Fprint(&b, "\n  Step 1 of 3 — Pick compute or resume running session\n\n")
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
-	win, rel := visibleStrings(GPUChoices(sum.EligibleGPUs), cursor, 5)
-	for i, g := range win {
+	win, rel := visibleChoices(BuildStep1Choices(sum), cursor, 5)
+	for i, c := range win {
 		ptr := "  "
 		if i == rel {
 			ptr = "\x1b[36m> \x1b[0m"
 		}
-		if g == "auto" {
-			fmt.Fprintf(&b, "  %sAuto (best available GPU)\n", ptr)
-			continue
-		}
-		hi, vram, tag := "", "", ""
-		if hasHighMem(sum.Specs, g) {
-			hi = " High-RAM"
-		}
-		if gb := catalog.ChipVRAMGB(g); gb > 0 {
-			vram = fmt.Sprintf("  (%d GB VRAM)", gb)
-		}
-		if busy[g] {
-			tag = "  \x1b[33m(busy)\x1b[0m"
-		}
-		fmt.Fprintf(&b, "  %s%-16s%s%s\n", ptr, g+hi, vram, tag)
+		fmt.Fprintf(&b, "  %s%s\n", ptr, formatStep1Row(sum, c, busy))
 	}
 	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc quit\n")
 	flushInteractiveFrame(w, b.String())
+}
+
+func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool) string {
+	switch c.Kind {
+	case "resume":
+		return fmt.Sprintf("\x1b[32m●\x1b[0m Resume %-6s · %s", c.GPU, truncName(c.Model, 34))
+	case "reuse":
+		return fmt.Sprintf("\x1b[33m◐\x1b[0m Reuse %-7s (running — pick model)", c.GPU)
+	case "auto":
+		return "Auto (best available GPU)"
+	default:
+		hi, vram, tag := "", "", ""
+		if hasHighMem(sum.Specs, c.GPU) {
+			hi = " High-RAM"
+		}
+		if gb := catalog.ChipVRAMGB(c.GPU); gb > 0 {
+			vram = fmt.Sprintf("  (%d GB VRAM)", gb)
+		}
+		if busy[c.GPU] {
+			tag = "  \x1b[33m(busy)\x1b[0m"
+		}
+		return fmt.Sprintf("%-16s%s%s", c.GPU+hi, vram, tag)
+	}
 }
 
 // RenderStepModel draws Step 2 of 3: pick from top 5 models or type/paste a HF URL.
@@ -116,7 +125,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	if openCodeNote != "" {
 		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
 	}
-	opts := []string{"Connect OpenCode (auto-writes config)", "Chat right here", "Stop & free GPU"}
+	opts := []string{"Connect OpenCode (auto-writes config)", "Chat right here", "Close app & keep GPU warm", "Stop & delete GPU"}
 	for i, lbl := range opts {
 		ptr := "  "
 		if i == cursor {
@@ -124,7 +133,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
 	}
-	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc stops API & frees GPU\n")
+	fmt.Fprint(&b, "\n  Up/Down · Enter · Esc keep warm · Ctrl+C delete GPU\n")
 	flushInteractiveFrame(w, b.String())
 }
 

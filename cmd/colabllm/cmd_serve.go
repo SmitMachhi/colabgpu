@@ -34,15 +34,25 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	if opts.jsonOut {
 		progress = os.Stderr
 	}
-	info, cleanup, err := bootManagedRuntime(sessCtx, cancelAll, opts, progress)
+	h, err := bootManagedRuntime(sessCtx, cancelAll, opts, progress)
 	if err != nil {
 		return err
 	}
-	defer cleanup()
-	if err := printServeReady(out, info, opts.jsonOut, opts.openCode); err != nil {
+	if err := printServeReady(out, h.info, opts.jsonOut, opts.openCode); err != nil {
+		if opts.keepWarm || h.reused {
+			h.detachFn()
+		} else {
+			h.deleteFn()
+		}
 		return err
 	}
 	<-sessCtx.Done()
+	if opts.keepWarm || h.reused {
+		h.detachFn()
+		fmt.Fprintf(progress, "\n  Kept %s warm with %s on Colab.\n  Resume: colabllm  |  Stop: colabllm stop\n", h.info.GPU, h.info.Model)
+	} else {
+		h.deleteFn()
+	}
 	return nil
 }
 

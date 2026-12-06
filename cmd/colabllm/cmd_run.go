@@ -36,6 +36,7 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	serve := fs.Bool("serve", false, "Deploy PQC HTTPS API and stay running")
+	keep := fs.Bool("keep", false, "Keep Colab GPU warm after exiting")
 	oc := fs.Bool("opencode", false, "Configure OpenCode provider")
 	jsonMode := fs.Bool("json", false, "JSON output / JSONL batch")
 	dryRun := fs.Bool("dry-run", false, "Print resolved boot plan")
@@ -51,13 +52,13 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 		if model == "" {
 			return errors.New("usage: colabllm <hf-repo> --serve")
 		}
-		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc}, out)
+		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc, keepWarm: *keep}, out)
 	}
 	prompt := strings.TrimSpace(strings.Join(pos, " "))
 	if *dryRun {
 		return writeDryRun(model, gpuMode, *port, *jsonMode, out)
 	}
-	return executeRun(ctx, runSpec{model, gpuMode, *oauthPath, *project, prompt, *port, *jobs, *jsonMode}, in, out, errOut)
+	return executeRun(ctx, runSpec{model, gpuMode, *oauthPath, *project, prompt, *port, *jobs, *jsonMode, *keep}, in, out, errOut)
 }
 
 func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) error {
@@ -75,7 +76,7 @@ func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) er
 type runSpec struct {
 	model, gpuMode, oauthPath, project, promptArg string
 	port, jobs                                    int
-	jsonMode                                      bool
+	jsonMode, keepWarm                            bool
 }
 
 func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Writer) error {
@@ -126,14 +127,18 @@ func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (colab.
 	}
 	runCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	runCtx, cancelAll := context.WithCancel(runCtx)
-	opts := upOptions{model: s.model, gpuMode: s.gpuMode, oauthPath: s.oauthPath, project: s.project, port: s.port, ttl: 2 * time.Hour}
-	info, tear, err := bootManagedRuntime(runCtx, cancelAll, opts, errOut)
+	opts := upOptions{model: s.model, gpuMode: s.gpuMode, oauthPath: s.oauthPath, project: s.project, port: s.port, ttl: 2 * time.Hour, keepWarm: s.keepWarm}
+	h, err := bootManagedRuntime(runCtx, cancelAll, opts, errOut)
 	if err != nil {
 		stopSig()
 		cancelAll()
 		return colab.ProxyInfo{}, nil, err
 	}
-	return info, func() {
+	tear := h.deleteFn
+	if opts.keepWarm || h.reused {
+		tear = h.detachFn
+	}
+	return h.info, func() {
 		tear()
 		cancelAll()
 		stopSig()
