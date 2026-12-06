@@ -17,7 +17,7 @@ var shardRe = regexp.MustCompile(`(?i)-\d{5}-of-\d{5}\.gguf$`)
 // FetchRepo resolves a pasted Hugging Face URL or org/repo via live API metadata and GGUF sizes.
 func FetchRepo(ctx context.Context, client *http.Client, apiURL, rawInput, gpu string, bench map[string]float64) (catalog.ModelFit, error) {
 	apiURL, client, _ = normalizeArgs(apiURL, client, 1)
-	repo, _ := splitQuant(NormalizeRepoInput(rawInput))
+	repo, _ := SplitRepoQuant(NormalizeRepoInput(rawInput))
 	if !strings.Contains(repo, "/") {
 		return catalog.ModelFit{}, fmt.Errorf("expected org/repo or Hugging Face URL, got %q", rawInput)
 	}
@@ -40,6 +40,9 @@ func FetchRepo(ctx context.Context, client *http.Client, apiURL, rawInput, gpu s
 // NormalizeRepoInput turns any Hugging Face URL or hf.co/org/repo(:quant) into org/repo(:quant).
 func NormalizeRepoInput(input string) string {
 	s := strings.TrimSpace(strings.Trim(input, `"'`))
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
 	for _, p := range []string{"https://huggingface.co/", "http://huggingface.co/", "https://hf.co/", "http://hf.co/", "hf.co/"} {
 		if strings.HasPrefix(strings.ToLower(s), p) {
 			s = s[len(p):]
@@ -48,13 +51,21 @@ func NormalizeRepoInput(input string) string {
 	}
 	s = strings.Trim(s, "/")
 	parts := strings.Split(s, "/")
-	if len(parts) >= 2 {
-		return parts[0] + "/" + parts[1]
+	if len(parts) < 2 {
+		return s
 	}
-	return s
+	repo := parts[0] + "/" + parts[1]
+	if len(parts) >= 5 && (parts[2] == "blob" || parts[2] == "resolve") {
+		last := parts[len(parts)-1]
+		if strings.HasSuffix(strings.ToLower(last), ".gguf") {
+			return repo + ":" + shardRe.ReplaceAllString(last, "")
+		}
+	}
+	return repo
 }
 
-func splitQuant(repoArg string) (string, string) {
+// SplitRepoQuant separates an optional :quant filter suffix from an org/repo string.
+func SplitRepoQuant(repoArg string) (string, string) {
 	if i := strings.Index(repoArg, ":"); i > 0 {
 		return repoArg[:i], repoArg[i+1:]
 	}

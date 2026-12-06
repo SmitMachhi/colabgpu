@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"strings"
 	"sync"
 )
 
@@ -19,6 +20,7 @@ const (
 	KeyShiftTab
 	KeyEnter
 	KeyBackspace
+	KeyClear
 	KeyEsc
 	KeyQuit
 	KeyChar
@@ -65,6 +67,8 @@ func DecodeInput(b []byte) (Key, []byte) {
 		return KeyEnter, nil
 	case b[0] == 0x7f || b[0] == 0x08:
 		return KeyBackspace, nil
+	case b[0] == 0x15:
+		return KeyClear, nil
 	case b[0] == 0x03:
 		return KeyQuit, nil
 	case b[0] >= 0x20 && b[0] < 0x7f:
@@ -82,4 +86,16 @@ func stripPaste(b []byte) ([]byte, bool) {
 	c := bytes.ReplaceAll(b, s, nil)
 	c = bytes.ReplaceAll(c, e, nil)
 	return bytes.TrimSpace(c), true
+}
+
+func flushInteractiveFrame(w io.Writer, body string) {
+	lines := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	var frame bytes.Buffer
+	frame.WriteString("\x1b[?2026h\x1b[H")
+	for _, line := range lines {
+		frame.WriteString(line)
+		frame.WriteString("\x1b[K\n")
+	}
+	frame.WriteString("\x1b[J\x1b[?2026l")
+	_, _ = w.Write(frame.Bytes())
 }

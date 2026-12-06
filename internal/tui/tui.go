@@ -4,7 +4,6 @@ package tui
 import (
 	"io"
 	"os"
-	"strings"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
@@ -41,54 +40,55 @@ func PickGPU(in io.Reader, out io.Writer, sum ComputeSummary, startCursor int, n
 	}
 }
 
-// PickModel runs Step 2 of 3: choose a model (max 5 visible), Tab category, paste a HF URL, or Left back.
-func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, notice string) (modelID string, catDelta int, isQuery, goBack, quit bool, err error) {
-	query, cursor, buf := "", 0, make([]byte, 512)
+type ModelPick struct {
+	ModelID    string
+	ManualSeed string
+	CatDelta   int
+	OpenManual bool
+	GoBack     bool
+	Quit       bool
+}
+
+// PickModel runs Step 2 of 3: [Enter Manually] + scrollable category models, Tab category, or Left back.
+func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, searchLabel, notice string) (ModelPick, error) {
+	cursor, buf, total := 0, make([]byte, 512), 1+len(allFits)
 	for {
-		shown := filterFits(allFits, query)
-		if cursor >= len(shown) {
+		if cursor >= total {
 			cursor = 0
 		}
-		RenderStepModel(out, sum, shown, query, notice, cursor)
+		RenderStepModel(out, sum, allFits, searchLabel, notice, cursor)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
-			return "", 0, false, false, true, nil
+			return ModelPick{Quit: true}, nil
 		}
 		k, chunk := DecodeInput(buf[:n])
 		switch k {
 		case KeyUp:
-			if len(shown) > 0 {
-				cursor = (cursor - 1 + len(shown)) % len(shown)
-			}
+			cursor = (cursor - 1 + total) % total
 		case KeyDown:
-			if len(shown) > 0 {
-				cursor = (cursor + 1) % len(shown)
-			}
+			cursor = (cursor + 1) % total
 		case KeyTab:
 			if len(sum.Categories) > 1 {
-				return "", 1, false, false, false, nil
+				return ModelPick{CatDelta: 1}, nil
 			}
 		case KeyShiftTab:
 			if len(sum.Categories) > 1 {
-				return "", -1, false, false, false, nil
+				return ModelPick{CatDelta: -1}, nil
 			}
 		case KeyLeft:
-			if query == "" {
-				return "", 0, false, true, false, nil
-			}
-		case KeyBackspace:
-			if len(query) > 0 {
-				query, notice, cursor = query[:len(query)-1], "", 0
-			}
+			return ModelPick{GoBack: true}, nil
 		case KeyEnter:
-			if len(shown) > 0 && (query == "" || !strings.Contains(query, "/")) {
-				return shown[cursor].Model.ID, 0, false, false, false, nil
+			if cursor == 0 {
+				return ModelPick{OpenManual: true}, nil
 			}
-			return strings.TrimSpace(query), 0, true, false, false, nil
+			return ModelPick{ModelID: allFits[cursor-1].Model.ID}, nil
 		case KeyEsc, KeyQuit:
-			return "", 0, false, false, true, nil
+			return ModelPick{Quit: true}, nil
 		case KeyChar:
-			query, notice, cursor = appendPrintable(query, chunk), "", 0
+			if len(chunk) == 1 && chunk[0] == '/' {
+				return ModelPick{OpenManual: true}, nil
+			}
+			return ModelPick{OpenManual: true, ManualSeed: appendPrintable("", chunk)}, nil
 		}
 	}
 }

@@ -69,30 +69,36 @@ func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool) str
 	}
 }
 
-// RenderStepModel draws Step 2 of 3: pick from top 5 models or type/paste a HF URL.
-func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query, notice string, cursor int) {
+// RenderStepModel draws Step 2 of 3: [Enter Manually] + up to 4 live models (max 5 visible rows).
+func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, searchLabel, notice string, cursor int) {
 	var b bytes.Buffer
-	gpuHdr, gradeGPU := sum.SelectedGPU, sum.SelectedGPU
-	if strings.EqualFold(gpuHdr, "auto") {
-		gpuHdr = "Auto (best available GPU)"
-		if len(sum.EligibleGPUs) > 0 {
-			gradeGPU = sum.EligibleGPUs[0]
-		}
-	} else if hasHighMem(sum.Specs, gpuHdr) {
-		gpuHdr += " High-RAM"
-	}
+	gpuHdr, gradeGPU := gpuHeader(sum)
 	fmt.Fprintf(&b, "\n  colabllm · %s\n", gpuHdr)
-	fmt.Fprint(&b, "  Step 2 of 3 — Pick a model (or type/paste a Hugging Face link)\n\n")
+	fmt.Fprint(&b, "  Step 2 of 3 — Pick a model\n\n")
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
-	if len(sum.Categories) > 0 && strings.TrimSpace(query) == "" {
-		fmt.Fprintf(&b, "  %s\n\n", FormatCategoryTabs(sum.Categories, sum.ActiveCategory, cursor, len(fits)))
+	if searchLabel != "" {
+		fmt.Fprintf(&b, "  \x1b[36mSearch:\x1b[0m %q  \x1b[2m(%d found · Tab for categories)\x1b[0m\n\n", searchLabel, len(fits))
+	} else if len(sum.Categories) > 0 {
+		fmt.Fprintf(&b, "  %s\n\n", FormatCategoryTabs(sum.Categories, sum.ActiveCategory, cursor-1, len(fits)))
 	}
-	fmt.Fprintf(&b, "  > %s_\n\n", query)
-	win, relCursor := visibleWindow(fits, cursor, 5)
-	writeModels(&b, gradeGPU, win, query, relCursor, true)
-	fmt.Fprint(&b, "\n  Up/Down · Tab category · Type/Paste HF · Enter · Left back · Esc quit\n")
+	start, end := step2Window(1+len(fits), cursor, 5)
+	for idx := start; idx < end; idx++ {
+		ptr := "  "
+		if idx == cursor {
+			ptr = "\x1b[36m> \x1b[0m"
+		}
+		if idx == 0 {
+			fmt.Fprintf(&b, "  %s\x1b[36m[Enter Manually]\x1b[0m  Paste HF GGUF URL, org/repo, or search\n", ptr)
+			continue
+		}
+		formatModelRow(&b, ptr, gradeGPU, fits[idx-1])
+	}
+	if len(fits) == 0 && searchLabel != "" {
+		fmt.Fprintf(&b, "  No GGUF models matched %q.\n", searchLabel)
+	}
+	fmt.Fprint(&b, "\n  Up/Down · Tab category · Enter select · Left back · Esc quit\n")
 	flushInteractiveFrame(w, b.String())
 }
 
@@ -108,7 +114,13 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 	}
 	fmt.Fprintln(w)
 	win, _ := visibleWindow(fits, 0, 5)
-	writeModels(w, sum.SelectedGPU, win, query, 0, false)
+	if len(win) == 0 {
+		fmt.Fprintln(w, "  No matching GGUF LLMs found.")
+	} else {
+		for _, f := range win {
+			formatModelRow(w, "  ", sum.SelectedGPU, f)
+		}
+	}
 	fmt.Fprintln(w, `  Run "colabllm" for the 3-step interactive setup, or "colabllm <hf-repo> --serve".`)
 }
 
@@ -144,18 +156,6 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	flushInteractiveFrame(w, b.String())
 }
 
-func flushInteractiveFrame(w io.Writer, body string) {
-	lines := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
-	var frame bytes.Buffer
-	frame.WriteString("\x1b[?2026h\x1b[H")
-	for _, line := range lines {
-		frame.WriteString(line)
-		frame.WriteString("\x1b[K\n")
-	}
-	frame.WriteString("\x1b[J\x1b[?2026l")
-	_, _ = w.Write(frame.Bytes())
-}
-
 func writeHeader(w io.Writer, sum ComputeSummary) {
 	tier := sum.TierLabel
 	if tier == "" {
@@ -173,25 +173,10 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 	fmt.Fprintf(w, "\n  colabllm · %s · %s\n", tier, cu)
 }
 
-func writeModels(w io.Writer, gpu string, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
-	if len(fits) == 0 {
-		if interactive && query != "" {
-			fmt.Fprintf(w, "  Press Enter to fetch %q live from Hugging Face\n", query)
-		} else {
-			fmt.Fprintln(w, "  No matching GGUF LLMs found.")
-		}
-		return
+func formatModelRow(w io.Writer, ptr, gpu string, f catalog.ModelFit) {
+	badge, fitText := formatFitCell(f, gpu)
+	if f.Model.Gated {
+		fitText += " \x1b[33m[gated]\x1b[0m"
 	}
-	for i, f := range fits {
-		ptr := "  "
-		if interactive && i == cursor {
-			ptr = "\x1b[36m> \x1b[0m"
-		}
-		badge, fitText := formatFitCell(f, gpu)
-		if f.Model.Gated {
-			fitText += " \x1b[33m[gated]\x1b[0m"
-		}
-		sz := FormatBytesGB(f.Model.Q4Bytes)
-		fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), sz, fitText)
-	}
+	fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), FormatBytesGB(f.Model.Q4Bytes), fitText)
 }

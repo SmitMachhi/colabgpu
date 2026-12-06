@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 
 	"github.com/SmitMachhi/colabllm/internal/hf"
 	"github.com/SmitMachhi/colabllm/internal/tui"
@@ -59,17 +60,54 @@ func TestE2ECategoryBrowseDedupeAndScroll(t *testing.T) {
 	if k, _ := tui.DecodeInput([]byte("\x1b[Z")); k != tui.KeyShiftTab {
 		t.Fatalf("Shift+Tab decode = %v, want KeyShiftTab", k)
 	}
-	var out bytes.Buffer
+	var out, outPos bytes.Buffer
 	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: categoryLabels(), ActiveCategory: 0}
 	tui.RenderStepModel(&out, sum, fits, "", "", 0)
+	tui.RenderStepModel(&outPos, sum, fits, "", "", 1)
 	txt := out.String()
-	for _, want := range []string{"[Trending]", "Coding", "Reasoning", "Vision", "Chat", "(1/7)"} {
+	for _, want := range []string{"[Enter Manually]", "[Trending]", "Coding", "Reasoning", "Vision", "Chat", "(7 models)"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("Step 2 missing %q:\n%s", want, txt)
 		}
 	}
-	if strings.Contains(txt, fits[6].Model.ID) || strings.Contains(txt, "\x1b[2J") {
-		t.Fatalf("Step 2 must cap 5 visible rows & avoid ESC[2J:\n%s", txt)
+	if !strings.Contains(outPos.String(), "(1/7)") || strings.Contains(txt, "> _") || strings.Contains(txt, fits[6].Model.ID) || strings.Contains(txt, "\x1b[2J") {
+		t.Fatalf("Step 2 must cap 5 visible rows, show (1/7), & avoid floating cursor / ESC[2J:\n%s", txt)
+	}
+}
+
+func TestE2EManualGGUFScreenAndURLParse(t *testing.T) {
+	if got := hf.NormalizeRepoInput("https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/blob/main/Qwen3.8-27B-Q4_K_M.gguf?download=true"); got != "unsloth/Qwen3.8-27B-GGUF:Qwen3.8-27B-Q4_K_M.gguf" {
+		t.Fatalf("blob URL normalize = %q", got)
+	}
+	if got := hf.NormalizeRepoInput("https://huggingface.co/org/m/resolve/main/m-Q4_K_M-00001-of-00003.gguf"); got != "org/m:m-Q4_K_M" {
+		t.Fatalf("sharded resolve URL normalize = %q", got)
+	}
+	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}}
+	var emptyOut, urlOut, kwOut bytes.Buffer
+	tui.RenderManualGGUF(&emptyOut, sum, "", "")
+	tui.RenderManualGGUF(&urlOut, sum, "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/blob/main/Q4_K_M.gguf", "")
+	tui.RenderManualGGUF(&kwOut, sum, "deepseek", "")
+	if !strings.Contains(emptyOut.String(), "Paste GGUF model") || !strings.Contains(emptyOut.String(), "Accepted formats:") {
+		t.Fatalf("empty manual screen missing header/guide:\n%s", emptyOut.String())
+	}
+	if !strings.Contains(urlOut.String(), "Repo:  unsloth/Qwen3.8-27B-GGUF") || !strings.Contains(urlOut.String(), "Quant: Q4_K_M.gguf") || strings.Contains(urlOut.String(), "\x1b[2J") {
+		t.Fatalf("manual URL preview broken:\n%s", urlOut.String())
+	}
+	if !strings.Contains(kwOut.String(), "Will search Hugging Face") {
+		t.Fatalf("manual keyword preview broken:\n%s", kwOut.String())
+	}
+	var sink bytes.Buffer
+	if p, err := tui.PickModel(strings.NewReader("\r"), &sink, sum, nil, "", ""); err != nil || !p.OpenManual {
+		t.Fatalf("Enter on row 0 = (%+v, %v), want OpenManual", p, err)
+	}
+	if p, err := tui.PickModel(strings.NewReader("unsloth"), &sink, sum, nil, "", ""); err != nil || !p.OpenManual || p.ManualSeed != "unsloth" {
+		t.Fatalf("typing on Step 2 = (%+v, %v), want OpenManual+seed", p, err)
+	}
+	if got, back, quit := tui.PromptManualGGUF(iotest.OneByteReader(strings.NewReader("bad\x15org/repo\r")), &sink, sum, "", ""); got != "org/repo" || back || quit {
+		t.Fatalf("PromptManualGGUF Ctrl+U+Enter = (%q, back=%v, quit=%v)", got, back, quit)
+	}
+	if _, back, quit := tui.PromptManualGGUF(strings.NewReader("\x1b"), &sink, sum, "", ""); !back || quit {
+		t.Fatalf("PromptManualGGUF Esc = (back=%v, quit=%v)", back, quit)
 	}
 }
 

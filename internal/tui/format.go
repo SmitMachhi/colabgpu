@@ -106,17 +106,42 @@ func FormatCategoryTabs(categories []string, active, cursor, total int) string {
 		}
 	}
 	line := strings.Join(parts, "  ")
-	if total > 0 {
-		pos := cursor + 1
-		if pos < 1 {
-			pos = 1
-		}
+	if pos := cursor + 1; cursor >= 0 && total > 0 {
 		if pos > total {
 			pos = total
 		}
 		line += fmt.Sprintf("  \x1b[2m(%d/%d)\x1b[0m", pos, total)
+	} else if total > 0 {
+		line += fmt.Sprintf("  \x1b[2m(%d models)\x1b[0m", total)
 	}
 	return line
+}
+
+func gpuHeader(sum ComputeSummary) (hdr, gradeGPU string) {
+	hdr, gradeGPU = sum.SelectedGPU, sum.SelectedGPU
+	if strings.EqualFold(hdr, "auto") {
+		hdr = "Auto (best available GPU)"
+		if len(sum.EligibleGPUs) > 0 {
+			gradeGPU = sum.EligibleGPUs[0]
+		}
+	} else if hasHighMem(sum.Specs, hdr) {
+		hdr += " High-RAM"
+	}
+	return hdr, gradeGPU
+}
+
+func step2Window(totalRows, cursor, max int) (start, end int) {
+	if totalRows <= max {
+		return 0, totalRows
+	}
+	start = cursor - max/2
+	if start < 0 {
+		start = 0
+	}
+	if start+max > totalRows {
+		start = totalRows - max
+	}
+	return start, start + max
 }
 
 func hasHighMem(specs []colab.UnlockedSpec, gpu string) bool {
@@ -140,20 +165,6 @@ func truncName(s string, max int) string {
 		return s[:max]
 	}
 	return s[:max-3] + "..."
-}
-
-func filterFits(fits []catalog.ModelFit, query string) []catalog.ModelFit {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if q == "" {
-		return fits
-	}
-	var out []catalog.ModelFit
-	for _, f := range fits {
-		if strings.Contains(strings.ToLower(f.Model.ID), q) {
-			out = append(out, f)
-		}
-	}
-	return out
 }
 
 func appendPrintable(cur string, chunk []byte) string {
