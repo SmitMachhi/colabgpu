@@ -109,13 +109,13 @@ func prepareExecAgent(ctx context.Context, o execJobOpts, errOut io.Writer) (com
 	tok := cr.agentToken
 	if tok == "" {
 		if tok, err = pqc.NewAPIKey(); err != nil {
-			teardownCompute(cr, o.keep, errOut)
+			teardownCompute(cr, false, errOut)
 			return computeRuntime{}, nil, nil, err
 		}
 	}
 	ag, _, err := colab.EnsureExecAgent(ctx, cr.cl, cr.rt, colab.DefaultAgentPort, tok, errOut)
 	if err != nil {
-		teardownCompute(cr, o.keep, errOut)
+		teardownCompute(cr, false, errOut)
 		return computeRuntime{}, nil, nil, err
 	}
 	saveExecSession(auth.DefaultDir(), execSession{
@@ -125,7 +125,7 @@ func prepareExecAgent(ctx context.Context, o execJobOpts, errOut io.Writer) (com
 	var cancelFwd context.CancelFunc
 	if o.rport > 0 {
 		if _, cancelFwd, err = startForwardProxy(ctx, cr.cl, cr.rt, o.rport, errOut); err != nil {
-			teardownCompute(cr, o.keep, errOut)
+			teardownCompute(cr, false, errOut)
 			return computeRuntime{}, nil, nil, err
 		}
 	}
@@ -135,7 +135,7 @@ func prepareExecAgent(ctx context.Context, o execJobOpts, errOut io.Writer) (com
 			if cancelFwd != nil {
 				cancelFwd()
 			}
-			teardownCompute(cr, o.keep, errOut)
+			teardownCompute(cr, false, errOut)
 			return computeRuntime{}, nil, nil, serr
 		}
 		fmt.Fprintf(errOut, "  Synced %d files -> /content/work\n", n)

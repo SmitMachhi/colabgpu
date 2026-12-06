@@ -45,7 +45,8 @@ func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 	if err != nil {
 		return err
 	}
-	defer teardownCompute(cr, *keep, errOut)
+	keepAfter := false
+	defer func() { teardownCompute(cr, keepAfter, errOut) }()
 
 	if *syncDir != "" {
 		if err := syncWorkspace(runCtx, cr, *syncDir, errOut); err != nil {
@@ -62,7 +63,10 @@ func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 	restore, sizeFn := setupShellTTY(in)
 	defer restore()
 	fmt.Fprintf(errOut, "  Connected to %s (%s) — workspace /content/work\n", cr.gpu, cr.shape)
-	return colab.RunShell(runCtx, cr.cl.HTTP, cr.rt.ConnectionInfo, in, out, sizeFn)
+	if err = colab.RunShell(runCtx, cr.cl.HTTP, cr.rt.ConnectionInfo, in, out, sizeFn); err == nil {
+		keepAfter = *keep
+	}
+	return err
 }
 
 func setupShellTTY(in io.Reader) (func(), func() (int, int)) {
