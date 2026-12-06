@@ -50,18 +50,37 @@ func cmdLogin(ctx context.Context, args []string, in io.Reader, out io.Writer) e
 }
 
 func promptNoOAuth(ctx context.Context, cfg auth.Config, destPath string, origErr error, in io.Reader, out io.Writer) error {
-	printOAuthSetup(out, destPath)
-	if isTTY(in) {
-		fmt.Fprint(out, "Paste/drop client_secret.json path (Enter to cancel): ")
-		if line, rerr := bufio.NewReader(in).ReadString('\n'); rerr == nil && strings.TrimSpace(line) != "" {
-			if ierr := auth.ImportOAuthJSON(line, destPath); ierr != nil {
-				return ierr
+	if !isTTY(in) {
+		printOAuthSetup(out, destPath)
+		return exitError{code: 2, err: origErr}
+	}
+	rd := bufio.NewReader(in)
+	if bin, _, display := auth.InstallGcloudCommand(); bin != "" {
+		fmt.Fprintln(out, "\nGoogle Cloud CLI is required for verified 1-click Google sign-in.")
+		fmt.Fprintf(out, "  Install command: %s\n", display)
+		fmt.Fprint(out, "Install Google Cloud CLI and sign in now? [Y/n]: ")
+		ans, _ := rd.ReadString('\n')
+		low := strings.ToLower(strings.TrimSpace(ans))
+		if low == "" || low == "y" || low == "yes" {
+			if _, err := auth.InstallGcloud(ctx, in, out); err != nil {
+				return err
 			}
-			if lerr := auth.Login(ctx, cfg, out); lerr != nil {
-				return lerr
+			if err := auth.LoginWithGcloud(ctx, cfg.QuotaProject, in, out); err != nil {
+				return err
 			}
 			return verifyAndSync(ctx, cfg, out)
 		}
+	}
+	printOAuthSetup(out, destPath)
+	fmt.Fprint(out, "Paste/drop client_secret.json path (Enter to cancel): ")
+	if line, rerr := rd.ReadString('\n'); rerr == nil && strings.TrimSpace(line) != "" {
+		if ierr := auth.ImportOAuthJSON(line, destPath); ierr != nil {
+			return ierr
+		}
+		if lerr := auth.Login(ctx, cfg, out); lerr != nil {
+			return lerr
+		}
+		return verifyAndSync(ctx, cfg, out)
 	}
 	return exitError{code: 2, err: origErr}
 }

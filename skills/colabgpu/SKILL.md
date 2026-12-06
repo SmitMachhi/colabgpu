@@ -15,7 +15,7 @@ Returns live `raw_tier`, `ccu` (`currentBalance`, `consumptionRateHourly`), `ccu
 
 ## 2. First-time setup (ONLY if exit code is `2`)
 If `colabgpu status --json` exits `2` (`not signed in`), **ask the user's permission first** before touching their browser:
-- **Recommended (zero GCP Console clicking):** If `gcloud` is installed, run `colabgpu login` (or `colabgpu login --adc`), which uses verified Google Cloud SDK ADC (`colabgpu logout` signs out; `~/.colab-cli-oauth-config.json` is also auto-detected).
+- **Recommended (zero GCP Console clicking):** Run `colabgpu login` — if `gcloud` is missing, `colabgpu` prompts to install Google Cloud CLI once (`winget`/`brew`/`snap`), signs in via verified Google ADC, and auto-enables `colaboratory.googleapis.com` (`colabgpu logout` signs out; `~/.colab-cli-oauth-config.json` is also auto-detected).
 - **Fallback (no `gcloud`):** Create a GCP project (`console.cloud.google.com/projectcreate`), enable `colaboratory.googleapis.com`, create a Desktop OAuth client JSON at `oauth_path`, and run `colabgpu login`.
 
 ## 3. Recipes

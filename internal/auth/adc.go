@@ -27,10 +27,9 @@ type adcFile struct {
 	TokenURI     string `json:"token_uri"`
 }
 
-// HasGcloud reports whether Google Cloud CLI is installed on PATH.
+// HasGcloud reports whether Google Cloud CLI is installed on PATH or a standard location.
 func HasGcloud() bool {
-	_, err := exec.LookPath("gcloud")
-	return err == nil
+	return FindGcloud() != ""
 }
 
 // ADCPath returns the active Google Application Default Credentials JSON path.
@@ -91,25 +90,15 @@ func credentialsFromADC(ctx context.Context, client *http.Client, cfg Config, oa
 
 // LoginWithGcloud runs verified Google Cloud SDK browser login with Colab scopes.
 func LoginWithGcloud(ctx context.Context, project string, in io.Reader, out io.Writer) error {
-	if !HasGcloud() {
+	bin := FindGcloud()
+	if bin == "" {
 		return fmt.Errorf("gcloud CLI not found on PATH")
 	}
-	cmd := exec.CommandContext(ctx, "gcloud", "auth", "application-default", "login", "--scopes="+gcloudScopes)
+	cmd := exec.CommandContext(ctx, bin, "auth", "application-default", "login", "--scopes="+gcloudScopes)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("gcloud ADC login: %w", err)
 	}
-	if p := strings.TrimSpace(project); p != "" {
-		for _, args := range [][]string{
-			{"services", "enable", "colaboratory.googleapis.com", "--project", p},
-			{"auth", "application-default", "set-quota-project", p},
-		} {
-			c := exec.CommandContext(ctx, "gcloud", args...)
-			c.Stdout, c.Stderr = out, out
-			if err := c.Run(); err != nil {
-				return fmt.Errorf("gcloud %s: %w", args[0], err)
-			}
-		}
-	}
-	return nil
+	_, err := ensureColabProject(ctx, bin, project, out)
+	return err
 }
