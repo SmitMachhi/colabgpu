@@ -53,12 +53,12 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 	}()
 
-	hfCh := startHFCategory(ctx, "", "trending", "", 15)
+	store := newCategoryStore(ctx)
 	sr := loadStatusAnimated(ctx, creds, out)
 	if sr.err != nil {
 		return sr.err
 	}
-	return runWizardLoop(ctx, f, out, &stopScreen, sr.sum, hfCh)
+	return runWizardLoop(ctx, f, out, &stopScreen, sr.sum, store)
 }
 
 func loadStatusAnimated(ctx context.Context, creds auth.Credentials, out io.Writer) statusResult {
@@ -98,8 +98,7 @@ func waitWithSpinner[T any](out io.Writer, title, detail string, ch <-chan T) T 
 	}
 }
 
-func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), sum tui.ComputeSummary, hfCh <-chan hfResult) error {
-	catCache := make(map[string][]catalog.ModelFit)
+func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), sum tui.ComputeSummary, store *categoryStore) error {
 	busy := make(map[string]bool)
 	gpuNotice, pendingModel, switchGPU, switchRT := "", "", "", ""
 	opts := tui.BuildStep1Choices(sum)
@@ -120,15 +119,7 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 		if choice.Kind == "resume" {
 			modelID = choice.Model
 		} else if modelID == "" {
-			if _, ok := catCache["trending"]; !ok {
-				df, err := resolveDefaultFits(out, sum.EligibleGPUs, hfCh)
-				if err != nil {
-					gpuNotice = err.Error()
-					continue
-				}
-				catCache["trending"] = df
-			}
-			m, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, catCache)
+			m, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, store)
 			if perr != nil || quitM {
 				return perr
 			}

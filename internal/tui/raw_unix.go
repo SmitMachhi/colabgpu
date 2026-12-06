@@ -31,3 +31,6 @@ func enableRawInput(in *os.File) (func(), error) {
 
 // PollCancelKey returns false safely on POSIX without stealing subsequent Step 3 input.
 func PollCancelKey(in *os.File) bool { return false }
+
+// HasQueuedInput returns false safely on POSIX without stealing subsequent Step 2 input.
+func HasQueuedInput(in *os.File) bool { return false }

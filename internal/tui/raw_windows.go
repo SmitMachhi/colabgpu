@@ -56,6 +56,25 @@ func PollCancelKey(in *os.File) bool {
 	return false
 }
 
+// HasQueuedInput returns true non-blockingly when any key press is waiting without consuming it.
+func HasQueuedInput(in *os.File) bool {
+	if in == nil {
+		return false
+	}
+	hin := syscall.Handle(in.Fd())
+	var recs [16]consoleInputRec
+	var n uint32
+	if r, _, _ := peekConsoleInput.Call(uintptr(hin), uintptr(unsafe.Pointer(&recs[0])), 16, uintptr(unsafe.Pointer(&n))); r == 0 || n == 0 {
+		return false
+	}
+	for i := uint32(0); i < n; i++ {
+		if recs[i].EventType == 1 && recs[i].KeyDown != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func enableRawInput(in *os.File) (func(), error) {
 	hin := syscall.Handle(in.Fd())
 	var origIn uint32

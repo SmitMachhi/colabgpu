@@ -1,4 +1,4 @@
-// cmd_tui_models.go handles live Hugging Face category tabs, search, and caching for Step 2.
+// cmd_tui_models.go handles parallel HF category prefetch, in-place loading, and manual GGUF entry.
 package main
 
 import (
@@ -7,11 +7,52 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/hf"
 	"github.com/SmitMachhi/colabllm/internal/tui"
 )
+
+type categoryStore struct {
+	mu   sync.Mutex
+	ch   map[string]<-chan hfResult
+	done map[string]hfResult
+}
+
+func newCategoryStore(ctx context.Context) *categoryStore {
+	s := &categoryStore{
+		ch:   make(map[string]<-chan hfResult),
+		done: make(map[string]hfResult),
+	}
+	for _, cat := range hf.Categories() {
+		s.ch[cat.ID] = startHFCategory(ctx, "", cat.ID, "", 15)
+	}
+	return s
+}
+
+func (s *categoryStore) lookup(catID string) (hfResult, <-chan hfResult, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.done[catID]; ok {
+		return r, nil, true
+	}
+	ch := s.ch[catID]
+	select {
+	case r := <-ch:
+		s.done[catID] = r
+		return r, nil, true
+	default:
+		return hfResult{}, ch, false
+	}
+}
+
+func (s *categoryStore) save(catID string, res hfResult) {
+	s.mu.Lock()
+	s.done[catID] = res
+	s.mu.Unlock()
+}
 
 func startHFCategory(ctx context.Context, gpu, category, query string, limit int) <-chan hfResult {
 	ch := make(chan hfResult, 1)
@@ -20,17 +61,6 @@ func startHFCategory(ctx context.Context, gpu, category, query string, limit int
 		ch <- hfResult{fits, err}
 	}()
 	return ch
-}
-
-func resolveDefaultFits(out io.Writer, eligible []string, hfCh <-chan hfResult) ([]catalog.ModelFit, error) {
-	hr := waitWithSpinner(out, "Loading Hugging Face GGUF models", "Fetching live Q4 sizes...", hfCh)
-	if hr.err != nil {
-		return nil, hr.err
-	}
-	if len(eligible) > 0 {
-		applyBenchGPU(hr.fits, eligible[0])
-	}
-	return hr.fits, nil
 }
 
 func categoryLabels() []string {
@@ -42,22 +72,32 @@ func categoryLabels() []string {
 	return labels
 }
 
-func loadCategoryTab(ctx context.Context, out io.Writer, gpu string, cat hf.Category, cache map[string][]catalog.ModelFit) ([]catalog.ModelFit, error) {
-	if fits, ok := cache[cat.ID]; ok {
-		return fits, nil
+func waitCategoryInPlace(f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore, catID string) (hfResult, bool) {
+	res, ch, ok := store.lookup(catID)
+	if ok {
+		return res, true
 	}
-	hr := waitWithSpinner(out, "Loading "+cat.Label+" models", "Fetching live Hugging Face GGUFs...", startHFCategory(ctx, gpu, cat.ID, "", 15))
-	if hr.err != nil {
-		return nil, hr.err
+	if ch == nil {
+		return hfResult{}, false
 	}
-	if gpu != "" {
-		applyBenchGPU(hr.fits, gpu)
+	tick, i := time.NewTicker(75*time.Millisecond), 0
+	defer tick.Stop()
+	for {
+		tui.RenderStepModelLoading(out, sum, i)
+		select {
+		case res := <-ch:
+			store.save(catID, res)
+			return res, true
+		case <-tick.C:
+			i++
+			if tui.HasQueuedInput(f) {
+				return hfResult{}, false
+			}
+		}
 	}
-	cache[cat.ID] = hr.fits
-	return hr.fits, nil
 }
 
-func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, catCache map[string][]catalog.ModelFit) (modelID string, goBack, quit bool, err error) {
+func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore) (modelID string, goBack, quit bool, err error) {
 	cats, activeIdx, notice, searchLabel := hf.Categories(), 0, "", ""
 	sum.Categories = categoryLabels()
 	var customFits []catalog.ModelFit
@@ -65,9 +105,12 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 		sum.ActiveCategory = activeIdx
 		fits := customFits
 		if fits == nil && searchLabel == "" {
-			var lerr error
-			if fits, lerr = loadCategoryTab(ctx, out, sum.SelectedGPU, cats[activeIdx], catCache); lerr != nil {
-				notice = lerr.Error()
+			if res, ready := waitCategoryInPlace(f, out, sum, store, cats[activeIdx].ID); ready {
+				if res.err != nil {
+					notice = res.err.Error()
+				} else {
+					fits = cloneWithBench(res.fits, sum)
+				}
 			}
 		}
 		pick, merr := tui.PickModel(f, out, sum, fits, searchLabel, notice)
@@ -93,6 +136,18 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 			customFits, searchLabel, notice = found, qLabel, ""
 		}
 	}
+}
+
+func cloneWithBench(src []catalog.ModelFit, sum tui.ComputeSummary) []catalog.ModelFit {
+	out := append([]catalog.ModelFit(nil), src...)
+	gpu := sum.SelectedGPU
+	if (gpu == "" || strings.EqualFold(gpu, "auto")) && len(sum.EligibleGPUs) > 0 {
+		gpu = sum.EligibleGPUs[0]
+	}
+	if gpu != "" {
+		applyBenchGPU(out, gpu)
+	}
+	return out
 }
 
 func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, seed string) (modelID string, found []catalog.ModelFit, label string, quit bool) {

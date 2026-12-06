@@ -95,26 +95,45 @@ func FormatCostLine(balance, burnRate float64) string {
 	return fmt.Sprintf("%.1f CU available", balance)
 }
 
-// FormatCategoryTabs formats Step 2 category tabs plus a calm position counter.
+// FormatCategoryTabs formats Step 2 category tabs with a sliding active pill and position counter.
 func FormatCategoryTabs(categories []string, active, cursor, total int) string {
 	var parts []string
 	for i, c := range categories {
 		if i == active {
-			parts = append(parts, "\x1b[36m["+c+"]\x1b[0m")
+			parts = append(parts, "\x1b[1;30;46m "+c+" \x1b[0m")
 		} else {
-			parts = append(parts, "\x1b[2m"+c+"\x1b[0m")
+			parts = append(parts, "\x1b[2m "+c+" \x1b[0m")
 		}
 	}
-	line := strings.Join(parts, "  ")
-	if pos := cursor + 1; cursor >= 0 && total > 0 {
+	line := "\x1b[2m◀\x1b[0m " + strings.Join(parts, " ") + " \x1b[2m▶\x1b[0m"
+	switch {
+	case total < 0:
+		return line + "  \x1b[36mloading...\x1b[0m"
+	case total == 0:
+		return line + "  \x1b[2m(0 models)\x1b[0m"
+	case cursor >= 0:
+		pos := cursor + 1
 		if pos > total {
 			pos = total
 		}
-		line += fmt.Sprintf("  \x1b[2m(%d/%d)\x1b[0m", pos, total)
-	} else if total > 0 {
-		line += fmt.Sprintf("  \x1b[2m(%d models)\x1b[0m", total)
+		return line + fmt.Sprintf("  \x1b[2m(%d/%d)\x1b[0m", pos, total)
+	default:
+		return line + fmt.Sprintf("  \x1b[2m(%d models)\x1b[0m", total)
 	}
-	return line
+}
+
+func formatSkeletonRow(row, tick int) string {
+	glyphs := []string{"░", "▒", "▓", "▒"}
+	pos := (tick + row*2) % 24
+	var name strings.Builder
+	for i := 0; i < 28; i++ {
+		if i >= pos && i < pos+5 {
+			name.WriteString("\x1b[36m" + glyphs[(i-pos)%len(glyphs)] + "\x1b[0m")
+		} else {
+			name.WriteString("\x1b[2m░\x1b[0m")
+		}
+	}
+	return fmt.Sprintf("  \x1b[2m·\x1b[0m %s       \x1b[2m░░░░   ░░░░░\x1b[0m\n", name.String())
 }
 
 func gpuHeader(sum ComputeSummary) (hdr, gradeGPU string) {

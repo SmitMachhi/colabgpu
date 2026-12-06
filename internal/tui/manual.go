@@ -7,8 +7,67 @@ import (
 	"io"
 	"strings"
 
+	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/hf"
 )
+
+const step2Footer = "\n  Up/Down · Tab/→ category · Enter select · Left back · Esc quit\n"
+
+// RenderStepModel draws Step 2 of 3: [Enter Manually] + up to 4 live models (max 5 visible rows).
+func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, searchLabel, notice string, cursor int) {
+	var b bytes.Buffer
+	_, gradeGPU := writeStep2Chrome(&b, sum, searchLabel, notice, cursor-1, len(fits))
+	start, end := step2Window(1+len(fits), cursor, 5)
+	for idx := start; idx < end; idx++ {
+		ptr := "  "
+		if idx == cursor {
+			ptr = "\x1b[36m> \x1b[0m"
+		}
+		if idx == 0 {
+			fmt.Fprintf(&b, "  %s\x1b[36m[Enter Manually]\x1b[0m  Paste HF GGUF URL, org/repo, or search\n", ptr)
+			continue
+		}
+		formatModelRow(&b, ptr, gradeGPU, fits[idx-1])
+	}
+	rows := end - start
+	if len(fits) == 0 && searchLabel != "" {
+		fmt.Fprintf(&b, "  No GGUF models matched %q.\n", searchLabel)
+		rows++
+	}
+	for ; rows < 5; rows++ {
+		b.WriteByte('\n')
+	}
+	b.WriteString(step2Footer)
+	flushInteractiveFrame(w, b.String())
+}
+
+// RenderStepModelLoading keeps Step 2's layout locked with an animated shimmer while a category loads.
+func RenderStepModelLoading(w io.Writer, sum ComputeSummary, tick int) {
+	var b bytes.Buffer
+	writeStep2Chrome(&b, sum, "", "", -1, -1)
+	fmt.Fprint(&b, "  \x1b[36m> \x1b[0m\x1b[36m[Enter Manually]\x1b[0m  Paste HF GGUF URL, org/repo, or search\n")
+	for row := 0; row < 4; row++ {
+		b.WriteString(formatSkeletonRow(row, tick))
+	}
+	b.WriteString(step2Footer)
+	flushInteractiveFrame(w, b.String())
+}
+
+func writeStep2Chrome(b *bytes.Buffer, sum ComputeSummary, searchLabel, notice string, modelCursor, total int) (string, string) {
+	gpuHdr, gradeGPU := gpuHeader(sum)
+	fmt.Fprintf(b, "\n  colabllm · %s\n", gpuHdr)
+	fmt.Fprint(b, "  Step 2 of 3 — Pick a model\n\n")
+	if notice != "" {
+		fmt.Fprintf(b, "  \x1b[33m%s\x1b[0m\n", truncName(notice, 74))
+	}
+	if searchLabel != "" {
+		fmt.Fprintf(b, "  \x1b[36mSearch:\x1b[0m %q  \x1b[2m(%d found · Tab for categories)\x1b[0m\n", searchLabel, total)
+	} else if len(sum.Categories) > 0 {
+		fmt.Fprintf(b, "  %s\n", FormatCategoryTabs(sum.Categories, sum.ActiveCategory, modelCursor, total))
+	}
+	b.WriteString("  \x1b[2m────────────────────────────────────────────────────────────────\x1b[0m\n")
+	return gpuHdr, gradeGPU
+}
 
 // PromptManualGGUF runs the Paste GGUF model prompt screen until Enter, Esc, or Ctrl+C.
 func PromptManualGGUF(in io.Reader, out io.Writer, sum ComputeSummary, initial, notice string) (input string, back, quit bool) {

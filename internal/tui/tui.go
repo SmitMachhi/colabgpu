@@ -67,7 +67,7 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 			cursor = (cursor - 1 + total) % total
 		case KeyDown:
 			cursor = (cursor + 1) % total
-		case KeyTab:
+		case KeyTab, KeyRight:
 			if len(sum.Categories) > 1 {
 				return ModelPick{CatDelta: 1}, nil
 			}

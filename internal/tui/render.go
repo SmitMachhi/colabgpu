@@ -69,39 +69,6 @@ func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool) str
 	}
 }
 
-// RenderStepModel draws Step 2 of 3: [Enter Manually] + up to 4 live models (max 5 visible rows).
-func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, searchLabel, notice string, cursor int) {
-	var b bytes.Buffer
-	gpuHdr, gradeGPU := gpuHeader(sum)
-	fmt.Fprintf(&b, "\n  colabllm · %s\n", gpuHdr)
-	fmt.Fprint(&b, "  Step 2 of 3 — Pick a model\n\n")
-	if notice != "" {
-		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
-	}
-	if searchLabel != "" {
-		fmt.Fprintf(&b, "  \x1b[36mSearch:\x1b[0m %q  \x1b[2m(%d found · Tab for categories)\x1b[0m\n\n", searchLabel, len(fits))
-	} else if len(sum.Categories) > 0 {
-		fmt.Fprintf(&b, "  %s\n\n", FormatCategoryTabs(sum.Categories, sum.ActiveCategory, cursor-1, len(fits)))
-	}
-	start, end := step2Window(1+len(fits), cursor, 5)
-	for idx := start; idx < end; idx++ {
-		ptr := "  "
-		if idx == cursor {
-			ptr = "\x1b[36m> \x1b[0m"
-		}
-		if idx == 0 {
-			fmt.Fprintf(&b, "  %s\x1b[36m[Enter Manually]\x1b[0m  Paste HF GGUF URL, org/repo, or search\n", ptr)
-			continue
-		}
-		formatModelRow(&b, ptr, gradeGPU, fits[idx-1])
-	}
-	if len(fits) == 0 && searchLabel != "" {
-		fmt.Fprintf(&b, "  No GGUF models matched %q.\n", searchLabel)
-	}
-	fmt.Fprint(&b, "\n  Up/Down · Tab category · Enter select · Left back · Esc quit\n")
-	flushInteractiveFrame(w, b.String())
-}
-
 // RenderScreen draws compact non-interactive `colabllm status` output capped to 5 models.
 func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
 	writeHeader(w, sum)

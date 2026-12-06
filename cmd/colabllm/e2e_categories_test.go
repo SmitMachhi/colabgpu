@@ -60,12 +60,15 @@ func TestE2ECategoryBrowseDedupeAndScroll(t *testing.T) {
 	if k, _ := tui.DecodeInput([]byte("\x1b[Z")); k != tui.KeyShiftTab {
 		t.Fatalf("Shift+Tab decode = %v, want KeyShiftTab", k)
 	}
+	if k, _ := tui.DecodeInput([]byte("\x1b[C")); k != tui.KeyRight {
+		t.Fatalf("Right decode = %v, want KeyRight", k)
+	}
 	var out, outPos bytes.Buffer
 	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: categoryLabels(), ActiveCategory: 0}
 	tui.RenderStepModel(&out, sum, fits, "", "", 0)
 	tui.RenderStepModel(&outPos, sum, fits, "", "", 1)
 	txt := out.String()
-	for _, want := range []string{"[Enter Manually]", "[Trending]", "Coding", "Reasoning", "Vision", "Chat", "(7 models)"} {
+	for _, want := range []string{"[Enter Manually]", "\x1b[1;30;46m Trending \x1b[0m", "Coding", "Reasoning", "Vision", "Chat", "(7 models)", "────"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("Step 2 missing %q:\n%s", want, txt)
 		}
@@ -96,7 +99,16 @@ func TestE2EManualGGUFScreenAndURLParse(t *testing.T) {
 	if !strings.Contains(kwOut.String(), "Will search Hugging Face") {
 		t.Fatalf("manual keyword preview broken:\n%s", kwOut.String())
 	}
+	sum = tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: categoryLabels(), ActiveCategory: 1}
+	var loadOut bytes.Buffer
+	tui.RenderStepModelLoading(&loadOut, sum, 2)
+	if !strings.Contains(loadOut.String(), "\x1b[1;30;46m Coding \x1b[0m") || !strings.Contains(loadOut.String(), "loading...") || !strings.Contains(loadOut.String(), "░") || strings.Contains(loadOut.String(), "\x1b[2J") {
+		t.Fatalf("in-place shimmer screen broken:\n%s", loadOut.String())
+	}
 	var sink bytes.Buffer
+	if p, err := tui.PickModel(strings.NewReader("\x1b[C"), &sink, sum, nil, "", ""); err != nil || p.CatDelta != 1 {
+		t.Fatalf("Right arrow on Step 2 = (%+v, %v), want CatDelta=1", p, err)
+	}
 	if p, err := tui.PickModel(strings.NewReader("\r"), &sink, sum, nil, "", ""); err != nil || !p.OpenManual {
 		t.Fatalf("Enter on row 0 = (%+v, %v), want OpenManual", p, err)
 	}
