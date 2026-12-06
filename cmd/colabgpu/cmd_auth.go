@@ -56,9 +56,10 @@ func promptNoOAuth(ctx context.Context, cfg auth.Config, destPath string, origEr
 	}
 	rd := bufio.NewReader(in)
 	if bin, _, display := auth.InstallGcloudCommand(); bin != "" {
-		fmt.Fprintln(out, "\nGoogle Cloud CLI is required for verified 1-click Google sign-in.")
-		fmt.Fprintf(out, "  Install command: %s\n", display)
-		fmt.Fprint(out, "Install Google Cloud CLI and sign in now? [Y/n]: ")
+		fmt.Fprint(out, "\n  colabgpu · Sign in\n\n")
+		fmt.Fprintln(out, "  Needs Google Cloud CLI (gcloud) to sign in.")
+		fmt.Fprintf(out, "  \x1b[2m%s\x1b[0m\n\n", display)
+		fmt.Fprint(out, "  Install and sign in? [Y/n] ")
 		ans, _ := rd.ReadString('\n')
 		low := strings.ToLower(strings.TrimSpace(ans))
 		if low == "" || low == "y" || low == "yes" {
@@ -72,7 +73,7 @@ func promptNoOAuth(ctx context.Context, cfg auth.Config, destPath string, origEr
 		}
 	}
 	printOAuthSetup(out, destPath)
-	fmt.Fprint(out, "Paste/drop client_secret.json path (Enter to cancel): ")
+	fmt.Fprint(out, "  oauth.json path (Enter to cancel): ")
 	if line, rerr := rd.ReadString('\n'); rerr == nil && strings.TrimSpace(line) != "" {
 		if ierr := auth.ImportOAuthJSON(line, destPath); ierr != nil {
 			return ierr
@@ -99,20 +100,19 @@ func verifyAndSync(ctx context.Context, cfg auth.Config, out io.Writer) error {
 }
 
 func printOAuthSetup(out io.Writer, destPath string) {
-	installHint := "Install Google Cloud CLI (https://cloud.google.com/sdk/docs/install)"
+	installHint := "https://cloud.google.com/sdk/docs/install"
 	switch runtime.GOOS {
 	case "windows":
-		installHint = "winget install Google.CloudSDK"
+		installHint = "winget install -e --id Google.CloudSDK"
 	case "darwin":
 		installHint = "brew install --cask google-cloud-sdk"
 	}
-	fmt.Fprintln(out, "First-time Google Colab sign-in — pick one option:")
-	fmt.Fprintln(out, "  Option 1 (Recommended — verified Google login, zero GCP Console steps):")
-	fmt.Fprintf(out, "    %s  ->  then run: colabgpu login\n", installHint)
-	fmt.Fprintf(out, "  Option 2 (Without gcloud — bring your own %s):\n", destPath)
-	fmt.Fprintln(out, "    1. Create GCP project: https://console.cloud.google.com/projectcreate")
-	fmt.Fprintln(out, "    2. Enable Colab API:   https://console.cloud.google.com/apis/library/colaboratory.googleapis.com")
-	fmt.Fprintln(out, "    3. Create Desktop OAuth JSON -> save as oauth.json (or ~/.colab-cli-oauth-config.json)")
+	fmt.Fprint(out, "\n  colabgpu · Sign in\n\n")
+	fmt.Fprintf(out, "  1. Install gcloud:  %s\n", installHint)
+	fmt.Fprint(out, "     Then run:        colabgpu login\n\n")
+	fmt.Fprintf(out, "  2. Or save an OAuth Desktop JSON to %s:\n", destPath)
+	fmt.Fprintln(out, "     · https://console.cloud.google.com/projectcreate")
+	fmt.Fprintln(out, "     · https://console.cloud.google.com/apis/library/colaboratory.googleapis.com")
 }
 
 func cmdLogout(args []string, out io.Writer) error {
@@ -126,13 +126,12 @@ func cmdLogout(args []string, out io.Writer) error {
 		return err
 	}
 	if len(removed) == 0 {
-		fmt.Fprintln(out, "Already logged out.")
+		fmt.Fprintln(out, "  Already logged out.")
 		return nil
 	}
-	fmt.Fprintf(out, "Logged out (removed %d file(s)):\n", len(removed))
+	fmt.Fprintln(out, "  Logged out.")
 	for _, p := range removed {
-		fmt.Fprintf(out, "  %s\n", p)
+		fmt.Fprintf(out, "  \x1b[2m%s\x1b[0m\n", p)
 	}
-	fmt.Fprintln(out, "Run \"colabgpu login\" to sign in again.")
 	return nil
 }

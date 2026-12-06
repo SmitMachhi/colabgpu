@@ -66,7 +66,7 @@ func InstallGcloud(ctx context.Context, in io.Reader, out io.Writer) (string, er
 	if bin == "" {
 		return "", fmt.Errorf("no supported package manager found; install Google Cloud CLI manually (%s)", display)
 	}
-	fmt.Fprintf(out, "Installing Google Cloud CLI (%s)...\n", display)
+	fmt.Fprintln(out, "\n  Installing Google Cloud CLI...")
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
 	if err := cmd.Run(); err != nil {
@@ -87,7 +87,7 @@ func ensureColabProject(ctx context.Context, gcloudBin, explicit string, out io.
 			return "", err
 		}
 	}
-	fmt.Fprintf(out, "Configuring GCP project %s for Colab...\n", proj)
+	fmt.Fprintf(out, "  Enabling Colab API on %s...\n", proj)
 	for _, args := range [][]string{
 		{"services", "enable", "colaboratory.googleapis.com", "--project", proj},
 		{"auth", "application-default", "set-quota-project", proj},
@@ -114,7 +114,7 @@ func pickOrCreateProject(ctx context.Context, gcloudBin string, out io.Writer) (
 	var b [3]byte
 	_, _ = rand.Read(b[:])
 	proj := "colabgpu-" + hex.EncodeToString(b[:])
-	fmt.Fprintf(out, "Creating free GCP project %s...\n", proj)
+	fmt.Fprintf(out, "  Creating GCP project %s...\n", proj)
 	c := exec.CommandContext(ctx, gcloudBin, "projects", "create", proj, "--name=colabgpu")
 	c.Stdout, c.Stderr = out, out
 	if err := c.Run(); err != nil {

@@ -57,7 +57,7 @@ func diagnoseError(err error, args []string) Diagnostic {
 		help := "run `colabgpu login` once and approve OAuth access"
 		nextCmd := "colabgpu login"
 		if noOAuth != nil {
-			help, nextCmd = "install gcloud CLI (Option 1) or save oauth.json (Option 2), then run `colabgpu login`", ""
+			help, nextCmd = "install gcloud or save oauth.json, then run `colabgpu login`", ""
 		}
 		return Diagnostic{
 			Code: "E0101", Category: "auth_required", ExitCode: 2, Retryable: false,

@@ -151,13 +151,14 @@ func printDaemonReady(w io.Writer, info colab.ProxyInfo, idle time.Duration, har
 		_ = json.NewEncoder(w).Encode(map[string]any{"lazy": true, "proxy": info, "harnesses": harnesses})
 		return
 	}
-	fmt.Fprintf(w, "\n  LAZY DAEMON READY · %s (0 CU/hr until first prompt)\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  Sleep:    after %s idle (hot-swaps models on request)\n",
+	fmt.Fprintf(w, "\n  colabgpu · Listening \x1b[2m(0 CU/hr until first prompt)\x1b[0m\n\n")
+	fmt.Fprintf(w, "  Model:    %s\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  Idle:     sleeps GPU after %s\n",
 		info.Model, info.BaseURL, info.APIKey, info.CACertPath, idle)
 	for _, r := range harnesses {
-		fmt.Fprintf(w, "  Tool %-9s %s\n", r.Tool+":", r.Path)
+		fmt.Fprintf(w, "  %-9s %s\n", r.Tool+":", r.Path)
 	}
 	if len(harnesses) > 0 {
 		fmt.Fprintf(w, "  Trust CA: %s\n", opencode.CAEnvCommand(info.CACertPath))
 	}
-	fmt.Fprintln(w, "  (Ctrl+C or `colabgpu stop` to shut down)")
+	fmt.Fprint(w, "\n  \x1b[2mCtrl+C or `colabgpu stop` to exit\x1b[0m\n")
 }
