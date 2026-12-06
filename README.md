@@ -1,6 +1,6 @@
 # colabgpu
 
-Run any Hugging Face GGUF LLM on your Google Colab GPUs (`A100`, `G4`, `H100`, `L4`, `T4`) behind a **post-quantum HTTPS** OpenAI API (`127.0.0.1` + `TLS 1.3 X25519MLKEM768`) — single Go binary, zero dependencies ([go.mod](go.mod)).
+Turn the Google Colab GPUs you already pay for into a local API for Claude Code, Cursor, and OpenCode. Single Go binary with zero dependencies ([go.mod](go.mod)).
 
 - **For humans (`colabgpu`):** Calm **3-step wizard** (`Step 1` live GPU & VRAM picker -> `Step 2` top-5 GGUF LLMs with real Q4 GB sizes + color fit `● VRAM` / `◐ offload` / `○ heavy` or paste any Hugging Face URL -> `Step 3` PQC HTTPS endpoint, OpenCode setup, and built-in chat).
 - **For AI agents & harnesses (`opencode`, scripts):** 3-verb CLI (`<repo>`, `status`, `stop`) returning clean stdout or JSON `{base_url, api_key, ca_cert_path, pqc_group}`.
