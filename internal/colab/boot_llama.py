@@ -5,14 +5,14 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(line_buffering=True)
 
 def emit(stage, **kw):
-    print("[colabllm:progress] " + json.dumps({"stage": stage, **kw}), flush=True)
+    print("[colabgpu:progress] " + json.dumps({"stage": stage, **kw}), flush=True)
 
 def fatal(msg, code=2):
-    print("COLABLLM_FATAL: " + msg, flush=True)
+    print("COLABGPU_FATAL: " + msg, flush=True)
     sys.exit(code)
 
 def http_json(url, token=""):
-    hdrs = {"User-Agent": "colabllm", **({"Authorization": f"Bearer {token}"} if token else {})}
+    hdrs = {"User-Agent": "colabgpu", **({"Authorization": f"Bearer {token}"} if token else {})}
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r:
             return json.loads(r.read().decode("utf-8"))
@@ -67,7 +67,7 @@ def find_llama_bin(bin_root):
     return next((os.path.join(r, fn) for r, fn in hits if fn == "llama-server"), None), sorted({r for r, fn in hits if ".so" in fn})
 
 def ensure_llama_server(mount):
-    bin_root = os.path.join(mount, "colabllm_bin")
+    bin_root = os.path.join(mount, "colabgpu_bin")
     srv, libs = find_llama_bin(bin_root)
     if not srv:
         emit("runtime", detail="Checking llama.cpp CUDA 12.8 release...")
@@ -93,7 +93,7 @@ def ensure_llama_server(mount):
     os.chmod(srv, 0o755)
     return srv, libs
 
-PID_FILE = "/tmp/colabllm_llama.pid"
+PID_FILE = "/tmp/colabgpu_llama.pid"
 
 def stop_existing_server(port):
     killed = subprocess.call(["pkill", "-f", f"llama-server.*--port {port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
@@ -172,7 +172,7 @@ def main():
         if too_big:
             fatal(f"GGUF size ({total_size/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {(vram_bytes+mem_avail)/1e9:.1f} GB mem)")
         emit("select", file=files[0][0], total=total_size, of=len(files))
-        local_files = [os.path.join(mount, "colabllm_models", fn) for fn, _ in files]
+        local_files = [os.path.join(mount, "colabgpu_models", fn) for fn, _ in files]
         for idx, ((fn, sz), dest) in enumerate(zip(files, local_files), 1):
             download_file(f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, sz, hf_token, "download", idx, len(files))
         if not is_runnable_gguf(local_files[0]):

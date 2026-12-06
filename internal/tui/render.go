@@ -70,7 +70,7 @@ func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool, max
 	}
 }
 
-// RenderScreen draws compact non-interactive `colabllm status` output capped to 5 models.
+// RenderScreen draws compact non-interactive `colabgpu status` output capped to 5 models.
 func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, query string, cursor int, interactive bool) {
 	writeHeader(w, sum)
 	writeRunning(w, sum.Running)
@@ -89,7 +89,7 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 			formatModelRow(w, "  ", sum.SelectedGPU, f)
 		}
 	}
-	fmt.Fprintln(w, `  Run "colabllm" for the 3-step interactive setup, or "colabllm <hf-repo> --serve".`)
+	fmt.Fprintln(w, `  Run "colabgpu" for the 3-step interactive setup, or "colabgpu <hf-repo> --serve".`)
 }
 
 // RenderDeployed draws Step 3 of 3: hairline credential card + 5-action menu.
@@ -119,7 +119,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), info.GPU), lines)
 	b.WriteByte('\n')
 	if openCodeNote != "" {
-		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabllm\n\n", openCodeNote, envCmd)
+		fmt.Fprintf(&b, "  OpenCode saved: %s\n  Trust CA: %s\n  Run: opencode -> /models -> colabgpu\n\n", openCodeNote, envCmd)
 	}
 	opts := []string{"Connect OpenCode (auto-writes config)", "Chat right here", "Switch model on this GPU", "Close app & keep GPU warm", "Stop & delete GPU"}
 	for i, lbl := range opts {
@@ -147,7 +147,7 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 	} else if sum.CCUError != "" {
 		cu = "CU err"
 	}
-	fmt.Fprintf(w, "\n  colabllm · %s · %s\n", tier, cu)
+	fmt.Fprintf(w, "\n  colabgpu · %s · %s\n", tier, cu)
 }
 
 func formatModelRow(w io.Writer, ptr, gpu string, f catalog.ModelFit) {

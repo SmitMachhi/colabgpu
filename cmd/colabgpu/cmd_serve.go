@@ -22,7 +22,7 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	}
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), opts.port); ok {
 		if !warmMatches(warm, opts.model, opts.gpuMode) {
-			return fmt.Errorf("port %d is already serving %s on %s (run \"colabllm stop\" or pass --port)", opts.port, warm.Model, warm.GPU)
+			return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", opts.port, warm.Model, warm.GPU)
 		}
 		return printServeReady(out, warm, opts.jsonOut, opts.openCode)
 	}
@@ -50,7 +50,7 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	<-sessCtx.Done()
 	if opts.keepWarm || h.reused {
 		h.detachFn()
-		fmt.Fprintf(progress, "\n  Kept %s warm with %s on Colab.\n  Resume: colabllm  |  Stop: colabllm stop\n", h.info.GPU, h.info.Model)
+		fmt.Fprintf(progress, "\n  Kept %s warm with %s on Colab.\n  Resume: colabgpu  |  Stop: colabgpu stop\n", h.info.GPU, h.info.Model)
 	} else {
 		h.deleteFn()
 	}
@@ -76,6 +76,6 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, withOC bool) err
 	if ocPath != "" {
 		fmt.Fprintf(w, "  OpenCode: %s (%s)\n", ocPath, opencode.CAEnvCommand(info.CACertPath))
 	}
-	fmt.Fprintln(w, "  (Ctrl+C or `colabllm stop` to free GPU)")
+	fmt.Fprintln(w, "  (Ctrl+C or `colabgpu stop` to free GPU)")
 	return nil
 }

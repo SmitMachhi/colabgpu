@@ -1,4 +1,4 @@
-// colabllm exposes Google AI Pro/Ultra Colab GPUs via a 3-step TUI, PQC local HTTPS API, and 3-verb CLI.
+// colabgpu exposes Google AI Pro/Ultra Colab GPUs via a 3-step TUI, PQC local HTTPS API, and 3-verb CLI.
 package main
 
 import (
@@ -50,7 +50,7 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		printUsage(out)
 		return nil
 	case "-v", "--version", "version":
-		fmt.Fprintf(out, "colabllm %s\n", version)
+		fmt.Fprintf(out, "colabgpu %s\n", version)
 		return nil
 	case "login":
 		return cmdLogin(ctx, args[1:], in, out)
@@ -64,25 +64,29 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		if strings.Contains(args[0], "/") || strings.HasPrefix(args[0], "http") || strings.HasPrefix(args[0], "-") {
 			return cmdDirect(ctx, args, in, out, errOut)
 		}
-		return fmt.Errorf("unknown command %q (run \"colabllm help\")", args[0])
+		return fmt.Errorf("unknown command %q (run \"colabgpu help\")", args[0])
 	}
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, "colabllm %s - PQC-safe local OpenAI API on your Google Colab GPUs\n\n", version)
+	fmt.Fprintf(w, "colabgpu %s - PQC-safe local OpenAI API on your Google Colab GPUs\n\n", version)
 	fmt.Fprintln(w, "Usage:")
-	fmt.Fprintln(w, "  colabllm                              Interactive GPU + HF model picker -> PQC API / chat")
-	fmt.Fprintln(w, "  colabllm <hf-repo> [prompt]           Auto-warm prompt, stdin pipe, or JSONL batch")
-	fmt.Fprintln(w, "  colabllm <hf-repo> --serve [--json]   Deploy PQC HTTPS API + optional --opencode setup")
-	fmt.Fprintln(w, "  colabllm status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")
-	fmt.Fprintln(w, "  colabllm stop                         Stop local PQC API and delete active Colab GPU")
-	fmt.Fprintln(w, "  colabllm login | skill install        Google OAuth setup or agent SKILL.md install")
+	fmt.Fprintln(w, "  colabgpu                              Interactive GPU + HF model picker -> PQC API / chat")
+	fmt.Fprintln(w, "  colabgpu <hf-repo> [prompt]           Auto-warm prompt, stdin pipe, or JSONL batch")
+	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + optional --opencode setup")
+	fmt.Fprintln(w, "  colabgpu status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")
+	fmt.Fprintln(w, "  colabgpu stop                         Stop local PQC API and delete active Colab GPU")
+	fmt.Fprintln(w, "  colabgpu login | skill install        Google OAuth setup or agent SKILL.md install")
 }
 
 func authConfig(oauthPath, project string, timeout time.Duration) auth.Config {
+	tokEnv := os.Getenv("COLABGPU_ACCESS_TOKEN")
+	if tokEnv == "" {
+		tokEnv = os.Getenv("COLABLLM_ACCESS_TOKEN")
+	}
 	return auth.Config{
 		OAuthConfigPath: oauthPath,
-		AccessTokenEnv:  os.Getenv("COLABLLM_ACCESS_TOKEN"),
+		AccessTokenEnv:  tokEnv,
 		QuotaProject:    project,
 		HTTPClient:      auth.NewHTTPClient(timeout),
 	}

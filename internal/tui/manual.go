@@ -55,7 +55,7 @@ func RenderStepModelLoading(w io.Writer, sum ComputeSummary, tick int) {
 
 func writeStep2Chrome(b *bytes.Buffer, sum ComputeSummary, searchLabel, notice string, modelCursor, total int) (string, string) {
 	gpuHdr, gradeGPU := gpuHeader(sum)
-	fmt.Fprintf(b, "\n  colabllm · %s\n", gpuHdr)
+	fmt.Fprintf(b, "\n  colabgpu · %s\n", gpuHdr)
 	fmt.Fprint(b, "  Step 2 of 3 — Pick a model\n\n")
 	if notice != "" {
 		fmt.Fprintf(b, "  \x1b[33m%s\x1b[0m\n", truncName(notice, 74))
@@ -105,7 +105,7 @@ func PromptManualGGUF(in io.Reader, out io.Writer, sum ComputeSummary, initial, 
 func RenderManualGGUF(w io.Writer, sum ComputeSummary, input, notice string) {
 	var b bytes.Buffer
 	gpuHdr, _ := gpuHeader(sum)
-	fmt.Fprintf(&b, "\n  colabllm · %s\n", gpuHdr)
+	fmt.Fprintf(&b, "\n  colabgpu · %s\n", gpuHdr)
 	fmt.Fprint(&b, "  Step 2 of 3 — Paste GGUF model\n\n")
 	fmt.Fprint(&b, "  Paste a Hugging Face GGUF URL, org/repo, or search keyword:\n\n")
 	fmt.Fprintf(&b, "  \x1b[36m>\x1b[0m %s_\n\n", input)

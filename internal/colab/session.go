@@ -72,7 +72,7 @@ func StopLocalProxy(ctx context.Context, dir string, port int) bool {
 		return false
 	}
 	c := pqc.ClientHTTP("127.0.0.1", sess.CACertPath, 2*time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sess.LocalURL, "/")+"/_colabllm/stop", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(sess.LocalURL, "/")+"/_colabgpu/stop", nil)
 	if err != nil {
 		return false
 	}
@@ -90,7 +90,7 @@ func StopLocalProxy(ctx context.Context, dir string, port int) bool {
 
 func probeURL(ctx context.Context, baseURL, apiKey, caPath string) (ProxyInfo, bool) {
 	c := pqc.ClientHTTP("127.0.0.1", caPath, time.Second)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/_colabllm/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/_colabgpu/health", nil)
 	if err != nil {
 		return ProxyInfo{}, false
 	}

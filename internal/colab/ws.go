@@ -113,7 +113,7 @@ func upgradeWS(c net.Conn, host, wsPath, token string) error {
 	_, _ = rand.Read(keyBytes[:])
 	key := base64.StdEncoding.EncodeToString(keyBytes[:])
 	reqStr := fmt.Sprintf(
-		"GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: colabllm\r\nX-Colab-Client-Agent: colab-cli\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n",
+		"GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: colabgpu\r\nX-Colab-Client-Agent: colab-cli\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n",
 		wsPath, host, key,
 	)
 	if token != "" {

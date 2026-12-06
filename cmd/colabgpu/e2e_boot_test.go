@@ -83,7 +83,7 @@ func startMockColabRuntimeServer(t *testing.T, mu *sync.Mutex, stdinGot *string,
 			_, _ = io.WriteString(w, `{"name":"1"}`)
 		case strings.HasPrefix(r.URL.Path, "/terminals/websocket/"):
 			handleMockWS(w, r, mu, stdinGot)
-		case r.URL.Path == "/api/contents/tmp/colabllm.log":
+		case r.URL.Path == "/api/contents/tmp/colabgpu.log":
 			_, _ = io.WriteString(w, `{"content":"`+mockLogContent(mu, polls)+`"}`)
 		case r.URL.Path == "/proxy/8000/v1/models":
 			mu.Lock()
@@ -109,13 +109,13 @@ func mockLogContent(mu *sync.Mutex, polls *int) string {
 	n := *polls
 	mu.Unlock()
 	lines := []string{
-		`[colabllm:progress] {\"stage\":\"hardware\",\"gpu\":\"Tesla T4\",\"vram_gb\":16.1,\"ram_gb\":53.2,\"disk_gb\":253.0}`,
-		`[colabllm:progress] {\"stage\":\"select\",\"file\":\"qwen2.5-1.5b-q4.gguf\",\"total\":1066227232,\"of\":1}`,
+		`[colabgpu:progress] {\"stage\":\"hardware\",\"gpu\":\"Tesla T4\",\"vram_gb\":16.1,\"ram_gb\":53.2,\"disk_gb\":253.0}`,
+		`[colabgpu:progress] {\"stage\":\"select\",\"file\":\"qwen2.5-1.5b-q4.gguf\",\"total\":1066227232,\"of\":1}`,
 	}
 	if n >= 2 {
 		lines = append(lines,
-			`[colabllm:progress] {\"stage\":\"download\",\"file\":\"qwen2.5-1.5b-q4.gguf\",\"done\":1066227232,\"total\":1066227232,\"bps\":120000000,\"idx\":1,\"of\":1}`,
-			`[colabllm:progress] {\"stage\":\"load\",\"detail\":\"Loading model weights into GPU...\"}`,
+			`[colabgpu:progress] {\"stage\":\"download\",\"file\":\"qwen2.5-1.5b-q4.gguf\",\"done\":1066227232,\"total\":1066227232,\"bps\":120000000,\"idx\":1,\"of\":1}`,
+			`[colabgpu:progress] {\"stage\":\"load\",\"detail\":\"Loading model weights into GPU...\"}`,
 		)
 	}
 	return strings.Join(lines, `\n`)

@@ -46,7 +46,7 @@ func TestE2EPQCProxyOpenCodeAndStop(t *testing.T) {
 	assertOpenCodeMergeAndSafety(t, cli.appDir, info)
 
 	if out, code := cli.run("", "stop", "--port", port); code != 0 || !strings.Contains(out, "Stopped local PQC proxy") {
-		t.Fatalf("colabllm stop = (%d, %q)", code, out)
+		t.Fatalf("colabgpu stop = (%d, %q)", code, out)
 	}
 	if _, ok := colab.LoadSession(cli.stateDir()); ok {
 		t.Fatal("session.json still exists after stop")
@@ -86,10 +86,10 @@ func assertPQCHandshakeAndGuards(t *testing.T, info colab.ProxyInfo) {
 		t.Fatalf("leaf sig=%v, want ECDSAWithSHA384", cs.PeerCertificates[0].SignatureAlgorithm)
 	}
 	hc := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 3*time.Second)
-	if resp, err := hc.Get(info.LocalURL + "/_colabllm/health"); err != nil || resp.StatusCode != http.StatusUnauthorized {
+	if resp, err := hc.Get(info.LocalURL + "/_colabgpu/health"); err != nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unauthed health status=%v err=%v, want 401", respStatus(resp), err)
 	}
-	req, _ := http.NewRequest(http.MethodGet, info.LocalURL+"/_colabllm/health", nil)
+	req, _ := http.NewRequest(http.MethodGet, info.LocalURL+"/_colabgpu/health", nil)
 	req.Header.Set("Authorization", "Bearer "+info.APIKey)
 	req.Header.Set("Origin", "https://evil.example")
 	if resp, err := hc.Do(req); err != nil || resp.StatusCode != http.StatusForbidden {

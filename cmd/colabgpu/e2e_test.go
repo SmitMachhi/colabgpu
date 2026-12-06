@@ -17,7 +17,7 @@ type testCLI struct {
 func buildCLI(t *testing.T) testCLI {
 	t.Helper()
 	tmp := t.TempDir()
-	name := "colabllm"
+	name := "colabgpu"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -32,9 +32,9 @@ func buildCLI(t *testing.T) testCLI {
 
 func (c testCLI) stateDir() string {
 	if runtime.GOOS == "darwin" {
-		return filepath.Join(c.appDir, "Library", "Application Support", "colabllm")
+		return filepath.Join(c.appDir, "Library", "Application Support", "colabgpu")
 	}
-	return filepath.Join(c.appDir, "colabllm")
+	return filepath.Join(c.appDir, "colabgpu")
 }
 
 func (c testCLI) run(stdin string, args ...string) (string, int) {
@@ -64,7 +64,7 @@ func (c testCLI) run(stdin string, args ...string) (string, int) {
 func TestE2ECLISurfaceAndSafety(t *testing.T) {
 	cli := buildCLI(t)
 
-	if out, code := cli.run("", "version"); code != 0 || !strings.Contains(out, "colabllm ") {
+	if out, code := cli.run("", "version"); code != 0 || !strings.Contains(out, "colabgpu ") {
 		t.Fatalf("version = (%d, %q)", code, out)
 	}
 	if out, code := cli.run("", "foo"); code != 1 {
@@ -75,7 +75,7 @@ func TestE2ECLISurfaceAndSafety(t *testing.T) {
 			t.Fatalf("legacy verb %q should exit 1, got (%d, %q)", dead, code, out)
 		}
 	}
-	if out, code := cli.run("", "status", "--json"); code != 2 || !strings.Contains(out, "colabllm login") {
+	if out, code := cli.run("", "status", "--json"); code != 2 || !strings.Contains(out, "colabgpu login") {
 		t.Fatalf("unauthed status should exit 2, got (%d, %q)", code, out)
 	}
 	if out, code := cli.run("", "login"); code != 2 || !strings.Contains(out, "console.cloud.google.com/projectcreate") {

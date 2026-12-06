@@ -33,7 +33,7 @@ func EnsureLocalCA(dir string) (caPath string, cert *x509.Certificate, key *ecds
 	serial, _ := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
 	now := time.Now().Add(-time.Minute)
 	tmpl := &x509.Certificate{
-		SerialNumber: serial, Subject: pkix.Name{CommonName: "colabllm local PQC CA"},
+		SerialNumber: serial, Subject: pkix.Name{CommonName: "colabgpu local PQC CA"},
 		NotBefore: now, NotAfter: now.Add(365 * 24 * time.Hour),
 		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, BasicConstraintsValid: true, IsCA: true,
 		SignatureAlgorithm: x509.ECDSAWithSHA384,

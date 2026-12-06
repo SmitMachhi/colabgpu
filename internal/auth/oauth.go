@@ -1,5 +1,5 @@
 // Package auth resolves, caches, and refreshes Google OAuth2 tokens for the Colab API.
-// Honest limits: token files use 0600 permissions under UserConfigDir/colabllm (no OS keychain).
+// Honest limits: token files use 0600 permissions under UserConfigDir/colabgpu (no OS keychain).
 package auth
 
 import (
@@ -23,7 +23,7 @@ const (
 	defaultGoogleTokenURI = "https://oauth2.googleapis.com/token"
 )
 
-var ErrNotAuthenticated = errors.New("not signed in (run: colabllm login)")
+var ErrNotAuthenticated = errors.New("not signed in (run: colabgpu login)")
 
 type Credentials struct {
 	AccessToken  string
@@ -61,7 +61,7 @@ func DefaultDir() string {
 	if err != nil {
 		return "."
 	}
-	return filepath.Join(base, "colabllm")
+	return filepath.Join(base, "colabgpu")
 }
 
 func DefaultOAuthPath() string { return filepath.Join(DefaultDir(), "oauth.json") }
@@ -88,7 +88,7 @@ func GetCredentials(ctx context.Context, cfg Config) (Credentials, error) {
 	if path == "" {
 		path = defaultTokenPath()
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := readTokenFile(path)
 	if err != nil {
 		return Credentials{}, ErrNotAuthenticated
 	}
@@ -113,7 +113,7 @@ func GetCredentials(ctx context.Context, cfg Config) (Credentials, error) {
 	}
 	resp, err := postTokenForm(ctx, client, uri, form)
 	if err != nil {
-		return Credentials{}, fmt.Errorf("refresh token (rerun `colabllm login`): %w", err)
+		return Credentials{}, fmt.Errorf("refresh token (rerun `colabgpu login`): %w", err)
 	}
 	c.AccessToken, c.QuotaProject = resp.AccessToken, qp
 	if resp.RefreshToken != "" {

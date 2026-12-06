@@ -14,7 +14,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/tui"
-	"github.com/SmitMachhi/colabllm/skills/colabllm"
+	"github.com/SmitMachhi/colabllm/skills/colabgpu"
 )
 
 type hfResult struct {

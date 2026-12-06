@@ -1,4 +1,4 @@
-// cmd_run.go executes unified `colabllm <repo> [prompt]` and `--serve` / batch JSONL commands.
+// cmd_run.go executes unified `colabgpu <repo> [prompt]` and `--serve` / batch JSONL commands.
 package main
 
 import (
@@ -24,7 +24,7 @@ import (
 )
 
 func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
-	fs := flag.NewFlagSet("colabllm", flag.ContinueOnError)
+	fs := flag.NewFlagSet("colabgpu", flag.ContinueOnError)
 	vFlags := map[string]bool{"m": true, "g": true, "gpu": true, "port": true, "j": true, "ttl": true, "idle": true, "oauth-config": true, "project": true}
 	modelFlag := fs.String("m", "", "Hugging Face GGUF repo")
 	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
@@ -50,7 +50,7 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	}
 	if *serve {
 		if model == "" {
-			return errors.New("usage: colabllm <hf-repo> --serve")
+			return errors.New("usage: colabgpu <hf-repo> --serve")
 		}
 		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc, keepWarm: *keep}, out)
 	}
@@ -63,7 +63,7 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 
 func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) error {
 	if strings.TrimSpace(model) == "" {
-		return errors.New("usage: colabllm <hf-repo> --dry-run")
+		return errors.New("usage: colabgpu <hf-repo> --dry-run")
 	}
 	rModel, bootCmd := colab.BuildBootCommand(model, "", 0)
 	if asJSON {
@@ -88,7 +88,7 @@ func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Wri
 			return err
 		}
 		if len(batch) == 0 {
-			return errors.New("usage: colabllm <hf-repo> --json < tasks.jsonl")
+			return errors.New("usage: colabgpu <hf-repo> --json < tasks.jsonl")
 		}
 	} else if prompt, err = readPromptInput(s.promptArg, in); err != nil {
 		return err
@@ -121,7 +121,7 @@ func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Wri
 func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (colab.ProxyInfo, func(), error) {
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), s.port); ok {
 		if !warmMatches(warm, s.model, s.gpuMode) {
-			return colab.ProxyInfo{}, nil, fmt.Errorf("port %d is already serving %s on %s (run \"colabllm stop\" or pass --port)", s.port, warm.Model, warm.GPU)
+			return colab.ProxyInfo{}, nil, fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", s.port, warm.Model, warm.GPU)
 		}
 		return warm, nil, nil
 	}
@@ -169,6 +169,6 @@ func readPromptInput(argPrompt string, in io.Reader) (string, error) {
 	case piped != "":
 		return piped, nil
 	default:
-		return "", errors.New("usage: colabllm <hf-repo> \"prompt\" (or pipe stdin)")
+		return "", errors.New("usage: colabgpu <hf-repo> \"prompt\" (or pipe stdin)")
 	}
 }

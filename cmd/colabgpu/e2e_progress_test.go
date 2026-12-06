@@ -18,10 +18,10 @@ import (
 
 func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
 	lines := []string{
-		`[colabllm:progress] {"stage":"hardware","gpu":"Tesla T4","vram_gb":16.1,"ram_gb":53.2,"disk_gb":253.0}`,
-		`[colabllm:progress] {"stage":"select","file":"m-q4.gguf","total":1066227232,"of":1}`,
-		`[colabllm:progress] {"stage":"download","file":"m-q4.gguf","done":533113616,"total":1066227232,"bps":100000000,"idx":1,"of":1}`,
-		`[colabllm:progress] {"stage":"load","detail":"Loading model weights into GPU..."}`,
+		`[colabgpu:progress] {"stage":"hardware","gpu":"Tesla T4","vram_gb":16.1,"ram_gb":53.2,"disk_gb":253.0}`,
+		`[colabgpu:progress] {"stage":"select","file":"m-q4.gguf","total":1066227232,"of":1}`,
+		`[colabgpu:progress] {"stage":"download","file":"m-q4.gguf","done":533113616,"total":1066227232,"bps":100000000,"idx":1,"of":1}`,
+		`[colabgpu:progress] {"stage":"load","detail":"Loading model weights into GPU..."}`,
 	}
 	for _, l := range lines {
 		ev, ok := colab.ParseProgressLine(l)

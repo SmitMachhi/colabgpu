@@ -21,7 +21,7 @@ func defaultConfigPath() string {
 	return filepath.Join(home, ".config", "opencode", "opencode.json")
 }
 
-// Configure merges a "colabllm" OpenAI-compatible provider into opencode.json (0600).
+// Configure merges a "colabgpu" OpenAI-compatible provider into opencode.json (0600).
 func Configure(configPath string, info colab.ProxyInfo) (string, error) {
 	if configPath == "" {
 		configPath = defaultConfigPath()
@@ -43,9 +43,9 @@ func Configure(configPath string, info colab.ProxyInfo) (string, error) {
 	if providers == nil {
 		providers = make(map[string]any)
 	}
-	providers["colabllm"] = map[string]any{
+	providers["colabgpu"] = map[string]any{
 		"npm":  "@ai-sdk/openai-compatible",
-		"name": "colabllm (Colab PQC)",
+		"name": "colabgpu (Colab PQC)",
 		"options": map[string]any{
 			"baseURL": info.BaseURL,
 			"apiKey":  info.APIKey,
@@ -65,7 +65,7 @@ func Configure(configPath string, info colab.ProxyInfo) (string, error) {
 	return configPath, os.WriteFile(configPath, append(out, '\n'), 0600)
 }
 
-// CAEnvCommand prints the shell command trusting colabllm's local ECDSA P-384 CA in Node/OpenCode.
+// CAEnvCommand prints the shell command trusting colabgpu's local ECDSA P-384 CA in Node/OpenCode.
 func CAEnvCommand(caPath string) string {
 	if runtime.GOOS == "windows" {
 		return "$env:NODE_EXTRA_CA_CERTS='" + caPath + "'"

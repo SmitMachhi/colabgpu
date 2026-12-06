@@ -1,4 +1,4 @@
-// progress.go parses structured [colabllm:progress] telemetry emitted by boot_llama.py.
+// progress.go parses structured [colabgpu:progress] telemetry emitted by boot_llama.py.
 package colab
 
 import (
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const progressPrefix = "[colabllm:progress] "
+const progressPrefix = "[colabgpu:progress] "
 
 type BootEvent struct {
 	Stage  string  `json:"stage"`

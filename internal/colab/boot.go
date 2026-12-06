@@ -77,10 +77,10 @@ func launchRemoteCommand(ctx context.Context, client *http.Client, conn Connecti
 	return startViaKernel(ctx, client, conn, WrapBootShell(remoteCmd))
 }
 
-// WrapBootShell redirects remoteCmd logs to /tmp/colabllm.log without corrupting shell quotes.
+// WrapBootShell redirects remoteCmd logs to /tmp/colabgpu.log without corrupting shell quotes.
 func WrapBootShell(remoteCmd string) string {
 	trimmed := strings.TrimSpace(remoteCmd)
-	return fmt.Sprintf("rm -f /tmp/colabllm.log; touch /tmp/colabllm.log; [ -d /content ] && ln -sf /tmp/colabllm.log /content/.colabllm.log; (%s) >>/tmp/colabllm.log 2>&1; echo COLABLLM_EXIT:$? >>/tmp/colabllm.log", trimmed)
+	return fmt.Sprintf("rm -f /tmp/colabgpu.log; touch /tmp/colabgpu.log; [ -d /content ] && ln -sf /tmp/colabgpu.log /content/.colabgpu.log; (%s) >>/tmp/colabgpu.log 2>&1; echo COLABGPU_EXIT:$? >>/tmp/colabgpu.log", trimmed)
 }
 
 func buildStdinPayload(remoteCmd string) ([]byte, error) {

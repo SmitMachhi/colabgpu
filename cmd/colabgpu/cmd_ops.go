@@ -13,7 +13,7 @@ import (
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/skills/colabllm"
+	"github.com/SmitMachhi/colabllm/skills/colabgpu"
 )
 
 func cmdLogin(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
@@ -76,9 +76,9 @@ func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	leases := colab.ReadLeases(jPath)
 	if strings.TrimSpace(*rtName) == "" && !*allRuntimes && len(leases) == 0 {
 		if proxyStopped {
-			fmt.Fprintln(out, "Stopped local PQC proxy. No colabllm Colab runtimes.")
+			fmt.Fprintln(out, "Stopped local PQC proxy. No colabgpu Colab runtimes.")
 		} else {
-			fmt.Fprintln(out, "No active colabllm runtimes or local proxy.")
+			fmt.Fprintln(out, "No active colabgpu runtimes or local proxy.")
 		}
 		return nil
 	}
@@ -96,7 +96,7 @@ func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	}
 	n := stopManagedLeases(ctx, cl, jPath, *allRuntimes)
 	if n == 0 {
-		fmt.Fprintln(out, "No active colabllm runtimes.")
+		fmt.Fprintln(out, "No active colabgpu runtimes.")
 	} else {
 		fmt.Fprintf(out, "Stopped %d runtime(s).\n", n)
 	}

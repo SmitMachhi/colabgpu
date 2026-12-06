@@ -12,14 +12,14 @@ import (
 	"strings"
 	"testing"
 
-	skill "github.com/SmitMachhi/colabllm/skills/colabllm"
+	skill "github.com/SmitMachhi/colabllm/skills/colabgpu"
 )
 
 func TestE2EWheelBuildUVRunAndAutoSkill(t *testing.T) {
 	tmp := t.TempDir()
-	binName := "colabllm"
+	binName := "colabgpu"
 	if runtime.GOOS == "windows" {
-		binName = "colabllm.exe"
+		binName = "colabgpu.exe"
 	}
 	binPath := filepath.Join(tmp, binName)
 	buildCmd := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w -X main.version=v0.2.0", "-o", binPath, ".")
@@ -44,12 +44,12 @@ func TestE2EWheelBuildUVRunAndAutoSkill(t *testing.T) {
 	verifyWheelZip(t, whlPath, binName)
 
 	if uvBin, err := exec.LookPath("uv"); err == nil {
-		uvCmd := exec.Command(uvBin, "tool", "run", "--from", whlPath, "colabllm", "--version")
+		uvCmd := exec.Command(uvBin, "tool", "run", "--from", whlPath, "colabgpu", "--version")
 		uvOut, err := uvCmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("uv tool run failed: %v\n%s", err, uvOut)
 		}
-		if !strings.Contains(string(uvOut), "colabllm v0.2.0") {
+		if !strings.Contains(string(uvOut), "colabgpu v0.2.0") {
 			t.Fatalf("unexpected uv version output: %q", string(uvOut))
 		}
 	}
@@ -60,7 +60,7 @@ func TestE2EWheelBuildUVRunAndAutoSkill(t *testing.T) {
 	}
 	t.Setenv("HOME", homeTmp)
 	t.Setenv("USERPROFILE", homeTmp)
-	t.Setenv("COLABLLM_NO_AUTO_SKILL", "")
+	t.Setenv("COLABGPU_NO_AUTO_SKILL", "")
 
 	synced, err := skill.EnsureInstalled()
 	if err != nil || len(synced) != 3 {
@@ -93,22 +93,22 @@ func verifyWheelZip(t *testing.T, whlPath, binName string) {
 			t.Fatal(err)
 		}
 		entries[f.Name] = data
-		if f.Name == "colabllm-0.2.0.data/scripts/"+binName && f.Mode()&0o111 != 0 {
+		if f.Name == "colabgpu-0.2.0.data/scripts/"+binName && f.Mode()&0o111 != 0 {
 			hasExec = true
 		}
 	}
 	if !hasExec {
 		t.Fatalf("missing executable script entry for %s", binName)
 	}
-	meta := string(entries["colabllm-0.2.0.dist-info/METADATA"])
-	if !strings.Contains(meta, "Name: colabllm") || !strings.Contains(meta, "Version: 0.2.0") {
+	meta := string(entries["colabgpu-0.2.0.dist-info/METADATA"])
+	if !strings.Contains(meta, "Name: colabgpu") || !strings.Contains(meta, "Version: 0.2.0") {
 		t.Fatalf("bad METADATA:\n%s", meta)
 	}
-	whlMeta := string(entries["colabllm-0.2.0.dist-info/WHEEL"])
+	whlMeta := string(entries["colabgpu-0.2.0.dist-info/WHEEL"])
 	if !strings.Contains(whlMeta, "Root-Is-Purelib: false") {
 		t.Fatalf("bad WHEEL:\n%s", whlMeta)
 	}
-	rec := string(entries["colabllm-0.2.0.dist-info/RECORD"])
+	rec := string(entries["colabgpu-0.2.0.dist-info/RECORD"])
 	for _, line := range strings.Split(strings.TrimSpace(rec), "\n") {
 		parts := strings.Split(line, ",")
 		if len(parts) != 3 || parts[1] == "" {

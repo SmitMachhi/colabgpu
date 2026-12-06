@@ -41,7 +41,7 @@ func startViaKernel(ctx context.Context, client *http.Client, conn ConnectionInf
 	}
 	py := fmt.Sprintf("import subprocess; subprocess.Popen(['nohup','sh','-c',%q], start_new_session=True)", shellCmd)
 	msg, _ := json.Marshal(map[string]any{
-		"header":        map[string]any{"msg_id": newUUID(), "username": "colabllm", "session": newUUID(), "msg_type": "execute_request", "version": "5.3"},
+		"header":        map[string]any{"msg_id": newUUID(), "username": "colabgpu", "session": newUUID(), "msg_type": "execute_request", "version": "5.3"},
 		"parent_header": map[string]any{},
 		"metadata":      map[string]any{},
 		"content":       map[string]any{"code": py, "silent": true, "store_history": false, "user_expressions": map[string]any{}, "allow_stdin": false},
@@ -126,9 +126,9 @@ func probeModelsOK(ctx context.Context, client *http.Client, readyURL, token, wa
 }
 
 func tailRemoteLog(ctx context.Context, client *http.Client, conn ConnectionInfo, printed int, progress io.Writer, onEvent func(BootEvent)) (int, error) {
-	txt := readRemoteContents(ctx, client, conn, "/api/contents/tmp/colabllm.log?content=1&authuser=0")
+	txt := readRemoteContents(ctx, client, conn, "/api/contents/tmp/colabgpu.log?content=1&authuser=0")
 	if txt == "" {
-		txt = readRemoteContents(ctx, client, conn, "/api/contents/.colabllm.log?content=1&authuser=0")
+		txt = readRemoteContents(ctx, client, conn, "/api/contents/.colabgpu.log?content=1&authuser=0")
 	}
 	if txt == "" {
 		return printed, nil
@@ -143,10 +143,10 @@ func tailRemoteLog(ctx context.Context, client *http.Client, conn ConnectionInfo
 					fmt.Fprintln(progress, "  "+msg)
 				}
 			}
-		} else if progress != nil && strings.Contains(lines[i], "[colabllm]") {
+		} else if progress != nil && strings.Contains(lines[i], "[colabgpu]") {
 			fmt.Fprintln(progress, "  "+lines[i])
 		}
-		if strings.Contains(lines[i], "COLABLLM_FATAL:") || (strings.HasPrefix(lines[i], "COLABLLM_EXIT:") && lines[i] != "COLABLLM_EXIT:0") {
+		if strings.Contains(lines[i], "COLABGPU_FATAL:") || (strings.HasPrefix(lines[i], "COLABGPU_EXIT:") && lines[i] != "COLABGPU_EXIT:0") {
 			start := len(lines) - 10
 			if start < 0 {
 				start = 0

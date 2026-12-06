@@ -1,4 +1,4 @@
-// cmd_ls.go implements `colabllm status` and concurrent live account/HF model discovery.
+// cmd_ls.go implements `colabgpu status` and concurrent live account/HF model discovery.
 package main
 
 import (

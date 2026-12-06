@@ -34,7 +34,7 @@ var deployStages = []string{
 // RenderLoading draws an instant calm loading frame with an animated bar.
 func RenderLoading(w io.Writer, title, detail string, tick int) {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "\n  colabllm · %s\n\n", title)
+	fmt.Fprintf(&b, "\n  colabgpu · %s\n\n", title)
 	fmt.Fprintf(&b, "  %s  %s\n", pulseBar(tick, 18), detail)
 	fmt.Fprint(&b, "\n  \x1b[2mCtrl+C to cancel\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
@@ -48,7 +48,7 @@ func RenderDeploy(w io.Writer, d DeployView) {
 		gpuLabel += " (" + d.Shape + ")"
 	}
 	elapsed := time.Since(d.StartedAt).Truncate(time.Second)
-	fmt.Fprintf(&b, "\n  colabllm · Deploying %s on %s · %s\n\n", truncName(d.Model, 34), gpuLabel, formatElapsed(elapsed))
+	fmt.Fprintf(&b, "\n  colabgpu · Deploying %s on %s · %s\n\n", truncName(d.Model, 34), gpuLabel, formatElapsed(elapsed))
 	if d.VMHW != "" {
 		fmt.Fprintf(&b, "  \x1b[2m%s\x1b[0m\n\n", d.VMHW)
 	}

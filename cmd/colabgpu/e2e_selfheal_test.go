@@ -62,7 +62,7 @@ func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {
 }
 
 func TestE2ERustStyleDiagnosticsHumanAndAgentJSON(t *testing.T) {
-	crash := errors.New("remote boot failed:\nkey not found in model: qwen4exp.context_length\nfailed to load model, '/content/colabllm_models/Qwen4-35B-A3B-Uncensored-LoRA.gguf'")
+	crash := errors.New("remote boot failed:\nkey not found in model: qwen4exp.context_length\nfailed to load model, '/content/colabgpu_models/Qwen4-35B-A3B-Uncensored-LoRA.gguf'")
 	d := diagnoseError(crash, []string{"AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF", "-g", "H100", "--serve"})
 	if d.Code != "E0302" || !d.Retryable || !strings.Contains(d.Location, "LoRA.gguf") || !strings.Contains(d.Cause, "qwen4exp.context_length") || !strings.Contains(d.NextCommand, ":Q4_K_M") {
 		t.Fatalf("bad E0302 diag: %+v", d)
@@ -70,7 +70,7 @@ func TestE2ERustStyleDiagnosticsHumanAndAgentJSON(t *testing.T) {
 	var human, js bytes.Buffer
 	writeDiagnostic(&human, d, false)
 	writeDiagnostic(&js, d, true)
-	for _, want := range []string{"error[E0302]", "--> /content/colabllm_models/", "= help:", "= fix:"} {
+	for _, want := range []string{"error[E0302]", "--> /content/colabgpu_models/", "= help:", "= fix:"} {
 		if !strings.Contains(human.String(), want) {
 			t.Fatalf("human diag missing %q:\n%s", want, human.String())
 		}

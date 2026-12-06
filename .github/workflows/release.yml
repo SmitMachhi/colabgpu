@@ -22,28 +22,28 @@ jobs:
       - name: Verify
         run: |
           go vet ./...
-          go test -count=1 ./cmd/colabllm
+          go test -count=1 ./cmd/colabgpu
 
       - name: Build binaries
         env:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabllm_windows_amd64.exe ./cmd/colabllm
-          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabllm_windows_arm64.exe ./cmd/colabllm
-          GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabllm_darwin_arm64     ./cmd/colabllm
-          GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabllm_darwin_amd64     ./cmd/colabllm
-          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabllm_linux_amd64      ./cmd/colabllm
-          GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabllm_linux_arm64      ./cmd/colabllm
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabgpu_windows_amd64.exe ./cmd/colabgpu
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabgpu_windows_arm64.exe ./cmd/colabgpu
+          GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabgpu_darwin_arm64     ./cmd/colabgpu
+          GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabgpu_darwin_amd64     ./cmd/colabgpu
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabgpu_linux_amd64      ./cmd/colabgpu
+          GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/colabgpu_linux_arm64      ./cmd/colabgpu
 
       - name: Pack PyPI wheels
         run: |
-          go run ./cmd/packwheel -bin dist/colabllm_windows_amd64.exe -ver "${GITHUB_REF_NAME}" -goos windows -goarch amd64 -readme README.md -out dist
-          go run ./cmd/packwheel -bin dist/colabllm_windows_arm64.exe -ver "${GITHUB_REF_NAME}" -goos windows -goarch arm64 -readme README.md -out dist
-          go run ./cmd/packwheel -bin dist/colabllm_darwin_arm64      -ver "${GITHUB_REF_NAME}" -goos darwin  -goarch arm64 -readme README.md -out dist
-          go run ./cmd/packwheel -bin dist/colabllm_darwin_amd64      -ver "${GITHUB_REF_NAME}" -goos darwin  -goarch amd64 -readme README.md -out dist
-          go run ./cmd/packwheel -bin dist/colabllm_linux_amd64       -ver "${GITHUB_REF_NAME}" -goos linux   -goarch amd64 -readme README.md -out dist
-          go run ./cmd/packwheel -bin dist/colabllm_linux_arm64       -ver "${GITHUB_REF_NAME}" -goos linux   -goarch arm64 -readme README.md -out dist
+          go run ./cmd/packwheel -bin dist/colabgpu_windows_amd64.exe -ver "${GITHUB_REF_NAME}" -goos windows -goarch amd64 -readme README.md -out dist
+          go run ./cmd/packwheel -bin dist/colabgpu_windows_arm64.exe -ver "${GITHUB_REF_NAME}" -goos windows -goarch arm64 -readme README.md -out dist
+          go run ./cmd/packwheel -bin dist/colabgpu_darwin_arm64      -ver "${GITHUB_REF_NAME}" -goos darwin  -goarch arm64 -readme README.md -out dist
+          go run ./cmd/packwheel -bin dist/colabgpu_darwin_amd64      -ver "${GITHUB_REF_NAME}" -goos darwin  -goarch amd64 -readme README.md -out dist
+          go run ./cmd/packwheel -bin dist/colabgpu_linux_amd64       -ver "${GITHUB_REF_NAME}" -goos linux   -goarch amd64 -readme README.md -out dist
+          go run ./cmd/packwheel -bin dist/colabgpu_linux_arm64       -ver "${GITHUB_REF_NAME}" -goos linux   -goarch arm64 -readme README.md -out dist
           (cd dist && sha256sum * > checksums.txt)
 
       - name: Upload wheel artifacts

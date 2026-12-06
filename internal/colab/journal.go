@@ -25,7 +25,7 @@ func DefaultJournalPath() string {
 	if err != nil {
 		return "journal.json"
 	}
-	return filepath.Join(base, "colabllm", "journal.json")
+	return filepath.Join(base, "colabgpu", "journal.json")
 }
 
 func ReadLeases(path string) []Lease {

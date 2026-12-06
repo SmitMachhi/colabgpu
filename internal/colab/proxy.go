@@ -112,13 +112,13 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int6
 		},
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/_colabllm/health", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/_colabgpu/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		safe := info
 		safe.APIKey = ""
 		_ = json.NewEncoder(w).Encode(safe)
 	})
-	mux.HandleFunc("/_colabllm/stop", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/_colabgpu/stop", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		if cancelAll != nil {
 			cancelAll()

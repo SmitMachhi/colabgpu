@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 )
 
-// Content holds the embedded colabllm SKILL.md contract.
+// Content holds the embedded colabgpu SKILL.md contract.
 //
 //go:embed SKILL.md
 var Content string
@@ -21,22 +21,22 @@ func DefaultInstallPaths() ([]string, error) {
 		return nil, fmt.Errorf("locate home dir: %w", err)
 	}
 	paths := []string{
-		filepath.Join(home, ".claude", "skills", "colabllm", "SKILL.md"),
-		filepath.Join(home, ".agents", "skills", "colabllm", "SKILL.md"),
+		filepath.Join(home, ".claude", "skills", "colabgpu", "SKILL.md"),
+		filepath.Join(home, ".agents", "skills", "colabgpu", "SKILL.md"),
 	}
 	if info, serr := os.Stat(filepath.Join(home, ".codex")); serr == nil && info.IsDir() {
-		paths = append(paths, filepath.Join(home, ".codex", "skills", "colabllm", "SKILL.md"))
+		paths = append(paths, filepath.Join(home, ".codex", "skills", "colabgpu", "SKILL.md"))
 	}
 	opencodeDir := filepath.Join(home, ".config", "opencode")
 	if info, serr := os.Stat(opencodeDir); serr == nil && info.IsDir() {
-		paths = append(paths, filepath.Join(opencodeDir, "skills", "colabllm", "SKILL.md"))
+		paths = append(paths, filepath.Join(opencodeDir, "skills", "colabgpu", "SKILL.md"))
 	}
 	return paths, nil
 }
 
 // EnsureInstalled writes SKILL.md to detected agent paths when missing or outdated.
 func EnsureInstalled() ([]string, error) {
-	if os.Getenv("COLABLLM_NO_AUTO_SKILL") != "" {
+	if os.Getenv("COLABGPU_NO_AUTO_SKILL") != "" {
 		return nil, nil
 	}
 	targets, err := DefaultInstallPaths()
@@ -64,7 +64,7 @@ func EnsureInstalled() ([]string, error) {
 func Install(customDir string) ([]string, error) {
 	var targets []string
 	if customDir != "" {
-		targets = []string{filepath.Join(customDir, "colabllm", "SKILL.md")}
+		targets = []string{filepath.Join(customDir, "colabgpu", "SKILL.md")}
 	} else {
 		var err error
 		if targets, err = DefaultInstallPaths(); err != nil {

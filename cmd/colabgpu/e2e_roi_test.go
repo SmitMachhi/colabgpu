@@ -69,7 +69,7 @@ func TestE2ESmartVRAMGPUOrderAndQuantPicker(t *testing.T) {
 		t.Fatalf("decode embedded boot_llama.py: %v", err)
 	}
 	py := string(pyBytes)
-	for _, want := range []string{"vram_bytes * 0.80", "stop_existing_server", "/tmp/colabllm_llama.pid"} {
+	for _, want := range []string{"vram_bytes * 0.80", "stop_existing_server", "/tmp/colabgpu_llama.pid"} {
 		if !strings.Contains(py, want) {
 			t.Fatalf("boot_llama.py missing %q", want)
 		}
@@ -153,8 +153,8 @@ func startHotSwapMockServer(t *testing.T, mu *sync.Mutex, stdinGot *string, poll
 			_, _ = io.WriteString(w, `{"name":"1"}`)
 		case strings.HasPrefix(r.URL.Path, "/terminals/websocket/"):
 			handleMockWS(w, r, mu, stdinGot)
-		case r.URL.Path == "/api/contents/tmp/colabllm.log":
-			_, _ = io.WriteString(w, `{"content":"[colabllm:progress] {\"stage\":\"load\",\"detail\":\"Swapping...\"}"}`)
+		case r.URL.Path == "/api/contents/tmp/colabgpu.log":
+			_, _ = io.WriteString(w, `{"content":"[colabgpu:progress] {\"stage\":\"load\",\"detail\":\"Swapping...\"}"}`)
 		case r.URL.Path == "/proxy/8000/v1/models":
 			if polls.Add(1) < 3 {
 				_, _ = io.WriteString(w, `{"data":[{"id":"org/old-model"}]}`)

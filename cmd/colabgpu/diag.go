@@ -33,7 +33,7 @@ var (
 )
 
 func wantsDiagJSON(args []string) bool {
-	if os.Getenv("COLABLLM_DIAG_JSON") == "1" {
+	if os.Getenv("COLABGPU_DIAG_JSON") == "1" || os.Getenv("COLABLLM_DIAG_JSON") == "1" {
 		return true
 	}
 	for _, a := range args {
@@ -56,7 +56,7 @@ func diagnoseError(err error, args []string) Diagnostic {
 		return Diagnostic{
 			Code: "E0101", Category: "auth_required", ExitCode: 2, Retryable: false,
 			Message: "not signed in to Google Colab", Cause: raw,
-			Help: "run `colabllm login` once and approve OAuth access", NextCommand: "colabllm login",
+			Help: "run `colabgpu login` once and approve OAuth access", NextCommand: "colabgpu login",
 		}
 	case code == 3 || strings.Contains(low, "paid google ai pro"):
 		return Diagnostic{
@@ -68,7 +68,7 @@ func diagnoseError(err error, args []string) Diagnostic {
 		return Diagnostic{
 			Code: "E0201", Category: "gpu_capacity", ExitCode: 4, Retryable: true,
 			Message: "requested Colab GPU is at capacity", Cause: raw,
-			Help: "retry with `-g auto` so colabllm picks the best available fitting GPU",
+			Help: "retry with `-g auto` so colabgpu picks the best available fitting GPU",
 			NextCommand: serveCmd(repo, "-g auto --serve --json"),
 		}
 	case strings.Contains(low, "gated") || strings.Contains(low, "hf_token") || (strings.Contains(low, "huggingface") && (strings.Contains(low, "401") || strings.Contains(low, "403"))):
@@ -92,8 +92,8 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 			Code: "E0303", Category: "unsupported_arch", ExitCode: code, Retryable: true,
 			Message: fmt.Sprintf("installed llama.cpp does not support `%s` yet", arch),
 			Cause: raw, Note: "Colab runtime cached an older llama.cpp binary or model uses an unreleased arch",
-			Help: "pick a supported model via `colabllm status --json` or reset VM cache with `colabllm stop`",
-			NextCommand: "colabllm status --json",
+			Help: "pick a supported model via `colabgpu status --json` or reset VM cache with `colabgpu stop`",
+			NextCommand: "colabgpu status --json",
 		}
 	}
 	if strings.Contains(low, "key not found in model") || strings.Contains(low, "failed to load model") || strings.Contains(low, "not a runnable llm gguf") {
@@ -106,7 +106,7 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 		return Diagnostic{
 			Code: "E0302", Category: "invalid_gguf", ExitCode: code, Retryable: true,
 			Message: "GGUF file is not a standalone LLM weight file", Location: loc, Cause: cause,
-			Help: "pin an explicit model quant like `:Q4_K_M` or update colabllm",
+			Help: "pin an explicit model quant like `:Q4_K_M` or update colabgpu",
 			NextCommand: serveCmd(repo+":Q4_K_M", "-g auto --serve --json"),
 		}
 	}
@@ -121,7 +121,7 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 	return Diagnostic{
 		Code: "E0401", Category: "runtime_error", ExitCode: code, Retryable: true,
 		Message: firstLine(raw), Cause: raw,
-		Help: "clean up active leases with `colabllm stop` and retry", NextCommand: "colabllm stop",
+		Help: "clean up active leases with `colabgpu stop` and retry", NextCommand: "colabgpu stop",
 	}
 }
 
@@ -162,7 +162,7 @@ func serveCmd(repo, flags string) string {
 	if strings.HasPrefix(repo, ":") {
 		repo = "<hf-repo>" + repo
 	}
-	return "colabllm " + repo + " " + flags
+	return "colabgpu " + repo + " " + flags
 }
 
 func firstSubmatch(re *regexp.Regexp, s string) string {

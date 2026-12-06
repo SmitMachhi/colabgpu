@@ -68,13 +68,13 @@ func ServerTLSConfig(leaf tls.Certificate) *tls.Config {
 	}
 }
 
-// NewAPIKey generates a 256-bit cryptographic Bearer token (sk-colabllm-...).
+// NewAPIKey generates a 256-bit cryptographic Bearer token (sk-colabgpu-...).
 func NewAPIKey() (string, error) {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
-	return "sk-colabllm-" + hex.EncodeToString(b[:]), nil
+	return "sk-colabgpu-" + hex.EncodeToString(b[:]), nil
 }
 
 // VerifyBearer performs constant-time validation against Authorization: Bearer <key>.

@@ -1,4 +1,4 @@
-// Command packwheel wraps a compiled colabllm binary into a PEP 427 PyPI wheel.
+// Command packwheel wraps a compiled colabgpu binary into a PEP 427 PyPI wheel.
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 var wheelTime = time.Unix(1700000000, 0).UTC()
 
 func main() {
-	binPath := flag.String("bin", "", "Path to compiled colabllm binary")
+	binPath := flag.String("bin", "", "Path to compiled colabgpu binary")
 	verFlag := flag.String("ver", "", "Package version (e.g. v0.2.0)")
 	goos := flag.String("goos", "", "Target GOOS")
 	goarch := flag.String("goarch", "", "Target GOARCH")
@@ -48,17 +48,17 @@ func normalizeVersion(raw string) string {
 func platformInfo(goos, goarch string) (string, string, error) {
 	switch goos + "/" + goarch {
 	case "windows/amd64":
-		return "win_amd64", "colabllm.exe", nil
+		return "win_amd64", "colabgpu.exe", nil
 	case "windows/arm64":
-		return "win_arm64", "colabllm.exe", nil
+		return "win_arm64", "colabgpu.exe", nil
 	case "darwin/arm64":
-		return "macosx_11_0_arm64", "colabllm", nil
+		return "macosx_11_0_arm64", "colabgpu", nil
 	case "darwin/amd64":
-		return "macosx_10_15_x86_64", "colabllm", nil
+		return "macosx_10_15_x86_64", "colabgpu", nil
 	case "linux/amd64":
-		return "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64", "colabllm", nil
+		return "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64", "colabgpu", nil
 	case "linux/arm64":
-		return "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64", "colabllm", nil
+		return "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64", "colabgpu", nil
 	default:
 		return "", "", fmt.Errorf("unsupported target %s/%s", goos, goarch)
 	}
@@ -83,7 +83,7 @@ func packWheel(binPath, rawVer, goos, goarch, readmePath, outDir string) (string
 	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return "", fmt.Errorf("create output dir: %w", err)
 	}
-	whlPath := filepath.Join(outDir, fmt.Sprintf("colabllm-%s-py3-none-%s.whl", ver, platTag))
+	whlPath := filepath.Join(outDir, fmt.Sprintf("colabgpu-%s-py3-none-%s.whl", ver, platTag))
 	return writeWheelFile(whlPath, ver, platTag, binName, binData, readmeData)
 }
 
@@ -91,8 +91,8 @@ func writeWheelFile(whlPath, ver, platTag, binName string, binData, readmeData [
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	var records []string
-	dataPrefix := fmt.Sprintf("colabllm-%s.data/scripts/", ver)
-	distPrefix := fmt.Sprintf("colabllm-%s.dist-info/", ver)
+	dataPrefix := fmt.Sprintf("colabgpu-%s.data/scripts/", ver)
+	distPrefix := fmt.Sprintf("colabgpu-%s.dist-info/", ver)
 
 	if err := writeEntry(zw, &records, dataPrefix+binName, binData, 0o755); err != nil {
 		return "", err
@@ -119,7 +119,7 @@ func writeWheelFile(whlPath, ver, platTag, binName string, binData, readmeData [
 
 func buildMetadata(ver string, readme []byte) []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "Metadata-Version: 2.1\nName: colabllm\nVersion: %s\n", ver)
+	fmt.Fprintf(&b, "Metadata-Version: 2.1\nName: colabgpu\nVersion: %s\n", ver)
 	fmt.Fprintln(&b, "Summary: PQC-safe local OpenAI API and 3-step TUI on your Google Colab GPUs")
 	fmt.Fprintln(&b, "Home-page: https://github.com/SmitMachhi/colabllm")
 	fmt.Fprintln(&b, "License: MIT")
@@ -136,7 +136,7 @@ func buildMetadata(ver string, readme []byte) []byte {
 func buildWheelMeta(platTag string) []byte {
 	var b bytes.Buffer
 	fmt.Fprintln(&b, "Wheel-Version: 1.0")
-	fmt.Fprintln(&b, "Generator: colabllm-packwheel")
+	fmt.Fprintln(&b, "Generator: colabgpu-packwheel")
 	fmt.Fprintln(&b, "Root-Is-Purelib: false")
 	for _, t := range strings.Split(platTag, ".") {
 		fmt.Fprintf(&b, "Tag: py3-none-%s\n", t)

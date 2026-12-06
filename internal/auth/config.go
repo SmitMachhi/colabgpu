@@ -33,8 +33,33 @@ func ImportOAuthJSON(srcPath, destPath string) error {
 	return os.WriteFile(destPath, raw, 0600)
 }
 
+func legacyPath(name string) string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(base, "colabllm", name)
+}
+
+func readTokenFile(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) && path == defaultTokenPath() {
+		if legacy := legacyPath("token.json"); legacy != "" {
+			return os.ReadFile(legacy)
+		}
+	}
+	return raw, err
+}
+
 func resolveOAuthPath(cfg Config) string {
-	for _, p := range []string{cfg.OAuthConfigPath, os.Getenv("COLABLLM_OAUTH_CONFIG"), DefaultOAuthPath()} {
+	candidates := []string{
+		cfg.OAuthConfigPath,
+		os.Getenv("COLABGPU_OAUTH_CONFIG"),
+		os.Getenv("COLABLLM_OAUTH_CONFIG"),
+		DefaultOAuthPath(),
+		legacyPath("oauth.json"),
+	}
+	for _, p := range candidates {
 		if info, err := os.Stat(p); p != "" && err == nil && !info.IsDir() {
 			return p
 		}

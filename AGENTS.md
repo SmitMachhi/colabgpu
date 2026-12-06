@@ -7,7 +7,7 @@
 - Zero external dependencies: `go.mod` must have zero `require` lines (Go stdlib only).
 - No implicit state machines in code.
 - Keep source files under 200 lines and functions under 50 lines.
-- Unit tests are banned. Verify every change with `go vet ./...`, `go build -o colabllm.exe ./cmd/colabllm`, and E2E tests only (`go test -count=1 ./cmd/colabllm` and live binary runs).
+- Unit tests are banned. Verify every change with `go vet ./...`, `go build -o colabgpu.exe ./cmd/colabgpu`, and E2E tests only (`go test -count=1 ./cmd/colabgpu` and live binary runs).
 - Commit each verified change. Stage only the changed files.
 - Use lowercase commit messages of six words or fewer, with no trailers.
 - Never push or merge `master` without explicit permission.

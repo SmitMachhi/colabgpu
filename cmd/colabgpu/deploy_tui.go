@@ -80,7 +80,7 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 			return errSwitchModel{gpu: h.info.GPU, runtimeName: h.info.RuntimeName}
 		case tui.ActionDetach:
 			h.detachFn()
-			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabllm  |  Stop billing: colabllm stop\n", h.info.GPU, h.info.Model)
+			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabgpu  |  Stop billing: colabgpu stop\n", h.info.GPU, h.info.Model)
 			return nil
 		case tui.ActionStop:
 			h.deleteFn()
