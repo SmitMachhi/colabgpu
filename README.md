@@ -8,13 +8,23 @@ Run any Hugging Face GGUF LLM on your Google Colab GPUs (`A100`, `G4`, `H100`, `
 ## Install
 
 ```sh
-go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
+# Recommended: verified PyPI wheel (puts native Go binary on PATH, zero Python deps)
+uv tool install colabllm
+
+# Or run directly with zero install:
+uvx colabllm
 ```
 
-Or download a binary from [GitHub Releases](https://github.com/SmitMachhi/colabllm/releases/latest) and install the agent skill:
+First run (`colabllm` or `colabllm login`) automatically syncs the agent `SKILL.md` into detected agent skill directories (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, `~/.config/opencode/skills`).
+
+Other install & verification options:
 
 ```sh
-colabllm skill install
+# Build from source (Go stdlib only, zero dependencies)
+go install github.com/SmitMachhi/colabllm/cmd/colabllm@latest
+
+# Verify cryptographic Sigstore provenance of GitHub Release artifacts
+gh attestation verify colabllm_*.exe --repo SmitMachhi/colabllm
 ```
 
 ## Quickstart

@@ -48,6 +48,9 @@ func cmdLogin(ctx context.Context, args []string, in io.Reader, out io.Writer) e
 			fmt.Fprintf(out, "Verified: %s (%s)\n", st.Tier, strings.Join(st.EligibleGPUs, ","))
 		}
 	}
+	if synced, serr := skill.EnsureInstalled(); serr == nil && len(synced) > 0 {
+		fmt.Fprintf(out, "Agent skill synced: %s\n", strings.Join(synced, ", "))
+	}
 	return nil
 }
 

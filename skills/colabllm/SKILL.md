@@ -5,7 +5,7 @@ description: Deploy Hugging Face GGUF LLMs on paid Google Colab GPUs and use the
 
 # colabllm
 
-Single Go binary (`stdin` in, `stdout` results, `stderr` progress). Always pass `--json` when parsing structured output.
+Single Go binary (`stdin` in, `stdout` results, `stderr` progress). Install via `uv tool install colabllm` (or run zero-install `uvx colabllm`). Always pass `--json` when parsing structured output.
 
 ## 1. Check live compute & models first
 ```sh

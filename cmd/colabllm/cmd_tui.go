@@ -14,6 +14,7 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabllm/skills/colabllm"
 )
 
 type hfResult struct {
@@ -32,6 +33,7 @@ func runTUI(ctx context.Context, in io.Reader, out io.Writer) error {
 		printUsage(out)
 		return nil
 	}
+	_, _ = skill.EnsureInstalled()
 	cfg := authConfig("", "", 15*time.Second)
 	creds, err := auth.GetCredentials(ctx, cfg)
 	if errors.Is(err, auth.ErrNotAuthenticated) {
