@@ -17,8 +17,8 @@ import (
 )
 
 type upOptions struct {
-	model, gpuMode, runtimeName, oauthPath, project string
-	port                                            int
+	model, gpuMode, runtimeName, oauthPath, project, connect string
+	port                                                     int
 	ttl, idle                                       time.Duration
 	jsonOut, dryRun, openCode, keepWarm             bool
 	useSubpathFallback                              bool

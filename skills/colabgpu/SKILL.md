@@ -30,8 +30,9 @@ git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Find concurrency bugs"
 # Batch JSONL (reuses 1 GPU across N parallel workers)
 colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < in.jsonl > out.jsonl
 
-# Deploy PQC TLS 1.3 HTTPS endpoint, configure OpenCode, or keep GPU warm across runs (--keep)
-colabgpu unsloth/Qwen3.8-27B-GGUF --serve --opencode --keep --ttl 30m --idle 15m --json
+# Deploy PQC TLS 1.3 HTTPS endpoint, always-on lazy-wake daemon, configure OpenCode/Codex/Cursor/Claude, or keep warm (--keep)
+colabgpu unsloth/Qwen3.8-27B-GGUF --serve --connect all --keep --ttl 30m --idle 15m --json
+colabgpu daemon --connect all --idle 15m --json
 colabgpu stop
 ```
 

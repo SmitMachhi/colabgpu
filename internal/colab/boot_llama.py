@@ -1,15 +1,11 @@
-import collections, contextlib, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, threading, time
+import collections, concurrent.futures, contextlib, json, os, pathlib, re, shutil, signal, subprocess, sys, tarfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(line_buffering=True)
 
-def emit(stage, **kw):
-    print("[colabgpu:progress] " + json.dumps({"stage": stage, **kw}), flush=True)
-
-def fatal(msg, code=2):
-    print("COLABGPU_FATAL: " + msg, flush=True)
-    sys.exit(code)
+def emit(stage, **kw): print("[colabgpu:progress] " + json.dumps({"stage": stage, **kw}), flush=True)
+def fatal(msg, code=2): print("COLABGPU_FATAL: " + msg, flush=True); sys.exit(code)
 
 def http_json(url, token=""):
     hdrs = {"User-Agent": "colabgpu", **({"Authorization": f"Bearer {token}"} if token else {})}
@@ -17,46 +13,71 @@ def http_json(url, token=""):
         with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        msg = " (gated/private repo — accept terms & set HF_TOKEN)" if e.code in (401, 403) else ""
-        fatal(f"HTTP {e.code} for {url}{msg}")
+        fatal(f"HTTP {e.code} for {url}" + (" (gated repo — set HF_TOKEN)" if e.code in (401, 403) else ""))
 
-def download_file(url, dest, expected_bytes=0, token="", stage="download", idx=1, of=1):
-    name, auth_hdr, stop = os.path.basename(dest), f"Authorization: Bearer {token}", threading.Event()
-    if expected_bytes > 0 and os.path.isfile(dest) and os.path.getsize(dest) == expected_bytes:
-        emit(stage, file=name, done=expected_bytes, total=expected_bytes, idx=idx, of=of)
-        return
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
+def detect_cache_root():
+    env = os.environ.get("COLABGPU_CACHE_DIR", "").strip()
+    if env:
+        return env
+    drv = "/content/drive/MyDrive"
+    return os.path.join(drv, "colabgpu_cache") if os.path.isdir(drv) and os.access(drv, os.W_OK) else ""
+
+def parallel_range_fetch(url, dest, total, hdrs, stage, idx, of):
+    step, done_b, lock, stop = max(4 << 20, (total + 11) // 12), [0], threading.Lock(), threading.Event()
+    ranges = [(s, min(total - 1, s + step - 1)) for s in range(0, total, step)]
     def poll():
         last_b, last_t = 0, time.monotonic()
-        while not stop.wait(1.0):
-            done = 0
-            with contextlib.suppress(FileNotFoundError):
-                sz = os.path.getsize(dest)
-                done = min(expected_bytes, sz) if expected_bytes > 0 else sz
+        while not stop.wait(0.5):
             now = time.monotonic()
-            bps = max(0, int((done - last_b) / max(0.2, now - last_t)))
-            last_b, last_t = done, now
-            emit(stage, file=name, done=done, total=expected_bytes, bps=bps, idx=idx, of=of)
-    threading.Thread(target=poll, daemon=True).start()
+            emit(stage, file=os.path.basename(dest), done=done_b[0], total=total, bps=max(0, int((done_b[0] - last_b) / max(0.2, now - last_t))), idx=idx, of=of)
+            last_b, last_t = done_b[0], now
+    fd = os.open(dest, os.O_CREAT | os.O_RDWR | os.O_TRUNC, 0o644)
     try:
-        aria = ["aria2c", "-x", "16", "-s", "16", "-k", "16M", "--file-allocation=none", "--allow-overwrite=true", "--console-log-level=error", "--summary-interval=0", "-d", os.path.dirname(dest), "-o", name] + ([f"--header={auth_hdr}"] if token else []) + [url]
-        rc = subprocess.call(aria) if shutil.which("aria2c") else 1
-        if rc != 0:
-            rc = subprocess.call(["curl", "-fsSL", "-C", "-", "-o", dest] + (["-H", auth_hdr] if token else []) + [url])
-        if rc != 0:
-            fatal(f"download failed ({rc}) for {url}{' (gated/private repo — check HF_TOKEN)' if rc == 22 else ''}", rc)
-        emit(stage, file=name, done=expected_bytes, total=expected_bytes, bps=0, idx=idx, of=of)
+        os.ftruncate(fd, total)
+        def fetch(rng):
+            with urllib.request.urlopen(urllib.request.Request(url, headers={**hdrs, "Range": f"bytes={rng[0]}-{rng[1]}"}), timeout=60) as r:
+                pos = rng[0]
+                while chunk := r.read(262144):
+                    os.pwrite(fd, chunk, pos)
+                    pos += len(chunk)
+                    with lock:
+                        done_b[0] += len(chunk)
+        threading.Thread(target=poll, daemon=True).start()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+            list(ex.map(fetch, ranges))
     finally:
-        stop.set()
+        stop.set(); os.close(fd)
+
+def download_file(url, dest, expected_bytes=0, token="", stage="download", idx=1, of=1, cache_dir=""):
+    name, cached = os.path.basename(dest), os.path.join(cache_dir, stage, os.path.basename(dest)) if cache_dir else ""
+    if expected_bytes > 0 and os.path.isfile(dest) and os.path.getsize(dest) == expected_bytes:
+        return emit(stage, file=name, done=expected_bytes, total=expected_bytes, idx=idx, of=of)
+    if cached and os.path.isfile(cached) and (expected_bytes == 0 or os.path.getsize(cached) == expected_bytes):
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy2(cached, dest)
+        return emit(stage, file=name, done=expected_bytes, total=expected_bytes, detail="cache hit (Google Drive)", idx=idx, of=of)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    hdrs = {"User-Agent": "colabgpu", **({"Authorization": f"Bearer {token}"} if token else {})}
+    final_url, ranges_ok = url, False
+    if expected_bytes >= 16_777_216:
+        with contextlib.suppress(Exception), urllib.request.urlopen(urllib.request.Request(url, headers=hdrs, method="HEAD"), timeout=20) as r:
+            final_url, ranges_ok = r.geturl(), "bytes" in r.headers.get("Accept-Ranges", "").lower()
+    if ranges_ok:
+        parallel_range_fetch(final_url, dest, expected_bytes, hdrs, stage, idx, of)
+    elif subprocess.call(["curl", "-fsSL", "-C", "-", "-o", dest] + (["-H", f"Authorization: Bearer {token}"] if token else []) + [url]) != 0:
+        fatal(f"download failed for {url}")
+    emit(stage, file=name, done=expected_bytes, total=expected_bytes, bps=0, idx=idx, of=of)
+    if cached and expected_bytes > 0 and shutil.disk_usage(cache_dir).free > expected_bytes + 1_000_000_000:
+        with contextlib.suppress(OSError):
+            os.makedirs(os.path.dirname(cached), exist_ok=True); shutil.copy2(dest, cached + ".tmp"); os.replace(cached + ".tmp", cached)
 
 def detect_hardware():
     vram_bytes, gpu_name, mem_avail = 0, "CPU", 0
     with contextlib.suppress(Exception):
         p = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], text=True).strip().splitlines()[0].split(",")
         gpu_name, vram_bytes = p[0].strip(), int(float(p[1].strip())) * 1024 * 1024
-    with contextlib.suppress(Exception):
-        with open("/proc/meminfo") as f:
-            mem_avail = next((int(l.split()[1]) * 1024 for l in f if l.startswith("MemAvailable:")), 0)
+    with contextlib.suppress(Exception), open("/proc/meminfo") as f:
+        mem_avail = next((int(l.split()[1]) * 1024 for l in f if l.startswith("MemAvailable:")), 0)
     best_mount = max((p for p in ("/content", "/tmp", "/root") if os.path.isdir(p)), key=lambda p: shutil.disk_usage(p).free)
     free_disk = shutil.disk_usage(best_mount).free
     emit("hardware", gpu=gpu_name, vram_gb=round(vram_bytes/1e9, 1), ram_gb=round(mem_avail/1e9, 1), disk_gb=round(free_disk/1e9, 1))
@@ -66,7 +87,7 @@ def find_llama_bin(bin_root):
     hits = [(r, fn) for r, _, fs in os.walk(bin_root) for fn in fs]
     return next((os.path.join(r, fn) for r, fn in hits if fn == "llama-server"), None), sorted({r for r, fn in hits if ".so" in fn})
 
-def ensure_llama_server(mount):
+def ensure_llama_server(mount, cache_dir=""):
     bin_root = os.path.join(mount, "colabgpu_bin")
     srv, libs = find_llama_bin(bin_root)
     if not srv:
@@ -75,37 +96,30 @@ def ensure_llama_server(mount):
         for rel in http_json("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=5"):
             hits = [a for a in rel.get("assets", []) if re.match(r"(cudart-)?llama-.*-bin-ubuntu-cuda-12\.8-x64\.tar\.gz$", a["name"])]
             if any(a["name"].startswith("llama-") for a in hits):
-                assets = sorted(hits, key=lambda a: a["name"].startswith("llama-"))
-                break
+                assets = sorted(hits, key=lambda a: a["name"].startswith("llama-")); break
         if not assets:
             fatal("no ubuntu CUDA 12.8 llama.cpp release found")
         os.makedirs(bin_root, exist_ok=True)
         for idx, a in enumerate(assets, 1):
             tgz = os.path.join(bin_root, a["name"])
-            download_file(a["browser_download_url"], tgz, a["size"], "", "runtime", idx, len(assets))
+            download_file(a["browser_download_url"], tgz, a["size"], "", "runtime", idx, len(assets), cache_dir)
             emit("runtime", detail=f"Extracting {a['name']}...")
-            with tarfile.open(tgz, "r:gz") as tf:
-                tf.extractall(bin_root)
+            with tarfile.open(tgz, "r:gz") as tf: tf.extractall(bin_root)
             os.remove(tgz)
         srv, libs = find_llama_bin(bin_root)
-    if not srv:
-        fatal("llama-server missing after extraction")
+        if not srv: fatal("llama-server missing after extraction")
     os.chmod(srv, 0o755)
     return srv, libs
 
 PID_FILE = "/tmp/colabgpu_llama.pid"
+AUX_SUBS = ("mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab", "-lora", "_lora", "lora.", "adapter", "cvector", "control-vector", "projector", "/speculative", "speculative-")
 
 def stop_existing_server(port):
     killed = subprocess.call(["pkill", "-f", f"llama-server.*--port {port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
     with contextlib.suppress(OSError, ValueError):
-        os.kill(int(pathlib.Path(PID_FILE).read_text().strip()), signal.SIGTERM)
-        killed = True
-    with contextlib.suppress(OSError):
-        os.remove(PID_FILE)
-    if killed:
-        time.sleep(0.5)
-
-AUX_SUBS = ("mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab", "-lora", "_lora", "lora.", "adapter", "cvector", "control-vector", "projector", "/speculative", "speculative-")
+        os.kill(int(pathlib.Path(PID_FILE).read_text().strip()), signal.SIGTERM); killed = True
+    with contextlib.suppress(OSError): os.remove(PID_FILE)
+    if killed: time.sleep(0.5)
 
 def pick_gguf_candidates(repo, quant_filter, vram_bytes=0, hf_token=""):
     meta = http_json(f"https://huggingface.co/api/models/{repo}?blobs=true", hf_token)
@@ -124,13 +138,11 @@ def pick_gguf_candidates(repo, quant_filter, vram_bytes=0, hf_token=""):
         fatal(f"no matching GGUF files in {repo}")
     fit = sorted((k for k in groups if vram_bytes > 0 and gsize(k) <= vram_bytes * 0.80), key=gsize, reverse=True)
     q4 = sorted((k for k in groups if "q4" in k.lower()), key=gsize)
-    rest = sorted(groups.keys(), key=gsize)
-    order = list(dict.fromkeys(fit + q4 + rest if not quant_filter else rest))
+    order = list(dict.fromkeys(fit + q4 + sorted(groups.keys(), key=gsize) if not quant_filter else sorted(groups.keys(), key=gsize)))
     return [(sorted(groups[k]), gsize(k)) for k in order[:3]]
 
 def is_runnable_gguf(path):
-    with open(path, "rb") as f:
-        head = f.read(8192)
+    with open(path, "rb") as f: head = f.read(8192)
     return head[:4] == b"GGUF" and not any(t in head for t in (b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00adapter", b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00imatrix"))
 
 def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_bytes, env):
@@ -157,38 +169,26 @@ def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_by
 def main():
     repo_arg, ctx_len, port = sys.argv[1].strip().strip("'\""), int(sys.argv[2]), int(sys.argv[3])
     repo, quant = (repo_arg.split(":", 1) + [""])[:2]
-    hf_token = os.environ.get("HF_TOKEN", "").strip()
+    hf_token, cache_dir = os.environ.get("HF_TOKEN", "").strip(), detect_cache_root()
     stop_existing_server(port)
     vram_bytes, mem_avail, mount, free_disk = detect_hardware()
     cands = pick_gguf_candidates(repo, quant, vram_bytes, hf_token)
-    subprocess.call(["sh", "-c", "command -v aria2c >/dev/null || (apt-get update -qq && apt-get install -y -qq aria2 >/dev/null 2>&1 || true)"])
-    srv, libs = ensure_llama_server(mount)
+    srv, libs = ensure_llama_server(mount, cache_dir)
     env = {**os.environ, **({"LD_LIBRARY_PATH": ":".join(libs) + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")} if libs else {})}
     for cidx, (files, total_size) in enumerate(cands):
         more = not quant and cidx + 1 < len(cands)
-        too_big = total_size > free_disk - 2_000_000_000 or (mem_avail > 0 and total_size > vram_bytes + mem_avail)
-        if too_big and more:
-            continue
-        if too_big:
+        if total_size > free_disk - 2_000_000_000 or (mem_avail > 0 and total_size > vram_bytes + mem_avail):
+            if more: continue
             fatal(f"GGUF size ({total_size/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {(vram_bytes+mem_avail)/1e9:.1f} GB mem)")
         emit("select", file=files[0][0], total=total_size, of=len(files))
         local_files = [os.path.join(mount, "colabgpu_models", fn) for fn, _ in files]
         for idx, ((fn, sz), dest) in enumerate(zip(files, local_files), 1):
-            download_file(f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, sz, hf_token, "download", idx, len(files))
+            download_file(f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, sz, hf_token, "download", idx, len(files), cache_dir)
         if not is_runnable_gguf(local_files[0]):
-            if more:
-                emit("load", detail=f"Self-healing: skipping non-model GGUF {os.path.basename(local_files[0])}, trying next...")
-                continue
+            if more: emit("load", detail=f"Self-healing: skipping non-model GGUF {os.path.basename(local_files[0])}, trying next..."); continue
             fatal(f"{os.path.basename(local_files[0])} is not a runnable LLM GGUF")
         rc, tail, bad_file = start_llama_server(srv, local_files[0], repo, ctx_len, port, total_size, vram_bytes, env)
-        if rc == 0:
-            return
-        if bad_file and more:
-            emit("load", detail=f"Self-healing: {os.path.basename(local_files[0])} failed to load, trying next quant...")
-            continue
-        if tail:
-            print("\n".join(tail), flush=True)
-        fatal(f"llama-server exited {rc}", rc)
-
-if __name__ == "__main__":
-    main()
+        if rc == 0: return
+        if bad_file and more: emit("load", detail=f"Self-healing: {os.path.basename(local_files[0])} failed to load, trying next quant..."); continue
+        fatal("llama-server exited " + str(rc) + "\n" + "\n".join(tail), rc)
+main()

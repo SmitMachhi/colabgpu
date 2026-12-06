@@ -58,6 +58,8 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		return cmdLS(ctx, args[1:], out)
 	case "stop":
 		return cmdStop(ctx, args[1:], out)
+	case "daemon":
+		return cmdDaemon(ctx, args[1:], out)
 	case "skill":
 		return cmdSkill(args[1:], out)
 	default:
@@ -73,7 +75,8 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  colabgpu                              Interactive GPU + HF model picker -> PQC API / chat")
 	fmt.Fprintln(w, "  colabgpu <hf-repo> [prompt]           Auto-warm prompt, stdin pipe, or JSONL batch")
-	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + optional --opencode setup")
+	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + --connect tool setup")
+	fmt.Fprintln(w, "  colabgpu daemon [hf-repo]             Always-on PQC daemon (0 CU until first prompt)")
 	fmt.Fprintln(w, "  colabgpu status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")
 	fmt.Fprintln(w, "  colabgpu stop                         Stop local PQC API and delete active Colab GPU")
 	fmt.Fprintln(w, "  colabgpu login | skill install        Google OAuth setup or agent SKILL.md install")

@@ -8,11 +8,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/catalog"
 	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/harness"
 	"github.com/SmitMachhi/colabllm/internal/opencode"
 	"github.com/SmitMachhi/colabllm/internal/pqc"
 	"github.com/SmitMachhi/colabllm/internal/tui"
@@ -52,11 +54,15 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 	c := pqc.ClientHTTP("127.0.0.1", h.info.CACertPath, 15*time.Minute)
 	envCmd := opencode.CAEnvCommand(h.info.CACertPath)
 	onOC := func() string {
-		if p, cerr := opencode.Configure("", h.info); cerr != nil {
+		res, cerr := harness.Configure("detected", h.info)
+		if cerr != nil {
 			return "error: " + cerr.Error()
-		} else {
-			return p
 		}
+		var names []string
+		for _, r := range res {
+			names = append(names, r.Tool+" ("+r.Path+")")
+		}
+		return strings.Join(names, ", ")
 	}
 	onTPS := func(tps float64) {
 		h.info.LastTPS = tps

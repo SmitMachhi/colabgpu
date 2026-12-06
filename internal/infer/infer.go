@@ -13,19 +13,30 @@ import (
 	"time"
 )
 
+type Message struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
 type StreamStats struct {
 	Tokens int
 	TTFT   time.Duration
 	Total  time.Duration
 	TPS    float64
+	Reply  string
 }
 
-// ChatStreamStats streams one prompt with optional dim reasoning separation and returns TTFT/TPS stats.
+// ChatStreamStats streams a single user prompt and returns TTFT/TPS stats.
 func ChatStreamStats(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer, styled bool) (StreamStats, error) {
+	return ChatMessagesStats(ctx, client, baseURL, apiKey, model, []Message{{Role: "user", Content: prompt}}, out, styled)
+}
+
+// ChatMessagesStats streams full multi-turn messages with optional dim reasoning separation.
+func ChatMessagesStats(ctx context.Context, client *http.Client, baseURL, apiKey, model string, msgs []Message, out io.Writer, styled bool) (StreamStats, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Minute}
 	}
-	b, _ := json.Marshal(map[string]any{"model": model, "stream": true, "messages": []map[string]string{{"role": "user", "content": prompt}}})
+	b, _ := json.Marshal(map[string]any{"model": model, "stream": true, "messages": msgs})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/chat/completions", bytes.NewReader(b))
 	if err != nil {
 		return StreamStats{}, err
@@ -51,6 +62,7 @@ func readSSE(r io.Reader, out io.Writer, start time.Time, styled bool) (StreamSt
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 2<<20)
 	var st StreamStats
+	var reply strings.Builder
 	var firstTok time.Time
 	inReason, serverTPS, serverTok := false, 0.0, 0
 	for sc.Scan() {
@@ -62,7 +74,7 @@ func readSSE(r io.Reader, out io.Writer, start time.Time, styled bool) (StreamSt
 		if data == "[DONE]" {
 			break
 		}
-		n, nextR, sTok, sTPS := handleSSEData(data, out, styled, inReason)
+		n, nextR, sTok, sTPS := handleSSEData(data, out, &reply, styled, inReason)
 		inReason = nextR
 		if n > 0 && firstTok.IsZero() {
 			firstTok = time.Now()
@@ -78,6 +90,12 @@ func readSSE(r io.Reader, out io.Writer, start time.Time, styled bool) (StreamSt
 	if styled && inReason {
 		_, _ = io.WriteString(out, "\x1b[0m")
 	}
+	st.Reply = reply.String()
+	finalizeStats(&st, start, firstTok, serverTok, serverTPS)
+	return st, sc.Err()
+}
+
+func finalizeStats(st *StreamStats, start, firstTok time.Time, serverTok int, serverTPS float64) {
 	st.Total = time.Since(start)
 	if !firstTok.IsZero() {
 		st.TTFT = firstTok.Sub(start)
@@ -94,10 +112,9 @@ func readSSE(r io.Reader, out io.Writer, start time.Time, styled bool) (StreamSt
 	case st.Tokens > 0 && st.Total > 0:
 		st.TPS = float64(st.Tokens) / st.Total.Seconds()
 	}
-	return st, sc.Err()
 }
 
-func handleSSEData(data string, out io.Writer, styled, inReason bool) (tokens int, nextInReason bool, srvTok int, srvTPS float64) {
+func handleSSEData(data string, out io.Writer, reply *strings.Builder, styled, inReason bool) (tokens int, nextInReason bool, srvTok int, srvTPS float64) {
 	var chunk struct {
 		Choices []struct {
 			Delta struct {
@@ -130,6 +147,9 @@ func handleSSEData(data string, out io.Writer, styled, inReason bool) (tokens in
 	}
 	if d.Content != "" {
 		tokens++
+		if reply != nil {
+			reply.WriteString(d.Content)
+		}
 		if styled && inReason {
 			_, _ = io.WriteString(out, "\x1b[0m\n\n")
 			inReason = false

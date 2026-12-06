@@ -33,10 +33,11 @@ gh attestation verify colabgpu_*.exe --repo SmitMachhi/colabllm
 # 1. Interactive 3-step TUI (guides OAuth login on first run)
 colabgpu
 
-# 2. Deploy a PQC HTTPS OpenAI API (pass --keep to leave GPU warm on exit)
-colabgpu unsloth/Qwen3.8-27B-GGUF --serve --opencode --keep
+# 2. Deploy a PQC HTTPS OpenAI API or always-on lazy-wake daemon (0 CU/hr until first prompt)
+colabgpu unsloth/Qwen3.8-27B-GGUF --serve --connect all --keep
+colabgpu daemon --connect all --idle 15m
 
-# 3. Direct prompt / stdin pipe / JSONL batch
+# 3. Direct prompt / stdin pipe / JSONL batch / interactive chat (/bench, /stats, /system, /clear)
 colabgpu status
 colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"
 git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Review for bugs"
@@ -47,5 +48,6 @@ colabgpu stop          # stops local PQC proxy & colabgpu-managed GPUs (--all de
 ## Security & Architecture
 
 - **Post-Quantum Safe API:** `https://127.0.0.1:<port>/v1` and upstream Google/HF requests enforce **TLS 1.3 + `X25519MLKEM768`**, CNSA-aligned **ECDSA P-384 + SHA-384** local Root CA (`ca.pem`) + 24h leaf certs, a per-session 256-bit `sk-colabgpu-...` Bearer key (`subtle.ConstantTimeCompare`), and strict loopback `Host`/`Origin` validation.
+- **Fast cold boots + Drive cache:** Downloads GGUFs using 12-connection parallel HTTP range requests and automatically hits/populates `/content/drive/MyDrive/colabgpu_cache` (or `COLABGPU_CACHE_DIR`) when Google Drive is mounted.
 - **100% live endpoints, zero prebaked data:** Queries `colaboratory.googleapis.com/v1beta`, `colab.research.google.com/tun/m/ccu-info`, and `huggingface.co/api/models` live on every run.
 - **Crash-safe credit protection:** Journals leases (`ReapStale`), blocks `FREE` tier, and tears down Colab runtimes cleanly on `s`, `Ctrl+C`, TTL, idle, or `colabgpu stop`.
