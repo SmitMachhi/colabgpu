@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 )
 
 var (

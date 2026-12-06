@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/hf"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/hf"
 )
 
 type runtimeHandles struct {

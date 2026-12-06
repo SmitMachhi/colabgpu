@@ -18,13 +18,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/harness"
-	"github.com/SmitMachhi/colabllm/internal/infer"
-	"github.com/SmitMachhi/colabllm/internal/pqc"
-	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/harness"
+	"github.com/SmitMachhi/colabgpu/internal/infer"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func TestE2ELazyWakeDaemonSleepAndHotSwap(t *testing.T) {

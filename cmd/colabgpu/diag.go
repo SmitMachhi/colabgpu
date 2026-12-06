@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
 )
 
 type Diagnostic struct {

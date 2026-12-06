@@ -5,8 +5,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
 // PickGPU runs Step 1 of 3: resume/reuse running compute, pick "auto", or pick a specific GPU.

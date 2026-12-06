@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/hf"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/hf"
 )
 
 const step2Footer = "\n  \x1b[2mUp/Down · Tab/→ category · Enter select · Left back · Esc quit\x1b[0m\n"

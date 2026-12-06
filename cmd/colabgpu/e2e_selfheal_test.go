@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/hf"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/hf"
 )
 
 func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 )
 
 func maxEligibleVRAM(gpus []string) int {

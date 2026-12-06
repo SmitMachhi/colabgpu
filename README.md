@@ -21,10 +21,10 @@ Other install & verification options:
 
 ```sh
 # Build from source (Go stdlib only, zero dependencies)
-go install github.com/SmitMachhi/colabllm/cmd/colabgpu@latest
+go install github.com/SmitMachhi/colabgpu/cmd/colabgpu@latest
 
 # Verify cryptographic Sigstore provenance of GitHub Release artifacts
-gh attestation verify colabgpu_*.exe --repo SmitMachhi/colabllm
+gh attestation verify colabgpu_*.exe --repo SmitMachhi/colabgpu
 ```
 
 ## Quickstart

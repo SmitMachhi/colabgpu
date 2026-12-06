@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
 )
 
 var version = "dev"

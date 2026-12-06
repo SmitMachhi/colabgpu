@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/infer"
+	"github.com/SmitMachhi/colabgpu/internal/infer"
 )
 
 const benchPrompt = "Write a 120-word technical explanation of how GPU KV caching speeds up autoregressive LLM decoding."

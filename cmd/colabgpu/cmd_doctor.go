@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
 type doctorCheck struct {

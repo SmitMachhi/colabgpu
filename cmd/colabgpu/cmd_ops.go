@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/skills/colabgpu"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/skills/colabgpu"
 )
 
 func cmdStop(ctx context.Context, args []string, out io.Writer) error {

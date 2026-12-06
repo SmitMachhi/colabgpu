@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/tui"
-	"github.com/SmitMachhi/colabllm/skills/colabgpu"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
+	"github.com/SmitMachhi/colabgpu/skills/colabgpu"
 )
 
 type hfResult struct {

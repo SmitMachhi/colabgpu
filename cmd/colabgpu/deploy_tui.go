@@ -12,12 +12,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/harness"
-	"github.com/SmitMachhi/colabllm/internal/opencode"
-	"github.com/SmitMachhi/colabllm/internal/pqc"
-	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/harness"
+	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 type bootResult struct {

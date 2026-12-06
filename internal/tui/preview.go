@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 )
 
 type PreviewAction int

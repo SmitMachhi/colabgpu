@@ -12,8 +12,8 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/SmitMachhi/colabllm/internal/hf"
-	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabgpu/internal/hf"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func TestE2ECategoryBrowseDedupeAndScroll(t *testing.T) {

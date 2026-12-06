@@ -1,3 +1,3 @@
-module github.com/SmitMachhi/colabllm
+module github.com/SmitMachhi/colabgpu
 
 go 1.25

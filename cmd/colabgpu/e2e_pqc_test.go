@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/opencode"
-	"github.com/SmitMachhi/colabllm/internal/pqc"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
 func TestE2EPQCProxyOpenCodeAndStop(t *testing.T) {

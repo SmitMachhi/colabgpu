@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/infer"
+	"github.com/SmitMachhi/colabgpu/internal/infer"
 )
 
 // FormatTPSBar formats a 14-cell color-coded speed bar + tok/s readout.

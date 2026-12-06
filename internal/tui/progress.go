@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
 type DeployView struct {

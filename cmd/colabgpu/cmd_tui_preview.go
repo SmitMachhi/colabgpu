@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/hf"
-	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/hf"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 type previewResult struct {

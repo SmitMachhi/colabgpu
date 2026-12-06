@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/opencode"
 )
 
 type Result struct {

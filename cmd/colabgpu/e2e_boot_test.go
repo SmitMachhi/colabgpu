@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
 func TestE2EFullBootWebSocketTelemetryAndPQC(t *testing.T) {

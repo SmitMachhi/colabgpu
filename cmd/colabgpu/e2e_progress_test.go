@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/infer"
-	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/infer"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {

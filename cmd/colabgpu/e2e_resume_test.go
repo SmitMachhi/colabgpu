@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
-	"github.com/SmitMachhi/colabllm/internal/tui"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func TestE2EResumeAndDetachProof(t *testing.T) {

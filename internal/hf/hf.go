@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/catalog"
-	"github.com/SmitMachhi/colabllm/internal/pqc"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
 const DefaultAPIURL = "https://huggingface.co/api/models"

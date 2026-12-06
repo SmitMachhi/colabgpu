@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
 // DefaultConfigPath resolves OpenCode's user config file across Windows/macOS/Linux.

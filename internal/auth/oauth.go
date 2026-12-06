@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/SmitMachhi/colabllm/internal/pqc"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
 const (

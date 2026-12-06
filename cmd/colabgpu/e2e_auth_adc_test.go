@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/SmitMachhi/colabllm/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/auth"
 )
 
 func TestE2EADCAutoDetectRefreshAndColabCLIConfig(t *testing.T) {

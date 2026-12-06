@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	skill "github.com/SmitMachhi/colabllm/skills/colabgpu"
+	skill "github.com/SmitMachhi/colabgpu/skills/colabgpu"
 )
 
 func TestE2EWheelBuildUVRunAndAutoSkill(t *testing.T) {
