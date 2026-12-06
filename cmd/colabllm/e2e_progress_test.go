@@ -64,8 +64,8 @@ func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
 	}
 	var gOut, mOut bytes.Buffer
 	tui.RenderStepGPU(&gOut, sum, 0, "", map[string]bool{"H100": true})
-	if !strings.Contains(gOut.String(), "Auto (best available GPU)") || !strings.Contains(gOut.String(), "12.5/hr") || strings.Contains(gOut.String(), "T4 ") {
-		t.Fatalf("Step 1 must show Auto, burn rate, and cap to 5 visible rows; got:\n%s", gOut.String())
+	if !strings.Contains(gOut.String(), "Auto (best available GPU)") || !strings.Contains(gOut.String(), "12.5/hr") || !strings.Contains(gOut.String(), "T4 ") {
+		t.Fatalf("Step 1 must show Auto, burn rate, and all available GPUs; got:\n%s", gOut.String())
 	}
 	tui.RenderStepModel(&mOut, sum, []catalog.ModelFit{{Model: catalog.Model{ID: "org/gated-gguf", Q4Bytes: 14_000_000_000, Gated: true}}}, "", "", 0)
 	if !strings.Contains(mOut.String(), "[gated]") || !strings.Contains(mOut.String(), "Auto (best available GPU)") {

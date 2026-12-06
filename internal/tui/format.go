@@ -31,20 +31,6 @@ type Step1Choice struct {
 	BaseURL     string
 }
 
-func visibleChoices(items []Step1Choice, cursor, max int) ([]Step1Choice, int) {
-	if len(items) <= max {
-		return items, cursor
-	}
-	start := cursor - max/2
-	if start < 0 {
-		start = 0
-	}
-	if start+max > len(items) {
-		start = len(items) - max
-	}
-	return items[start : start+max], cursor - start
-}
-
 // BuildStep1Choices puts live resumable/reusable compute first, then Auto, then unlocked GPUs.
 func BuildStep1Choices(sum ComputeSummary) []Step1Choice {
 	out := make([]Step1Choice, 0, len(sum.Running)+len(sum.EligibleGPUs)+1)

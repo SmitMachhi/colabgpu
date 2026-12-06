@@ -35,10 +35,9 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 	if notice != "" {
 		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", truncName(notice, 74))
 	}
-	win, rel := visibleChoices(BuildStep1Choices(sum), cursor, 5)
-	for i, c := range win {
+	for i, c := range BuildStep1Choices(sum) {
 		ptr := "  "
-		if i == rel {
+		if i == cursor {
 			ptr = "\x1b[36m> \x1b[0m"
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, formatStep1Row(sum, c, busy))
