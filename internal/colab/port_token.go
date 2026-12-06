@@ -70,3 +70,13 @@ func (c *Client) FetchPortProxyToken(ctx context.Context, rt Runtime, port int) 
 	}
 	return ConnectionInfo{URL: res.URL, Token: res.Token, ExpireTime: exp}, nil
 }
+
+func resolveTargetURL(raw string, port int, subpath bool) (string, error) {
+	if port <= 0 {
+		port = 8000
+	}
+	if subpath {
+		return fmt.Sprintf("%s/proxy/%d", strings.TrimRight(strings.TrimSpace(raw), "/"), port), nil
+	}
+	return portProxyURL(raw, port)
+}

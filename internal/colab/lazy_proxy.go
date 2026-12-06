@@ -93,7 +93,7 @@ func (s *lazyState) buildMux() http.Handler {
 			if cur == nil {
 				return
 			}
-			pURL, err := resolveTargetURL(cur.URL, s.target.Info.UseSubpathProxy)
+			pURL, err := resolveTargetURL(cur.URL, 8000, s.target.Info.UseSubpathProxy)
 			if err != nil {
 				return
 			}

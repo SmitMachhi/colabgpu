@@ -1,9 +1,10 @@
 # colabgpu
 
-Run any Hugging Face model on the A100, G4, and H100 GPUs bundled in your Google AI subscription. Single Go binary with zero dependencies ([go.mod](go.mod)).
+Run any Hugging Face model, RL job, or fine-tuning script on the A100, G4, and H100 GPUs bundled in your Google AI subscription. Single Go binary with zero dependencies ([go.mod](go.mod)).
 
 - **Interactive TUI (`colabgpu`):** 3-step flow (`Step 1` live GPU & VRAM picker -> `Step 2` top-5 GGUF models with real Q4 GB sizes + color fit `● VRAM` / `◐ offload` / `○ heavy` or any Hugging Face URL -> `Step 3` PQC HTTPS endpoint, client config, and built-in chat).
-- **CLI & batch evals:** Composable commands (`<repo>`, `daemon`, `status`, `doctor`, `stop`) with stdin/stdout piping, parallel JSONL batching (`-j`), and `--json` output.
+- **Remote training & RL (`exec`, `shell`, `init`):** Run local Python/`uv` repos on Colab GPUs with tar.gz sync, mid-run delta checkpoint `--pull`, `--max-cu` budget guard, live VRAM/util cockpit, interactive PTY `shell`, and `--port` PQC forwarding.
+- **CLI & batch evals:** Composable commands (`<repo>`, `daemon`, `exec`, `shell`, `init`, `status`, `doctor`, `stop`) with stdin/stdout piping, parallel JSONL batching (`-j`), and `--json` output.
 
 ## Install
 
@@ -43,8 +44,17 @@ colabgpu status
 colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"
 git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Review for bugs"
 colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > results.jsonl
-colabgpu stop          # stops local PQC proxy & colabgpu-managed GPUs (--all deletes all Colab runtimes)
+# 4. Remote RL / fine-tuning / interactive shell (sync local repo, mid-run delta pull, budget guard)
+colabgpu init grpo
+colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 -- uv run train_grpo.py
+colabgpu exec -g A100 --keep -- uv run eval_model.py   # keeps GPU warm for ~2s iteration
+colabgpu shell -g A100 --sync . --port 6006           # interactive PTY + PQC TensorBoard forward
 ```
+
+## Limits & Crash Safety
+
+- **`--max-cu` granularity:** Polls live Colab `/tun/m/ccu-info` every 60s (~1 min accuracy), sends `SIGINT` so scripts save checkpoints, pulls `--pull`, then deletes the runtime.
+- **Headless Drive behavior:** Colab's headless REST runtimes do not auto-mount Google Drive; use `--pull ./out` for automatic 2-minute mid-run delta checkpoint mirroring and exit/`Ctrl+C` pulls (`/content/drive/MyDrive` cache is still used automatically if already mounted).
 
 ## Security & Architecture
 

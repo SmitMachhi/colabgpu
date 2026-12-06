@@ -1,0 +1,131 @@
+// cmd_shell.go implements `colabgpu shell` with interactive PTY streaming, sync, and PQC port forwarding.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
+)
+
+func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
+	fs := flag.NewFlagSet("shell", flag.ContinueOnError)
+	vFlags := map[string]bool{"g": true, "gpu": true, "sync": true, "port": true, "runtime": true, "oauth-config": true, "project": true}
+	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
+	gpuLong := fs.String("gpu", "", "Alias for -g")
+	syncDir := fs.String("sync", "", "Sync local directory to /content/work before opening shell")
+	rport := fs.Int("port", 0, "Forward remote GPU port to PQC HTTPS localhost")
+	rtName := fs.String("runtime", "", "Reuse specific active Colab runtime name")
+	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
+	project := fs.String("project", "", "Google Cloud quota project ID")
+	keep := fs.Bool("keep", false, "Keep Colab GPU warm after exiting shell")
+	jsonMode := fs.Bool("json", false, "JSON output for --dry-run")
+	dryRun := fs.Bool("dry-run", false, "Print resolved shell plan")
+	if err := fs.Parse(reorderFlags(args, vFlags)); err != nil {
+		return err
+	}
+	gpuMode := firstNonEmpty(*gpuLong, *gpu)
+	if *dryRun {
+		return writeShellDryRun(gpuMode, *syncDir, *rport, *keep, *jsonMode, out)
+	}
+	runCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSig()
+
+	cr, err := acquireComputeRuntime(runCtx, computeOpts{gpuMode, *rtName, *oauthPath, *project, "shell"}, errOut)
+	if err != nil {
+		return err
+	}
+	defer teardownCompute(cr, *keep, errOut)
+
+	if *syncDir != "" {
+		if err := syncWorkspace(runCtx, cr, *syncDir, errOut); err != nil {
+			return err
+		}
+	}
+	if *rport > 0 {
+		if _, cancelFwd, ferr := startForwardProxy(runCtx, cr.cl, cr.rt, *rport, errOut); ferr != nil {
+			return ferr
+		} else {
+			defer cancelFwd()
+		}
+	}
+	restore, sizeFn := setupShellTTY(in)
+	defer restore()
+	fmt.Fprintf(errOut, "  Connected to %s (%s) — workspace /content/work\n", cr.gpu, cr.shape)
+	return colab.RunShell(runCtx, cr.cl.HTTP, cr.rt.ConnectionInfo, in, out, sizeFn)
+}
+
+func setupShellTTY(in io.Reader) (func(), func() (int, int)) {
+	if !isTTY(in) {
+		return func() {}, nil
+	}
+	inFile, ok := in.(*os.File)
+	if !ok {
+		return func() {}, nil
+	}
+	restore, err := tui.EnableRaw(inFile)
+	if err != nil {
+		restore = func() {}
+	}
+	return restore, func() (int, int) { return tui.TerminalSize(os.Stdout) }
+}
+
+func syncWorkspace(ctx context.Context, cr computeRuntime, dir string, errOut io.Writer) error {
+	tok := cr.agentToken
+	if tok == "" {
+		var err error
+		if tok, err = pqc.NewAPIKey(); err != nil {
+			return err
+		}
+	}
+	ag, _, err := colab.EnsureExecAgent(ctx, cr.cl, cr.rt, colab.DefaultAgentPort, tok, errOut)
+	if err != nil {
+		return err
+	}
+	saveExecSession(auth.DefaultDir(), execSession{
+		RuntimeName: cr.rt.Name, GPU: cr.gpu, Shape: cr.shape,
+		AgentToken: tok, AgentPort: colab.DefaultAgentPort, UseSubpath: ag.UseSubpath, CreatedAt: time.Now(),
+	})
+	n, err := ag.SyncDir(ctx, dir, "/content/work")
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(errOut, "  Synced %d files -> /content/work\n", n)
+	return nil
+}
+
+func writeShellDryRun(gpuMode, syncDir string, port int, keep, asJSON bool, out io.Writer) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(map[string]any{
+			"dry_run": true, "mode": "shell", "gpu_mode": gpuMode, "sync": syncDir, "port": port, "keep": keep,
+		})
+	}
+	fmt.Fprintf(out, "[DRY RUN] colabgpu shell\n  GPU: %s\n  Workdir: /content/work\n", gpuMode)
+	if syncDir != "" {
+		fmt.Fprintf(out, "  Sync: %s -> /content/work\n", syncDir)
+	}
+	if port > 0 {
+		fmt.Fprintf(out, "  Forward: :%d -> https://127.0.0.1:%d (TLS 1.3 X25519MLKEM768)\n", port, port)
+	}
+	return nil
+}
+
+func teardownCompute(cr computeRuntime, keep bool, errOut io.Writer) {
+	if keep || cr.reused {
+		cr.detachFn()
+		fmt.Fprintf(errOut, "\n  Keeping %s warm (run \"colabgpu stop\" when done)\n", cr.gpu)
+		return
+	}
+	cr.deleteFn()
+	fmt.Fprintf(errOut, "\n  Deleted %s runtime (0 CU idle)\n", cr.gpu)
+}

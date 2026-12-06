@@ -60,7 +60,7 @@ func (s *lazyState) ensureWarm(ctx context.Context, wantModel string) error {
 	s.connPtr.Store(&wt.Conn)
 	wCtx, wCancel := context.WithCancel(s.rootCtx)
 	s.wakeCancel = wCancel
-	go refreshLoop(wCtx, wt.Client, wt.Info.RuntimeName, wt.Info.UseSubpathProxy, &s.connPtr)
+	go refreshLoop(wCtx, wt.Client, wt.Info.RuntimeName, 8000, wt.Info.UseSubpathProxy, &s.connPtr)
 	saveSession(s.cfg.StateDir, wt.Info)
 	s.lastAct.Store(time.Now().UnixNano())
 	return nil

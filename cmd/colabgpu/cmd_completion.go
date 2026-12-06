@@ -28,8 +28,8 @@ func cmdCompletion(args []string, out io.Writer) error {
 
 const bashCompletion = `_colabgpu_complete() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local cmds="daemon status stop login logout doctor skill completion version help"
-  local flags="--serve --connect --keep --idle --ttl --port --json --dry-run --reset --all --adc -g --gpu -m -j"
+  local cmds="exec shell init daemon status stop login logout doctor skill completion version help"
+  local flags="--serve --connect --keep --sync --pull --max-cu --out --force --idle --ttl --port --json --dry-run --reset --all --adc -g --gpu -m -j -e"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${cmds} ${flags}" -- "${cur}") )
     return 0
@@ -47,6 +47,9 @@ const zshCompletion = `#compdef colabgpu
 _colabgpu() {
   local -a cmds flags
   cmds=(
+    'exec:Run remote GPU jobs with sync, checkpoint pull, and CU guard'
+    'shell:Open interactive remote GPU shell and port forward'
+    'init:Create PEP 723 grpo/sft/eval starter script'
     'daemon:Always-on PQC daemon sleeping at 0 CU/hr'
     'status:Live CU balance, GPUs, and HF models'
     'stop:Stop local PQC proxy and active Colab GPU'
@@ -58,7 +61,7 @@ _colabgpu() {
     'version:Print version'
     'help:Show usage'
   )
-  flags=('--serve' '--connect' '--keep' '--idle' '--ttl' '--port' '--json' '--dry-run' '--reset' '--all' '--adc' '-g' '--gpu' '-m' '-j')
+  flags=('--serve' '--connect' '--keep' '--sync' '--pull' '--max-cu' '--out' '--force' '--idle' '--ttl' '--port' '--json' '--dry-run' '--reset' '--all' '--adc' '-g' '--gpu' '-m' '-j' '-e')
   if (( CURRENT == 2 )); then
     _describe 'command' cmds
   elif [[ ${words[2]} == "completion" ]]; then
@@ -73,8 +76,8 @@ _colabgpu "$@"
 const psCompletion = `Register-ArgumentCompleter -Native -CommandName colabgpu -ScriptBlock {
   param($wordToComplete, $commandAst, $cursorPosition)
   $tokens = $commandAst.CommandElements
-  $cmds = @('daemon','status','stop','login','logout','doctor','skill','completion','version','help')
-  $flags = @('--serve','--connect','--keep','--idle','--ttl','--port','--json','--dry-run','--reset','--all','--adc','-g','--gpu','-m','-j')
+  $cmds = @('exec','shell','init','daemon','status','stop','login','logout','doctor','skill','completion','version','help')
+  $flags = @('--serve','--connect','--keep','--sync','--pull','--max-cu','--out','--force','--idle','--ttl','--port','--json','--dry-run','--reset','--all','--adc','-g','--gpu','-m','-j','-e')
   $pool = if ($tokens.Count -le 2 -and -not $wordToComplete.StartsWith('-')) { $cmds } elseif ($tokens.Count -ge 2 -and $tokens[1].Value -eq 'completion') { @('bash','zsh','powershell') } else { $cmds + $flags }
   $pool | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
 }

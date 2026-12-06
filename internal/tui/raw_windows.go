@@ -18,12 +18,22 @@ const (
 )
 
 var (
-	kernel32               = syscall.NewLazyDLL("kernel32.dll")
-	getConsoleMode         = kernel32.NewProc("GetConsoleMode")
-	setConsoleMode         = kernel32.NewProc("SetConsoleMode")
-	peekConsoleInput       = kernel32.NewProc("PeekConsoleInputW")
-	flushConsoleInputBuf   = kernel32.NewProc("FlushConsoleInputBuffer")
+	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
+	getConsoleMode           = kernel32.NewProc("GetConsoleMode")
+	setConsoleMode           = kernel32.NewProc("SetConsoleMode")
+	peekConsoleInput         = kernel32.NewProc("PeekConsoleInputW")
+	flushConsoleInputBuf     = kernel32.NewProc("FlushConsoleInputBuffer")
+	getConsoleScreenBufInfo  = kernel32.NewProc("GetConsoleScreenBufferInfo")
 )
+
+type coord struct{ X, Y int16 }
+type smallRect struct{ Left, Top, Right, Bottom int16 }
+type consoleScreenBufInfo struct {
+	Size, Cursor coord
+	Attrs        uint16
+	Window       smallRect
+	MaxSize      coord
+}
 
 type consoleInputRec struct {
 	EventType uint16
@@ -73,6 +83,26 @@ func HasQueuedInput(in *os.File) bool {
 		}
 	}
 	return false
+}
+
+// EnableRaw puts the console into raw single-key mode and returns a restore function.
+func EnableRaw(in *os.File) (func(), error) { return enableRawInput(in) }
+
+// TerminalSize returns the terminal columns and rows with an 80x24 fallback.
+func TerminalSize(out *os.File) (cols, rows int) {
+	if out == nil {
+		return 80, 24
+	}
+	var info consoleScreenBufInfo
+	if r, _, _ := getConsoleScreenBufInfo.Call(uintptr(syscall.Handle(out.Fd())), uintptr(unsafe.Pointer(&info))); r == 0 {
+		return 80, 24
+	}
+	cols = int(info.Window.Right-info.Window.Left) + 1
+	rows = int(info.Window.Bottom-info.Window.Top) + 1
+	if cols <= 0 || rows <= 0 {
+		return 80, 24
+	}
+	return cols, rows
 }
 
 func enableRawInput(in *os.File) (func(), error) {

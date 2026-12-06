@@ -29,6 +29,10 @@ func main() {
 	if err == nil {
 		return
 	}
+	var re remoteExitError
+	if errors.As(err, &re) {
+		os.Exit(re.code)
+	}
 	d := diagnoseError(err, os.Args[1:])
 	writeDiagnostic(os.Stderr, d, wantsDiagJSON(os.Args[1:]))
 	if d.ExitCode > 0 {
@@ -62,6 +66,12 @@ func dispatch(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 		return cmdStop(ctx, args[1:], out)
 	case "daemon":
 		return cmdDaemon(ctx, args[1:], out)
+	case "exec":
+		return cmdExec(ctx, args[1:], in, out, errOut)
+	case "shell":
+		return cmdShell(ctx, args[1:], in, out, errOut)
+	case "init":
+		return cmdInit(args[1:], out)
 	case "doctor":
 		return cmdDoctor(ctx, args[1:], out)
 	case "completion":
@@ -83,6 +93,9 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  colabgpu <hf-repo> [prompt]           Auto-warm prompt, stdin pipe, or JSONL batch")
 	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + --connect tool setup")
 	fmt.Fprintln(w, "  colabgpu daemon [hf-repo]             Always-on PQC daemon (0 CU until first prompt)")
+	fmt.Fprintln(w, "  colabgpu exec [-g GPU] -- <cmd>       Run remote training/RL job with sync, pull & CU guard")
+	fmt.Fprintln(w, "  colabgpu shell [-g GPU] [--port N]    Interactive remote GPU PTY shell + PQC port forward")
+	fmt.Fprintln(w, "  colabgpu init <grpo|sft|eval>         Create hackable PEP 723 starter script (SIGINT safe)")
 	fmt.Fprintln(w, "  colabgpu status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")
 	fmt.Fprintln(w, "  colabgpu stop                         Stop local PQC API and delete active Colab GPU")
 	fmt.Fprintln(w, "  colabgpu login | logout | skill       Google OAuth setup, sign out, or agent SKILL.md install")

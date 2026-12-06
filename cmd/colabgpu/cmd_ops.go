@@ -51,6 +51,7 @@ func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	if n == 0 {
 		fmt.Fprintln(out, "No active colabgpu runtimes.")
 	} else {
+		removeExecSession(auth.DefaultDir())
 		fmt.Fprintf(out, "Stopped %d runtime(s).\n", n)
 	}
 	return nil

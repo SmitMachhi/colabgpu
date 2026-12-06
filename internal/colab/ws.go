@@ -40,7 +40,8 @@ func sendWSFrame(ctx context.Context, connInfo ConnectionInfo, relPath string, p
 	if connInfo.Token != "" {
 		wsPath += "&colab-runtime-proxy-token=" + url.QueryEscape(connInfo.Token)
 	}
-	if err := upgradeWS(netConn, u.Host, wsPath, connInfo.Token); err != nil {
+	br := bufio.NewReader(netConn)
+	if err := upgradeWS(netConn, br, u.Host, wsPath, connInfo.Token); err != nil {
 		return err
 	}
 	if err := writeMaskedFrame(netConn, 0x81, payload); err != nil {
@@ -108,7 +109,7 @@ func dialViaHTTPProxy(ctx context.Context, d *net.Dialer, proxyHost, targetHostP
 	return conn, nil
 }
 
-func upgradeWS(c net.Conn, host, wsPath, token string) error {
+func upgradeWS(c net.Conn, br *bufio.Reader, host, wsPath, token string) error {
 	var keyBytes [16]byte
 	_, _ = rand.Read(keyBytes[:])
 	key := base64.StdEncoding.EncodeToString(keyBytes[:])
@@ -122,7 +123,7 @@ func upgradeWS(c net.Conn, host, wsPath, token string) error {
 	if _, err := io.WriteString(c, reqStr+"\r\n"); err != nil {
 		return err
 	}
-	resp, err := http.ReadResponse(bufio.NewReader(c), &http.Request{Method: http.MethodGet})
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodGet})
 	if err != nil {
 		return fmt.Errorf("websocket handshake: %w", err)
 	}

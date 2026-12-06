@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -29,6 +28,7 @@ type ProxyInfo struct {
 	CACertPath      string    `json:"ca_cert_path,omitempty"`
 	PQCGroup        string    `json:"pqc_group,omitempty"`
 	UseSubpathProxy bool      `json:"use_subpath_proxy,omitempty"`
+	RemotePort      int       `json:"remote_port,omitempty"`
 	LastTPS         float64   `json:"last_tps,omitempty"`
 	TPSHistory      []float64 `json:"tps_history,omitempty"`
 	Balance         float64   `json:"ccu_balance,omitempty"`
@@ -70,7 +70,7 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	mux := buildProxyMux(&connPtr, &lastAct, info, cancelAll)
 	srv := &http.Server{Handler: secureMiddleware(apiKey, mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(tls.NewListener(ln, pqc.ServerTLSConfig(leaf))) }()
-	go refreshLoop(ctx, client, rt.Name, info.UseSubpathProxy, &connPtr)
+	go refreshLoop(ctx, client, rt.Name, info.RemotePort, info.UseSubpathProxy, &connPtr)
 	go watchDeadlines(ctx, srv, stateDir, &lastAct, idle, ttl, cancelAll)
 	return info, nil
 }
@@ -96,7 +96,7 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int6
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			lastAct.Store(time.Now().UnixNano())
 			cur := connPtr.Load()
-			pURL, err := resolveTargetURL(cur.URL, info.UseSubpathProxy)
+			pURL, err := resolveTargetURL(cur.URL, info.RemotePort, info.UseSubpathProxy)
 			if err != nil {
 				return
 			}
@@ -129,16 +129,12 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int6
 	return mux
 }
 
-func resolveTargetURL(raw string, subpath bool) (string, error) {
-	if subpath {
-		return strings.TrimRight(strings.TrimSpace(raw), "/") + "/proxy/8000", nil
-	}
-	return portProxyURL(raw, 8000)
-}
-
-func refreshLoop(ctx context.Context, client *Client, rtName string, subpath bool, ptr *atomic.Pointer[ConnectionInfo]) {
+func refreshLoop(ctx context.Context, client *Client, rtName string, rport int, subpath bool, ptr *atomic.Pointer[ConnectionInfo]) {
 	if client == nil || rtName == "" {
 		return
+	}
+	if rport <= 0 {
+		rport = 8000
 	}
 	for {
 		wait := refreshDelay(ptr.Load().ExpireTime)
@@ -149,7 +145,7 @@ func refreshLoop(ctx context.Context, client *Client, rtName string, subpath boo
 		}
 		cur := *ptr.Load()
 		if !subpath {
-			if pc, err := client.FetchPortProxyToken(ctx, Runtime{Name: rtName, ConnectionInfo: cur}, 8000); err == nil && pc.Token != "" {
+			if pc, err := client.FetchPortProxyToken(ctx, Runtime{Name: rtName, ConnectionInfo: cur}, rport); err == nil && pc.Token != "" {
 				ptr.Store(&pc)
 				continue
 			}
