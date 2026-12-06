@@ -41,11 +41,31 @@ func legacyPath(name string) string {
 	return filepath.Join(base, "colabllm", name)
 }
 
-// Logout removes cached Google Colab tokens (and optionally oauth.json) from current and legacy config dirs.
-func Logout(removeOAuth bool) ([]string, error) {
+func isUserADC(path string) bool {
+	if path == "" {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var hdr struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(raw, &hdr) == nil && hdr.Type == "authorized_user"
+}
+
+// Logout removes cached tokens and user ADC (plus oauth.json, CA, and caches on fullReset).
+func Logout(fullReset bool) ([]string, error) {
 	targets := []string{defaultTokenPath(), legacyPath("token.json")}
-	if removeOAuth {
+	if adc := ADCPath(); isUserADC(adc) {
+		targets = append(targets, adc)
+	}
+	if fullReset {
 		targets = append(targets, DefaultOAuthPath(), legacyPath("oauth.json"))
+		for _, name := range []string{"session.json", "bench.json", "hf-cache.json", "ca.pem", "ca.key"} {
+			targets = append(targets, filepath.Join(DefaultDir(), name))
+		}
 	}
 	var removed []string
 	for _, p := range targets {

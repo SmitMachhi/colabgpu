@@ -122,11 +122,12 @@ func printOAuthSetup(out io.Writer, destPath string) {
 
 func cmdLogout(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("logout", flag.ContinueOnError)
-	all := fs.Bool("all", false, "Also remove cached oauth.json client config")
+	all := fs.Bool("all", false, "Full reset: also remove oauth.json, CA certs, and local caches")
+	reset := fs.Bool("reset", false, "Alias for --all")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	removed, err := auth.Logout(*all)
+	removed, err := auth.Logout(*all || *reset)
 	if err != nil {
 		return err
 	}

@@ -10,11 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/auth"
 
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/internal/harness"
@@ -224,31 +227,58 @@ func TestE2ELogoutClearsTokenAndOAuth(t *testing.T) {
 	cli := buildCLI(t)
 	tokPath := filepath.Join(cli.stateDir(), "token.json")
 	oauthPath := filepath.Join(cli.stateDir(), "oauth.json")
-	if err := os.MkdirAll(cli.stateDir(), 0700); err != nil {
-		t.Fatal(err)
+	caPath := filepath.Join(cli.stateDir(), "ca.pem")
+	benchPath := filepath.Join(cli.stateDir(), "bench.json")
+	adcPath := filepath.Join(cli.appDir, ".config", "gcloud", "application_default_credentials.json")
+	if runtime.GOOS == "windows" {
+		adcPath = filepath.Join(cli.appDir, "gcloud", "application_default_credentials.json")
 	}
-	if err := os.WriteFile(tokPath, []byte(`{"access_token":"x"}`), 0600); err != nil {
-		t.Fatal(err)
+	for _, p := range []string{tokPath, oauthPath, caPath, benchPath, adcPath} {
+		_ = os.MkdirAll(filepath.Dir(p), 0700)
 	}
-	if err := os.WriteFile(oauthPath, []byte(`{"installed":{"client_id":"c"}}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	_ = os.WriteFile(tokPath, []byte(`{"access_token":"x"}`), 0600)
+	_ = os.WriteFile(adcPath, []byte(`{"type":"authorized_user","refresh_token":"r"}`), 0600)
+	_ = os.WriteFile(oauthPath, []byte(`{"installed":{"client_id":"c"}}`), 0600)
+	_ = os.WriteFile(caPath, []byte("PEM"), 0600)
+	_ = os.WriteFile(benchPath, []byte("{}"), 0600)
+
 	if out, code := cli.run("", "logout"); code != 0 || !strings.Contains(out, "Logged out") {
 		t.Fatalf("logout = (%d, %q)", code, out)
 	}
-	if _, err := os.Stat(tokPath); !os.IsNotExist(err) {
-		t.Fatalf("expected token.json removed, err=%v", err)
+	for _, gone := range []string{tokPath, adcPath} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("expected %s removed on plain logout, err=%v", gone, err)
+		}
 	}
-	if _, err := os.Stat(oauthPath); err != nil {
-		t.Fatalf("expected oauth.json preserved on plain logout, err=%v", err)
+	for _, kept := range []string{oauthPath, caPath} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Fatalf("expected %s preserved on plain logout, err=%v", kept, err)
+		}
 	}
-	if out, code := cli.run("", "logout", "--all"); code != 0 || !strings.Contains(out, "Logged out") {
-		t.Fatalf("logout --all = (%d, %q)", code, out)
+	if out, code := cli.run("", "logout", "--reset"); code != 0 || !strings.Contains(out, "Logged out") {
+		t.Fatalf("logout --reset = (%d, %q)", code, out)
 	}
-	if _, err := os.Stat(oauthPath); !os.IsNotExist(err) {
-		t.Fatalf("expected oauth.json removed with --all, err=%v", err)
+	for _, gone := range []string{oauthPath, caPath, benchPath} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Fatalf("expected %s removed with --reset, err=%v", gone, err)
+		}
 	}
 	if out, code := cli.run("", "logout"); code != 0 || !strings.Contains(out, "Already logged out") {
 		t.Fatalf("idempotent logout = (%d, %q)", code, out)
+	}
+
+	svcDir := t.TempDir()
+	svcPath := filepath.Join(svcDir, "svc.json")
+	_ = os.WriteFile(svcPath, []byte(`{"type":"service_account","client_email":"a@b.iam.gserviceaccount.com"}`), 0600)
+	t.Setenv("APPDATA", svcDir)
+	t.Setenv("HOME", svcDir)
+	t.Setenv("USERPROFILE", svcDir)
+	t.Setenv("XDG_CONFIG_HOME", svcDir)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", svcPath)
+	if _, err := auth.Logout(true); err != nil {
+		t.Fatalf("auth.Logout(true): %v", err)
+	}
+	if _, err := os.Stat(svcPath); err != nil {
+		t.Fatalf("service_account credentials must never be deleted by Logout: %v", err)
 	}
 }
