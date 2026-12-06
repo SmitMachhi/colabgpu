@@ -123,6 +123,19 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 			continue
 		}
 		if !pick.OpenManual {
+			if searchLabel != "" {
+				dep, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, pick.ModelID)
+				if qm {
+					return "", false, true, nil
+				}
+				if errMsg != "" {
+					notice = errMsg
+					continue
+				}
+				if !dep {
+					continue
+				}
+			}
 			return pick.ModelID, false, false, nil
 		}
 		id, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
@@ -160,12 +173,19 @@ func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.C
 		val = entered
 		norm := hf.NormalizeRepoInput(entered)
 		if strings.Contains(norm, "/") {
-			hr := waitWithSpinner(out, "Verifying Hugging Face model", "Checking "+norm+"...", startHFCategory(ctx, sum.SelectedGPU, "", norm, 1))
-			if msg := validateDirectRepo(hr, norm); msg != "" {
-				notice = msg
+			dep, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, norm)
+			if qm {
+				return "", nil, "", true
+			}
+			if errMsg != "" {
+				notice = errMsg
 				continue
 			}
-			return norm, nil, "", false
+			if dep {
+				return norm, nil, "", false
+			}
+			notice = ""
+			continue
 		}
 		hr := waitWithSpinner(out, "Searching Hugging Face", "Fetching "+entered+"...", startHFCategory(ctx, sum.SelectedGPU, "", entered, 15))
 		if hr.err != nil {
@@ -176,17 +196,4 @@ func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.C
 			return "", hr.fits, entered, false
 		}
 	}
-}
-
-func validateDirectRepo(hr hfResult, norm string) string {
-	if hr.err != nil {
-		return hr.err.Error()
-	}
-	if len(hr.fits) == 0 || hr.fits[0].Model.Q4Bytes <= 0 {
-		return fmt.Sprintf("No GGUF weights found in %s", norm)
-	}
-	if hr.fits[0].Model.Gated && hf.ResolveToken() == "" {
-		return fmt.Sprintf("%s is gated — accept terms on Hugging Face & set HF_TOKEN", hr.fits[0].Model.ID)
-	}
-	return ""
 }
