@@ -14,6 +14,7 @@ import (
 
 	"github.com/SmitMachhi/colabllm/internal/auth"
 	"github.com/SmitMachhi/colabllm/internal/colab"
+	"github.com/SmitMachhi/colabllm/internal/tui"
 	"github.com/SmitMachhi/colabllm/skills/colabgpu"
 )
 
@@ -63,7 +64,11 @@ func promptNoOAuth(ctx context.Context, cfg auth.Config, destPath string, origEr
 		ans, _ := rd.ReadString('\n')
 		low := strings.ToLower(strings.TrimSpace(ans))
 		if low == "" || low == "y" || low == "yes" {
-			if _, err := auth.InstallGcloud(ctx, in, out); err != nil {
+			err := tui.RunTaskAnimated(ctx, out, "Installing Google Cloud CLI", func(setStage func(string)) error {
+				_, ierr := auth.InstallGcloud(ctx, in, setStage)
+				return ierr
+			})
+			if err != nil {
 				return err
 			}
 			if err := auth.LoginWithGcloud(ctx, cfg.QuotaProject, in, out); err != nil {

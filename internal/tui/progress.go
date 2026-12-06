@@ -31,11 +31,12 @@ var deployStages = []string{
 	"Start llama-server & PQC API",
 }
 
-// RenderLoading draws an instant calm loading frame with an animated bar.
+// RenderLoading draws an instant calm loading frame with an animated comet bar and waveform.
 func RenderLoading(w io.Writer, title, detail string, tick int) {
 	var b bytes.Buffer
+	spin := brailleSpin[tick%len(brailleSpin)]
 	fmt.Fprintf(&b, "\n  colabgpu · %s\n\n", title)
-	fmt.Fprintf(&b, "  %s  %s\n", pulseBar(tick, 18), detail)
+	fmt.Fprintf(&b, "  \x1b[36m%s\x1b[0m %s  %s  %s\n", spin, cometRail(tick, 20), waveMeter(tick), detail)
 	fmt.Fprint(&b, "\n  \x1b[2mCtrl+C to cancel\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
@@ -87,9 +88,9 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 		if d.FileTotal > 1 {
 			fileTag = fmt.Sprintf("%s (%d/%d)", truncName(d.File, 28), d.FileIdx, d.FileTotal)
 		}
-		fmt.Fprintf(b, "  %s %.0f%% · %s / %s", formatBar(d.Done, d.Total, 22), pct, formatBytesGB(d.Done), formatBytesGB(d.Total))
+		fmt.Fprintf(b, "  %s %.0f%% · %s / %s", shimmerBar(d.Done, d.Total, d.Tick, 22), pct, formatBytesGB(d.Done), formatBytesGB(d.Total))
 		if d.BPS > 0 {
-			fmt.Fprintf(b, " · %.0f MB/s · ETA %s", float64(d.BPS)/1e6, formatETA(d.Done, d.Total, d.BPS))
+			fmt.Fprintf(b, " · %.0f MB/s %s · ETA %s", float64(d.BPS)/1e6, waveMeter(d.Tick), formatETA(d.Done, d.Total, d.BPS))
 		}
 		fmt.Fprintln(b)
 		if fileTag != "" {
@@ -97,44 +98,15 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 		}
 		return
 	}
-	fmt.Fprintf(b, "  %s working...\n", pulseBar(d.Tick, 22))
+	fmt.Fprintf(b, "  %s  %s  \x1b[2m%s\x1b[0m\n", cometRail(d.Tick, 22), waveMeter(d.Tick), waitFlavor(d.Step, d.Tick))
 }
 
-// FormatBar renders a Unicode progress bar [██████░░░░░░].
-func formatBar(done, total int64, width int) string {
-	if width <= 0 {
-		width = 20
-	}
-	fill := 0
-	if total > 0 && done > 0 {
-		fill = int((done * int64(width)) / total)
-		if fill > width {
-			fill = width
-		}
-	}
-	return thinRail(fill, width, "\x1b[36m")
-}
-
-// FormatETA formats remaining transfer time from byte rate, or "--" if unknown.
 func formatETA(done, total, bps int64) string {
 	if bps <= 0 || total <= done {
 		return "--"
 	}
 	sec := (total - done) / bps
 	return formatElapsed(time.Duration(sec) * time.Second)
-}
-
-func pulseBar(tick, width int) string {
-	const seg = 4
-	span := width - seg
-	if span < 1 {
-		span = 1
-	}
-	pos := tick % (span * 2)
-	if pos >= span {
-		pos = (span * 2) - pos
-	}
-	return "\x1b[2m" + strings.Repeat("─", pos) + "\x1b[0m\x1b[36m" + strings.Repeat("━", seg) + "\x1b[0m\x1b[2m" + strings.Repeat("─", width-seg-pos) + "\x1b[0m"
 }
 
 func writeRunning(w io.Writer, running []colab.RunningRuntime) {

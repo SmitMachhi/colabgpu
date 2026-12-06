@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -107,5 +108,41 @@ func TestE2ETPSMeterAndReasoningSplit(t *testing.T) {
 	tui.RenderDeployed(&step3, colab.ProxyInfo{Model: "m", GPU: "L4", LastTPS: 16.8, BaseURL: "https://127.0.0.1:18100/v1"}, 0, "", "")
 	if !strings.Contains(step3.String(), "Speed:") || !strings.Contains(step3.String(), "16.8 tok/s") {
 		t.Fatalf("Step 3 missing Speed bar:\n%s", step3.String())
+	}
+}
+
+func TestE2EAnimationsAndOptimisticUI(t *testing.T) {
+	var step1 bytes.Buffer
+	tui.RenderStepGPULoading(&step1, 4)
+	s1 := step1.String()
+	for _, want := range []string{"\x1b[?2026h\x1b[H", "Step 1 of 3", "Auto (best available GPU)", "━━━━"} {
+		if !strings.Contains(s1, want) {
+			t.Fatalf("RenderStepGPULoading missing %q:\n%s", want, s1)
+		}
+	}
+	if strings.Contains(s1, "\x1b[2J") {
+		t.Fatal("RenderStepGPULoading emitted forbidden ESC[2J")
+	}
+
+	var indDep bytes.Buffer
+	tui.RenderDeploy(&indDep, tui.DeployView{Model: "m", GPU: "auto", StartedAt: time.Now(), Step: 1, Tick: 5})
+	if !strings.Contains(indDep.String(), "●") || !strings.Contains(indDep.String(), "━━━━") || strings.Contains(indDep.String(), "\x1b[2J") {
+		t.Fatalf("indeterminate RenderDeploy bad comet frame:\n%s", indDep.String())
+	}
+
+	var okOut bytes.Buffer
+	if err := tui.RunTaskAnimated(context.Background(), &okOut, "Warmup", func(set func(string)) error {
+		set("working")
+		return nil
+	}); err != nil || !strings.Contains(okOut.String(), "✓") {
+		t.Fatalf("RunTaskAnimated ok failed: (%v, %q)", err, okOut.String())
+	}
+
+	var errOut bytes.Buffer
+	wantErr := errors.New("boom")
+	if err := tui.RunTaskAnimated(context.Background(), &errOut, "Warmup", func(func(string)) error {
+		return wantErr
+	}); !errors.Is(err, wantErr) || !strings.Contains(errOut.String(), "✗") {
+		t.Fatalf("RunTaskAnimated err failed: (%v, %q)", err, errOut.String())
 	}
 }

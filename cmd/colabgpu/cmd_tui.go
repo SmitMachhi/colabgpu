@@ -84,14 +84,18 @@ func loadStatusAnimated(ctx context.Context, creds auth.Credentials, out io.Writ
 		p := lsPayload{Tier: st.Tier, RawTier: st.RawTier, CCU: st.CCU, CCUError: st.CCUError, Specs: st.Specs, EligibleGPUs: st.EligibleGPUs, Runtimes: st.ActiveRuntimes, Running: running, WarmProxy: warm}
 		ch <- statusResult{sum: summaryFromPayload(p)}
 	}()
-	return waitWithSpinner(out, "Connecting to Google Colab", "Checking live Compute Units & GPU availability...", ch)
+	return waitAnimated(ch, func(i int) { tui.RenderStepGPULoading(out, i) })
 }
 
 func waitWithSpinner[T any](out io.Writer, title, detail string, ch <-chan T) T {
-	tick, i := time.NewTicker(100*time.Millisecond), 0
+	return waitAnimated(ch, func(i int) { tui.RenderLoading(out, title, detail, i) })
+}
+
+func waitAnimated[T any](ch <-chan T, render func(int)) T {
+	tick, i := time.NewTicker(80*time.Millisecond), 0
 	defer tick.Stop()
 	for {
-		tui.RenderLoading(out, title, detail, i)
+		render(i)
 		select {
 		case res := <-ch:
 			return res

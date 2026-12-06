@@ -8,7 +8,10 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/SmitMachhi/colabllm/internal/infer"
 )
@@ -65,7 +68,9 @@ func ChatLoop(ctx context.Context, client *http.Client, baseURL, apiKey, model s
 		}
 		msgs := buildChatMessages(&sess, q)
 		fmt.Fprintln(out)
-		st, err := infer.ChatMessagesStats(ctx, client, baseURL, apiKey, model, msgs, out, true)
+		tw := startThinking(out)
+		st, err := infer.ChatMessagesStats(ctx, client, baseURL, apiKey, model, msgs, tw, true)
+		tw.stop()
 		if err != nil {
 			fmt.Fprintf(out, "\n  error: %v\n\n", err)
 			continue
@@ -97,4 +102,71 @@ func printTurnSummary(sess *chatSession, st infer.StreamStats, out io.Writer, on
 		}
 	}
 	fmt.Fprintln(out)
+}
+
+type thinkingWriter struct {
+	mu    sync.Mutex
+	w     io.Writer
+	first bool
+	done  chan struct{}
+}
+
+func startThinking(w io.Writer) *thinkingWriter {
+	tw := &thinkingWriter{w: w, done: make(chan struct{})}
+	f, ok := w.(*os.File)
+	if !ok {
+		tw.first = true
+		return tw
+	}
+	if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		tw.first = true
+		return tw
+	}
+	go tw.animate()
+	return tw
+}
+
+func (tw *thinkingWriter) animate() {
+	tick, i := time.NewTicker(80*time.Millisecond), 0
+	defer tick.Stop()
+	for {
+		tw.mu.Lock()
+		if tw.first {
+			tw.mu.Unlock()
+			return
+		}
+		fmt.Fprintf(tw.w, "\r\x1b[K  \x1b[36m%s\x1b[0m \x1b[2mthinking\x1b[0m  %s", brailleSpin[i%len(brailleSpin)], waveMeter(i))
+		tw.mu.Unlock()
+		select {
+		case <-tw.done:
+			return
+		case <-tick.C:
+			i++
+		}
+	}
+}
+
+func (tw *thinkingWriter) Write(p []byte) (int, error) {
+	tw.mu.Lock()
+	defer tw.mu.Unlock()
+	if !tw.first {
+		tw.first = true
+		_, _ = io.WriteString(tw.w, "\r\x1b[K")
+	}
+	return tw.w.Write(p)
+}
+
+func (tw *thinkingWriter) stop() {
+	tw.mu.Lock()
+	wasFirst := tw.first
+	tw.first = true
+	if !wasFirst {
+		_, _ = io.WriteString(tw.w, "\r\x1b[K")
+	}
+	tw.mu.Unlock()
+	select {
+	case <-tw.done:
+	default:
+		close(tw.done)
+	}
 }

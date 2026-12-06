@@ -114,7 +114,7 @@ func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.Fil
 	}()
 
 	view := tui.DeployView{Model: modelID, GPU: gpuCode, StartedAt: time.Now()}
-	tick := time.NewTicker(150 * time.Millisecond)
+	tick := time.NewTicker(80 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		tui.RenderDeploy(out, view)
