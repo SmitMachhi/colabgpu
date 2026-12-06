@@ -71,6 +71,14 @@ func readTokenFile(path string) ([]byte, error) {
 	return raw, err
 }
 
+func colabCLIOAuthPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".colab-cli-oauth-config.json")
+}
+
 func resolveOAuthPath(cfg Config) string {
 	candidates := []string{
 		cfg.OAuthConfigPath,
@@ -78,6 +86,7 @@ func resolveOAuthPath(cfg Config) string {
 		os.Getenv("COLABLLM_OAUTH_CONFIG"),
 		DefaultOAuthPath(),
 		legacyPath("oauth.json"),
+		colabCLIOAuthPath(),
 	}
 	for _, p := range candidates {
 		if info, err := os.Stat(p); p != "" && err == nil && !info.IsDir() {
@@ -94,14 +103,24 @@ func loadOAuthClientConfig(path string) (oauthClientConfig, error) {
 	}
 	var parsed struct {
 		Installed *oauthClientConfig `json:"installed"`
+		ClientID  string             `json:"client_id"`
+		ProjectID string             `json:"project_id"`
+		Secret    string             `json:"client_secret"`
+		AuthURI   string             `json:"auth_uri"`
+		TokenURI  string             `json:"token_uri"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return oauthClientConfig{}, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if parsed.Installed == nil || parsed.Installed.ClientID == "" {
-		return oauthClientConfig{}, fmt.Errorf("%s missing installed.client_id", path)
+	var cc oauthClientConfig
+	switch {
+	case parsed.Installed != nil && parsed.Installed.ClientID != "":
+		cc = *parsed.Installed
+	case parsed.ClientID != "":
+		cc = oauthClientConfig{ClientID: parsed.ClientID, ProjectID: parsed.ProjectID, ClientSecret: parsed.Secret, AuthURI: parsed.AuthURI, TokenURI: parsed.TokenURI}
+	default:
+		return oauthClientConfig{}, fmt.Errorf("%s missing client_id", path)
 	}
-	cc := *parsed.Installed
 	if cc.AuthURI == "" {
 		cc.AuthURI = defaultGoogleAuthURI
 	}

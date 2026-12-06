@@ -1,10 +1,8 @@
-// cmd_ops.go implements login, stop, and skill subcommands.
+// cmd_ops.go implements stop and skill subcommands plus shared authed Colab client wiring.
 package main
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,73 +13,6 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/colab"
 	"github.com/SmitMachhi/colabllm/skills/colabgpu"
 )
-
-func cmdLogin(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
-	fs := flag.NewFlagSet("login", flag.ContinueOnError)
-	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
-	project := fs.String("project", "", "Google Cloud quota project ID")
-	if err := fs.Parse(reorderFlags(args, map[string]bool{"oauth-config": true, "project": true})); err != nil {
-		return err
-	}
-	cfg := authConfig(*oauthPath, *project, 15*time.Second)
-	err := auth.Login(ctx, cfg, out)
-	var noCfg *auth.NoOAuthConfigError
-	if errors.As(err, &noCfg) {
-		printOAuthSetup(out, noCfg.Path)
-		if isTTY(in) {
-			fmt.Fprint(out, "Paste/drop downloaded client_secret.json path (Enter to cancel): ")
-			if line, rerr := bufio.NewReader(in).ReadString('\n'); rerr == nil && strings.TrimSpace(line) != "" {
-				if ierr := auth.ImportOAuthJSON(line, noCfg.Path); ierr != nil {
-					return ierr
-				}
-				return auth.Login(ctx, cfg, out)
-			}
-		}
-		return exitError{code: 2, err: err}
-	}
-	if err != nil {
-		return err
-	}
-	if creds, cerr := auth.GetCredentials(ctx, cfg); cerr == nil {
-		cl := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
-		if st, serr := cl.FetchAccountStatus(ctx); serr == nil {
-			fmt.Fprintf(out, "Verified: %s (%s)\n", st.Tier, strings.Join(st.EligibleGPUs, ","))
-		}
-	}
-	if synced, serr := skill.EnsureInstalled(); serr == nil && len(synced) > 0 {
-		fmt.Fprintf(out, "Agent skill synced: %s\n", strings.Join(synced, ", "))
-	}
-	return nil
-}
-
-func printOAuthSetup(out io.Writer, destPath string) {
-	fmt.Fprintf(out, "First-time Google Colab OAuth setup (needed once -> %s):\n", destPath)
-	fmt.Fprintln(out, "  1. Create a free GCP project: https://console.cloud.google.com/projectcreate")
-	fmt.Fprintln(out, "  2. Enable Colab API:          https://console.cloud.google.com/apis/library/colaboratory.googleapis.com")
-	fmt.Fprintln(out, "  3. Set OAuth External + Desktop client JSON -> save as oauth.json")
-}
-
-func cmdLogout(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("logout", flag.ContinueOnError)
-	all := fs.Bool("all", false, "Also remove cached oauth.json client config")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	removed, err := auth.Logout(*all)
-	if err != nil {
-		return err
-	}
-	if len(removed) == 0 {
-		fmt.Fprintln(out, "Already logged out.")
-		return nil
-	}
-	fmt.Fprintf(out, "Logged out (removed %d file(s)):\n", len(removed))
-	for _, p := range removed {
-		fmt.Fprintf(out, "  %s\n", p)
-	}
-	fmt.Fprintln(out, "Run \"colabgpu login\" to sign in again.")
-	return nil
-}
 
 func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("stop", flag.ContinueOnError)

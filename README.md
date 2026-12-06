@@ -49,5 +49,6 @@ colabgpu stop          # stops local PQC proxy & colabgpu-managed GPUs (--all de
 
 - **Post-Quantum Safe API:** `https://127.0.0.1:<port>/v1` and upstream Google/HF requests enforce **TLS 1.3 + `X25519MLKEM768`**, CNSA-aligned **ECDSA P-384 + SHA-384** local Root CA (`ca.pem`) + 24h leaf certs, a per-session 256-bit `sk-colabgpu-...` Bearer key (`subtle.ConstantTimeCompare`), and strict loopback `Host`/`Origin` validation.
 - **Fast cold boots + Drive cache:** Downloads GGUFs using 12-connection parallel HTTP range requests and automatically hits/populates `/content/drive/MyDrive/colabgpu_cache` (or `COLABGPU_CACHE_DIR`) when Google Drive is mounted.
+- **Verified zero-config auth fallback:** Automatically reads existing Google Cloud `gcloud` Application Default Credentials (`colabgpu login --adc`, no unverified-app warnings) and `~/.colab-cli-oauth-config.json`, alongside BYO `oauth.json` (`colabgpu logout [--all]`).
 - **100% live endpoints, zero prebaked data:** Queries `colaboratory.googleapis.com/v1beta`, `colab.research.google.com/tun/m/ccu-info`, and `huggingface.co/api/models` live on every run.
 - **Crash-safe credit protection:** Journals leases (`ReapStale`), blocks `FREE` tier, and tears down Colab runtimes cleanly on `s`, `Ctrl+C`, TTL, idle, or `colabgpu stop`.

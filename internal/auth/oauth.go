@@ -90,7 +90,7 @@ func GetCredentials(ctx context.Context, cfg Config) (Credentials, error) {
 	}
 	raw, err := readTokenFile(path)
 	if err != nil {
-		return Credentials{}, ErrNotAuthenticated
+		return credentialsFromADC(ctx, client, cfg, oauthProj)
 	}
 	var c cachedToken
 	if json.Unmarshal(raw, &c) != nil || c.AccessToken == "" {
