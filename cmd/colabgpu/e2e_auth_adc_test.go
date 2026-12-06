@@ -72,7 +72,7 @@ func TestE2EADCAutoDetectRefreshAndColabCLIConfig(t *testing.T) {
 
 	cli := buildCLI(t)
 	out, code := cli.run("", "login")
-	if code != 2 || !strings.Contains(out, "gcloud") || !strings.Contains(out, "console.cloud.google.com/projectcreate") {
+	if code != 2 || !strings.Contains(out, "gcloud") || !strings.Contains(out, "console.cloud.google.com/projectcreate") || !strings.Contains(out, "error[E0101]") {
 		t.Fatalf("login setup output = (%d, %q)", code, out)
 	}
 }

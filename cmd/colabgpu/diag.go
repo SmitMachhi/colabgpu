@@ -51,12 +51,18 @@ func diagnoseError(err error, args []string) Diagnostic {
 	if errors.As(err, &ex) && ex.code > 0 {
 		code = ex.code
 	}
+	var noOAuth *auth.NoOAuthConfigError
 	switch {
-	case errors.Is(err, auth.ErrNotAuthenticated) || strings.Contains(low, "not signed in"):
+	case errors.As(err, &noOAuth) || errors.Is(err, auth.ErrNotAuthenticated) || strings.Contains(low, "not signed in"):
+		help := "run `colabgpu login` once and approve OAuth access"
+		nextCmd := "colabgpu login"
+		if noOAuth != nil {
+			help, nextCmd = "install gcloud CLI (Option 1) or save oauth.json (Option 2), then run `colabgpu login`", ""
+		}
 		return Diagnostic{
 			Code: "E0101", Category: "auth_required", ExitCode: 2, Retryable: false,
 			Message: "not signed in to Google Colab", Cause: raw,
-			Help: "run `colabgpu login` once and approve OAuth access", NextCommand: "colabgpu login",
+			Help: help, NextCommand: nextCmd,
 		}
 	case code == 3 || strings.Contains(low, "paid google ai pro"):
 		return Diagnostic{
