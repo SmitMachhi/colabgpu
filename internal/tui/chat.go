@@ -14,7 +14,7 @@ import (
 )
 
 // FormatTPSBar formats a 14-cell color-coded speed bar + tok/s readout.
-func FormatTPSBar(tps float64) string {
+func formatTPSBar(tps float64) string {
 	const width = 14
 	fill := int(math.Round((tps / 60.0) * width))
 	if fill < 1 && tps > 0 {
@@ -36,7 +36,7 @@ func FormatTPSBar(tps float64) string {
 // FormatTPSMeter renders the per-turn speed meter (bar, tok/s, token count, TTFT, total duration).
 func FormatTPSMeter(st infer.StreamStats) string {
 	return fmt.Sprintf("  %s · %d tok · TTFT %.2fs · %.1fs",
-		FormatTPSBar(st.TPS), st.Tokens, st.TTFT.Seconds(), st.Total.Seconds())
+		formatTPSBar(st.TPS), st.Tokens, st.TTFT.Seconds(), st.Total.Seconds())
 }
 
 // ChatLoop reads interactive turns over the authenticated PQC HTTPS endpoint until /quit or EOF.

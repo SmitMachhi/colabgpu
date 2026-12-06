@@ -66,7 +66,7 @@ func formatFitCell(f catalog.ModelFit, gpu string) (badge, text string) {
 }
 
 // FormatBytesGB formats byte sizes cleanly in GB (e.g., 17GB, 5.2GB) or "-" when unknown.
-func FormatBytesGB(n int64) string {
+func formatBytesGB(n int64) string {
 	if n <= 0 {
 		return "-"
 	}
@@ -96,7 +96,7 @@ func FormatCostLine(balance, burnRate float64) string {
 }
 
 // FormatCategoryTabs formats Step 2 category tabs with a sliding active pill and position counter.
-func FormatCategoryTabs(categories []string, active, cursor, total int) string {
+func formatCategoryTabs(categories []string, active, cursor, total int) string {
 	var parts []string
 	for i, c := range categories {
 		if i == active {

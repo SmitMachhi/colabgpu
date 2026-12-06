@@ -49,11 +49,6 @@ func ResolveToken() string {
 	return ""
 }
 
-// SearchGGUF queries live trending Hugging Face GGUF LLMs (or searches a query).
-func SearchGGUF(ctx context.Context, client *http.Client, apiURL, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
-	return SearchCategory(ctx, client, apiURL, "trending", query, eligible, bench, limit)
-}
-
 // SearchCategory queries a live Hugging Face GGUF category, deduplicating forks when browsing.
 func SearchCategory(ctx context.Context, client *http.Client, apiURL, categoryID, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
 	apiURL, client, limit = normalizeArgs(apiURL, client, limit)

@@ -102,7 +102,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	fmt.Fprintf(&b, "  Step 3 of 3 — Ready (TLS 1.3 · %s · ECDSA P-384)\n\n", pqc)
 	fmt.Fprintf(&b, "  Base URL:  %s\n  API Key:   %s\n  CA Cert:   %s\n  Guard:     Auto-stop after 30m idle / 2h max\n", info.BaseURL, info.APIKey, info.CACertPath)
 	if info.LastTPS > 0 {
-		fmt.Fprintf(&b, "  Speed:     %s\n", FormatTPSBar(info.LastTPS))
+		fmt.Fprintf(&b, "  Speed:     %s\n", formatTPSBar(info.LastTPS))
 	}
 	if cost := FormatCostLine(info.Balance, info.BurnRate); cost != "" {
 		fmt.Fprintf(&b, "  Cost:      %s\n", cost)
@@ -145,5 +145,5 @@ func formatModelRow(w io.Writer, ptr, gpu string, f catalog.ModelFit) {
 	if f.Model.Gated {
 		fitText += " \x1b[33m[gated]\x1b[0m"
 	}
-	fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), FormatBytesGB(f.Model.Q4Bytes), fitText)
+	fmt.Fprintf(w, "  %s%s %-34s %6s  %s\n", ptr, badge, truncName(f.Model.ID, 34), formatBytesGB(f.Model.Q4Bytes), fitText)
 }

@@ -16,7 +16,7 @@ import (
 )
 
 // PreferredCurves returns NIST FIPS 203 hybrid PQC key exchange groups first.
-func PreferredCurves() []tls.CurveID {
+func preferredCurves() []tls.CurveID {
 	return []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP384}
 }
 
@@ -48,7 +48,7 @@ func ClientTLSConfig(serverName, extraCAPath string) *tls.Config {
 		RootCAs:          pool,
 		ServerName:       serverName,
 		MinVersion:       tls.VersionTLS13,
-		CurvePreferences: PreferredCurves(),
+		CurvePreferences: preferredCurves(),
 	}
 }
 
@@ -63,7 +63,7 @@ func ClientHTTP(serverName, extraCAPath string, timeout time.Duration) *http.Cli
 func ServerTLSConfig(leaf tls.Certificate) *tls.Config {
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,
-		CurvePreferences: PreferredCurves(),
+		CurvePreferences: preferredCurves(),
 		Certificates:     []tls.Certificate{leaf},
 	}
 }

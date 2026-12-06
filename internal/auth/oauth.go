@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/SmitMachhi/colabllm/internal/pqc"
 )
 
 const (
@@ -63,7 +65,14 @@ func DefaultDir() string {
 }
 
 func DefaultOAuthPath() string { return filepath.Join(DefaultDir(), "oauth.json") }
-func DefaultTokenPath() string { return filepath.Join(DefaultDir(), "token.json") }
+func defaultTokenPath() string { return filepath.Join(DefaultDir(), "token.json") }
+
+// NewHTTPClient returns an HTTPS client honoring HTTP(S)_PROXY, SSL_CERT_FILE, and PQC TLS 1.3.
+func NewHTTPClient(timeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = pqc.ClientTLSConfig("", "")
+	return &http.Client{Timeout: timeout, Transport: tr}
+}
 
 // GetCredentials returns valid bearer credentials from env or token.json, refreshing if expired.
 func GetCredentials(ctx context.Context, cfg Config) (Credentials, error) {
@@ -77,7 +86,7 @@ func GetCredentials(ctx context.Context, cfg Config) (Credentials, error) {
 	}
 	path := cfg.TokenCachePath
 	if path == "" {
-		path = DefaultTokenPath()
+		path = defaultTokenPath()
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

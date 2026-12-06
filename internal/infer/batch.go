@@ -27,15 +27,6 @@ type BatchOut struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// BatchJSONLAuth reads and executes concurrent JSONL batch inference with Bearer apiKey.
-func BatchJSONLAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, in io.Reader, out io.Writer) (float64, error) {
-	items, err := ReadBatchInputs(in)
-	if err != nil {
-		return 0, err
-	}
-	return RunBatchInputs(ctx, client, baseURL, apiKey, model, jobs, items, out), nil
-}
-
 // RunBatchInputs executes pre-parsed BatchIn items across concurrent workers.
 func RunBatchInputs(ctx context.Context, client *http.Client, baseURL, apiKey, model string, jobs int, items []BatchIn, out io.Writer) float64 {
 	if jobs <= 0 {
@@ -93,15 +84,15 @@ func runBatchWorker(ctx context.Context, client *http.Client, baseURL, apiKey, m
 	defer wg.Done()
 	for it := range ch {
 		var buf bytes.Buffer
-		tok, dur, err := ChatStreamAuth(ctx, client, baseURL, apiKey, model, it.Prompt, &buf)
-		res := BatchOut{ID: it.ID, Text: buf.String(), Tokens: tok, MS: dur.Milliseconds()}
+		st, err := ChatStreamStats(ctx, client, baseURL, apiKey, model, it.Prompt, &buf, false)
+		res := BatchOut{ID: it.ID, Text: buf.String(), Tokens: st.Tokens, MS: st.Total.Milliseconds()}
 		if err != nil {
 			res.Error = err.Error()
 		}
 		line, _ := json.Marshal(res)
 		mu.Lock()
-		*totTok += tok
-		*totDur += dur
+		*totTok += st.Tokens
+		*totDur += st.Total
 		_, _ = fmt.Fprintln(out, string(line))
 		mu.Unlock()
 	}

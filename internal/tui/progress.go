@@ -81,9 +81,9 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 		if d.FileTotal > 1 {
 			fileTag = fmt.Sprintf("%s (%d/%d)", truncName(d.File, 28), d.FileIdx, d.FileTotal)
 		}
-		fmt.Fprintf(b, "  %s %.0f%% · %s / %s", FormatBar(d.Done, d.Total, 22), pct, FormatBytesGB(d.Done), FormatBytesGB(d.Total))
+		fmt.Fprintf(b, "  %s %.0f%% · %s / %s", formatBar(d.Done, d.Total, 22), pct, formatBytesGB(d.Done), formatBytesGB(d.Total))
 		if d.BPS > 0 {
-			fmt.Fprintf(b, " · %.0f MB/s · ETA %s", float64(d.BPS)/1e6, FormatETA(d.Done, d.Total, d.BPS))
+			fmt.Fprintf(b, " · %.0f MB/s · ETA %s", float64(d.BPS)/1e6, formatETA(d.Done, d.Total, d.BPS))
 		}
 		fmt.Fprintln(b)
 		if fileTag != "" {
@@ -95,7 +95,7 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 }
 
 // FormatBar renders a Unicode progress bar [██████░░░░░░].
-func FormatBar(done, total int64, width int) string {
+func formatBar(done, total int64, width int) string {
 	if width <= 0 {
 		width = 20
 	}
@@ -110,7 +110,7 @@ func FormatBar(done, total int64, width int) string {
 }
 
 // FormatETA formats remaining transfer time from byte rate, or "--" if unknown.
-func FormatETA(done, total, bps int64) string {
+func formatETA(done, total, bps int64) string {
 	if bps <= 0 || total <= done {
 		return "--"
 	}

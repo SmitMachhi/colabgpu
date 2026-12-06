@@ -87,7 +87,7 @@ func probeRuntimeModels(ctx context.Context, client *http.Client, conn Connectio
 	if rawBase == "" {
 		return nil
 	}
-	if portURL, err := PortProxyURL(rawBase, 8000); err == nil {
+	if portURL, err := portProxyURL(rawBase, 8000); err == nil {
 		if m := fetchServedModels(ctx, client, strings.TrimRight(portURL, "/")+"/v1/models", conn.Token); len(m) > 0 {
 			return m
 		}

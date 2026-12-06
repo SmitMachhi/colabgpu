@@ -60,7 +60,7 @@ func Login(ctx context.Context, cfg Config, out io.Writer) error {
 	}
 	cachePath := cfg.TokenCachePath
 	if cachePath == "" {
-		cachePath = DefaultTokenPath()
+		cachePath = defaultTokenPath()
 	}
 	qp := resolveQuotaProject(cfg.QuotaProject, "", cc.ProjectID)
 	exp := time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)

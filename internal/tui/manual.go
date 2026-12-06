@@ -63,7 +63,7 @@ func writeStep2Chrome(b *bytes.Buffer, sum ComputeSummary, searchLabel, notice s
 	if searchLabel != "" {
 		fmt.Fprintf(b, "  \x1b[36mSearch:\x1b[0m %q  \x1b[2m(%d found · Tab for categories)\x1b[0m\n", searchLabel, total)
 	} else if len(sum.Categories) > 0 {
-		fmt.Fprintf(b, "  %s\n", FormatCategoryTabs(sum.Categories, sum.ActiveCategory, modelCursor, total))
+		fmt.Fprintf(b, "  %s\n", formatCategoryTabs(sum.Categories, sum.ActiveCategory, modelCursor, total))
 	}
 	b.WriteString("  \x1b[2m────────────────────────────────────────────────────────────────\x1b[0m\n")
 	return gpuHdr, gradeGPU

@@ -20,12 +20,6 @@ type StreamStats struct {
 	TPS    float64
 }
 
-// ChatStreamAuth sends one prompt with optional Bearer apiKey and streams SSE chunks to out.
-func ChatStreamAuth(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer) (int, time.Duration, error) {
-	st, err := ChatStreamStats(ctx, client, baseURL, apiKey, model, prompt, out, false)
-	return st.Tokens, st.Total, err
-}
-
 // ChatStreamStats streams one prompt with optional dim reasoning separation and returns TTFT/TPS stats.
 func ChatStreamStats(ctx context.Context, client *http.Client, baseURL, apiKey, model, prompt string, out io.Writer, styled bool) (StreamStats, error) {
 	if client == nil {

@@ -59,7 +59,7 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	info.LocalURL = "https://" + ln.Addr().String()
 	info.BaseURL = info.LocalURL + "/v1"
 	info.APIKey, info.CACertPath, info.PQCGroup = apiKey, caPath, "X25519MLKEM768 (PQC)"
-	SaveSession(stateDir, info)
+	saveSession(stateDir, info)
 
 	var connPtr atomic.Pointer[ConnectionInfo]
 	connPtr.Store(&rt.ConnectionInfo)
@@ -131,7 +131,7 @@ func resolveTargetURL(raw string, subpath bool) (string, error) {
 	if subpath {
 		return strings.TrimRight(strings.TrimSpace(raw), "/") + "/proxy/8000", nil
 	}
-	return PortProxyURL(raw, 8000)
+	return portProxyURL(raw, 8000)
 }
 
 func refreshLoop(ctx context.Context, client *Client, rtName string, subpath bool, ptr *atomic.Pointer[ConnectionInfo]) {
@@ -152,7 +152,7 @@ func refreshLoop(ctx context.Context, client *Client, rtName string, subpath boo
 				continue
 			}
 		}
-		if rt, err := client.GetRuntime(ctx, rtName); err == nil && rt.ConnectionInfo.Token != "" {
+		if rt, err := client.getRuntime(ctx, rtName); err == nil && rt.ConnectionInfo.Token != "" {
 			ci := rt.ConnectionInfo
 			ptr.Store(&ci)
 		}
@@ -175,7 +175,7 @@ func watchDeadlines(ctx context.Context, srv *http.Server, stateDir string, last
 	for {
 		select {
 		case <-ctx.Done():
-			RemoveSession(stateDir)
+			removeSession(stateDir)
 			sctx, c := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = srv.Shutdown(sctx)
 			c()

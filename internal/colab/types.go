@@ -66,7 +66,7 @@ type AccountStatus struct {
 }
 
 // ParseRuntimeSpecs preserves all eligible /v1beta/runtimespecs grouped by variant+accelerator.
-func ParseRuntimeSpecs(raw []byte) (specs []UnlockedSpec, gpus, tpus []string, err error) {
+func parseRuntimeSpecs(raw []byte) (specs []UnlockedSpec, gpus, tpus []string, err error) {
 	var resp struct {
 		RuntimeSpecs []RuntimeSpec `json:"runtimeSpecs"`
 	}
@@ -153,7 +153,7 @@ func addUniqueString(list []string, s string) []string {
 }
 
 // ParseCCUInfo decodes /tun/m/ccu-info JSON after stripping Colab's optional XSSI prefix.
-func ParseCCUInfo(raw []byte) (CCUInfo, error) {
+func parseCCUInfo(raw []byte) (CCUInfo, error) {
 	trimmed := bytes.TrimSpace(raw)
 	trimmed = bytes.TrimPrefix(trimmed, []byte(")]}'\n"))
 	trimmed = bytes.TrimPrefix(trimmed, []byte(")]}'"))
@@ -165,7 +165,7 @@ func ParseCCUInfo(raw []byte) (CCUInfo, error) {
 }
 
 // PortProxyURL rewrites Colab's 8080-* host to expose remotePort cleanly.
-func PortProxyURL(baseURL string, remotePort int) (string, error) {
+func portProxyURL(baseURL string, remotePort int) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(baseURL))
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return "", fmt.Errorf("invalid runtime URL %q", baseURL)

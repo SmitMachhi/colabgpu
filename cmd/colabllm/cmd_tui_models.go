@@ -123,21 +123,15 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 			continue
 		}
 		if !pick.OpenManual {
-			if searchLabel != "" {
-				dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, pick.ModelID)
-				if qm {
-					return "", "", "", false, true, nil
-				}
-				if errMsg != "" {
-					notice = errMsg
-					continue
-				}
-				if !dep {
-					continue
-				}
-				return pick.ModelID, pg, pr, false, false, nil
+			id, pg, pr, backToPick, qm, msg := confirmModelPick(ctx, f, out, sum, pick.ModelID, searchLabel)
+			if qm {
+				return "", "", "", false, true, nil
 			}
-			return pick.ModelID, "", "", false, false, nil
+			if backToPick {
+				notice = msg
+				continue
+			}
+			return id, pg, pr, false, false, nil
 		}
 		id, pg, pr, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
 		if qm {
@@ -150,6 +144,20 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 			customFits, searchLabel, notice = found, qLabel, ""
 		}
 	}
+}
+
+func confirmModelPick(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, modelID, searchLabel string) (id, pg, pr string, retry, quit bool, notice string) {
+	if searchLabel == "" {
+		return modelID, "", "", false, false, ""
+	}
+	dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, modelID)
+	if qm {
+		return "", "", "", false, true, ""
+	}
+	if errMsg != "" || !dep {
+		return "", "", "", true, false, errMsg
+	}
+	return modelID, pg, pr, false, false, ""
 }
 
 func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, seed string) (modelID, gpu, rt string, found []catalog.ModelFit, label string, quit bool) {

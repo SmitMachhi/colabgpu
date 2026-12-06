@@ -14,22 +14,22 @@ import (
 	"github.com/SmitMachhi/colabllm/internal/pqc"
 )
 
-func SessionPath(dir string) string {
+func sessionPath(dir string) string {
 	return filepath.Join(dir, "session.json")
 }
 
-func SaveSession(dir string, info ProxyInfo) {
+func saveSession(dir string, info ProxyInfo) {
 	if dir == "" {
 		return
 	}
 	_ = os.MkdirAll(dir, 0700)
 	if b, err := json.MarshalIndent(info, "", "  "); err == nil {
-		_ = os.WriteFile(SessionPath(dir), b, 0600)
+		_ = os.WriteFile(sessionPath(dir), b, 0600)
 	}
 }
 
 func LoadSession(dir string) (ProxyInfo, bool) {
-	raw, err := os.ReadFile(SessionPath(dir))
+	raw, err := os.ReadFile(sessionPath(dir))
 	if err != nil {
 		return ProxyInfo{}, false
 	}
@@ -40,9 +40,9 @@ func LoadSession(dir string) (ProxyInfo, bool) {
 	return info, true
 }
 
-func RemoveSession(dir string) {
+func removeSession(dir string) {
 	if dir != "" {
-		_ = os.Remove(SessionPath(dir))
+		_ = os.Remove(sessionPath(dir))
 	}
 }
 
@@ -84,7 +84,7 @@ func StopLocalProxy(ctx context.Context, dir string, port int) bool {
 		stopped = resp.StatusCode >= 200 && resp.StatusCode < 300
 		resp.Body.Close()
 	}
-	RemoveSession(dir)
+	removeSession(dir)
 	return stopped
 }
 

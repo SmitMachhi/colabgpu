@@ -51,7 +51,7 @@ func startViaKernel(ctx context.Context, client *http.Client, conn ConnectionInf
 }
 
 func waitReadyAndTail(ctx context.Context, client *http.Client, conn, portConn ConnectionInfo, rport int, poll time.Duration, wantModel string, progress io.Writer, onEvent func(BootEvent)) (bool, error) {
-	portURL, err := PortProxyURL(conn.URL, rport)
+	portURL, err := portProxyURL(conn.URL, rport)
 	if err != nil {
 		return false, err
 	}

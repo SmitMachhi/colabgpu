@@ -1,4 +1,5 @@
 // perf.go computes hardware-calibrated TPS and time-to-first-token estimates for GGUF models.
+// Honest limits: approximates single-request decode/prefill from hardware bandwidth; MoE models without -AxB tags default to dense worst case.
 package catalog
 
 import (

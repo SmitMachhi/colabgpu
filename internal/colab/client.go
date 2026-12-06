@@ -48,7 +48,7 @@ func (c *Client) FetchAccountStatus(ctx context.Context) (AccountStatus, error) 
 	if err := json.Unmarshal(subRaw, &sub); err != nil {
 		return AccountStatus{}, fmt.Errorf("decode subscription: %w", err)
 	}
-	specs, gpus, tpus, err := ParseRuntimeSpecs(specRaw)
+	specs, gpus, tpus, err := parseRuntimeSpecs(specRaw)
 	if err != nil {
 		return AccountStatus{}, err
 	}
@@ -73,7 +73,7 @@ func (c *Client) FetchCCUInfo(ctx context.Context) (*CCUInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := ParseCCUInfo(raw)
+	info, err := parseCCUInfo(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func (c *Client) FetchCCUInfo(ctx context.Context) (*CCUInfo, error) {
 }
 
 // GetRuntime fetches fresh runtime metadata and ConnectionInfo via GET /v1beta/{name}.
-func (c *Client) GetRuntime(ctx context.Context, runtimeName string) (Runtime, error) {
+func (c *Client) getRuntime(ctx context.Context, runtimeName string) (Runtime, error) {
 	raw, err := c.doJSON(ctx, http.MethodGet, "/v1beta/"+strings.TrimPrefix(runtimeName, "/"), nil)
 	if err != nil {
 		return Runtime{}, err

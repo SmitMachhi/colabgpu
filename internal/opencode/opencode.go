@@ -13,7 +13,7 @@ import (
 )
 
 // DefaultConfigPath resolves OpenCode's user config file across Windows/macOS/Linux.
-func DefaultConfigPath() string {
+func defaultConfigPath() string {
 	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
 		return filepath.Join(xdg, "opencode", "opencode.json")
 	}
@@ -24,7 +24,7 @@ func DefaultConfigPath() string {
 // Configure merges a "colabllm" OpenAI-compatible provider into opencode.json (0600).
 func Configure(configPath string, info colab.ProxyInfo) (string, error) {
 	if configPath == "" {
-		configPath = DefaultConfigPath()
+		configPath = defaultConfigPath()
 	}
 	root := make(map[string]any)
 	if raw, err := os.ReadFile(configPath); err != nil {

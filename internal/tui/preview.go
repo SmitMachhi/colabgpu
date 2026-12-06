@@ -78,16 +78,16 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 func writePreviewMetrics(b *bytes.Buffer, est catalog.PerfEstimate) {
 	badge, fitText := formatFitCell(catalog.ModelFit{Model: catalog.Model{Q4Bytes: est.ModelBytes}}, est.TargetGPU)
 	fmt.Fprintf(b, "  Model:       %s\n", truncName(est.ModelID, 56))
-	fmt.Fprintf(b, "  Quant:       %s · %s   %s %s\n", est.Quant, FormatBytesGB(est.ModelBytes), badge, fitText)
+	fmt.Fprintf(b, "  Quant:       %s · %s   %s %s\n", est.Quant, formatBytesGB(est.ModelBytes), badge, fitText)
 	hwNote := ""
 	if est.AutoPicked {
 		hwNote = "  \x1b[2m· auto-selected for best CU fit\x1b[0m"
 	}
 	fmt.Fprintf(b, "  Hardware:    %s (%d GB VRAM)%s\n\n", est.TargetGPU, est.VRAMGB, hwNote)
 	if est.MeasuredTPS > 0 {
-		fmt.Fprintf(b, "  Speed:       %s  \x1b[2m(measured)\x1b[0m\n", FormatTPSBar(est.MeasuredTPS))
+		fmt.Fprintf(b, "  Speed:       %s  \x1b[2m(measured)\x1b[0m\n", formatTPSBar(est.MeasuredTPS))
 	} else if est.EstTPS > 0 {
-		fmt.Fprintf(b, "  Est. Speed:  ~%s  \x1b[2m(approx)\x1b[0m\n", FormatTPSBar(est.EstTPS))
+		fmt.Fprintf(b, "  Est. Speed:  ~%s  \x1b[2m(approx)\x1b[0m\n", formatTPSBar(est.EstTPS))
 	}
 	if est.EstTTFT > 0 {
 		fmt.Fprintf(b, "  First Token: ~%s  \x1b[2m(approx · ~512-tok prompt)\x1b[0m\n", formatTTFT(est.EstTTFT))
