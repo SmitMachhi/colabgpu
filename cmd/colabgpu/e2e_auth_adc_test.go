@@ -104,12 +104,47 @@ func TestE2EGcloudAutoLoginAndProjectSetup(t *testing.T) {
 	}
 	logged, _ := os.ReadFile(logFile)
 	s := string(logged)
-	for _, want := range []string{"auth application-default login --scopes=", "colaboratory.googleapis.com --project demo-proj-7", "set-quota-project demo-proj-7"} {
-		if !strings.Contains(s, want) {
-			t.Fatalf("missing %q in gcloud call log:\n%s", want, s)
-		}
+	if !strings.Contains(s, "auth application-default login --scopes=") || strings.Contains(s, "projects create") || strings.Contains(s, "services enable") {
+		t.Fatalf("unexpected gcloud invocations (should only run ADC login):\n%s", s)
 	}
 	if _, _, disp := auth.InstallGcloudCommand(); disp == "" {
 		t.Fatal("InstallGcloudCommand display empty")
+	}
+
+	var tokenHits, projectsHits, enableHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/token":
+			tokenHits.Add(1)
+			_, _ = io.WriteString(w, `{"access_token":"rest-tok","expires_in":3600}`)
+		case "/v1/projects":
+			projectsHits.Add(1)
+			_, _ = io.WriteString(w, `{"projects":[{"projectId":"my-colab-proj","name":"My Project"}]}`)
+		case "/v1/projects/my-colab-proj/services/colaboratory.googleapis.com:enable":
+			enableHits.Add(1)
+			_, _ = io.WriteString(w, `{"done":true}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	tmp := t.TempDir()
+	adcPath := filepath.Join(tmp, "adc.json")
+	_ = os.WriteFile(adcPath, []byte(`{"type":"authorized_user","client_id":"cid","refresh_token":"rtok","token_uri":"`+srv.URL+`/token"}`), 0600)
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", adcPath)
+	cfg := auth.Config{TokenCachePath: filepath.Join(tmp, "token.json"), CRMBaseURL: srv.URL, ServiceUsageBaseURL: srv.URL, HTTPClient: srv.Client()}
+
+	creds, err := auth.GetCredentials(context.Background(), cfg)
+	if err != nil || creds.AccessToken != "rest-tok" || creds.QuotaProject != "my-colab-proj" {
+		t.Fatalf("GetCredentials REST setup = (%+v, %v)", creds, err)
+	}
+	if tokenHits.Load() != 1 || projectsHits.Load() != 1 || enableHits.Load() != 1 {
+		t.Fatalf("expected 1/1/1 hits, got token=%d projects=%d enable=%d", tokenHits.Load(), projectsHits.Load(), enableHits.Load())
+	}
+	creds2, err := auth.GetCredentials(context.Background(), cfg)
+	if err != nil || creds2.QuotaProject != "my-colab-proj" || tokenHits.Load() != 1 || projectsHits.Load() != 1 {
+		t.Fatalf("second GetCredentials should use cached token.json: (%+v, %v) hits=%d/%d", creds2, err, tokenHits.Load(), projectsHits.Load())
 	}
 }

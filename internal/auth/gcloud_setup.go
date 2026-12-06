@@ -4,8 +4,6 @@ package auth
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -117,57 +115,4 @@ func scanInstallerOutput(r io.Reader, onStage func(string)) []string {
 		}
 	}
 	return tail
-}
-
-func ensureColabProject(ctx context.Context, gcloudBin, explicit string, out io.Writer) (string, error) {
-	proj := strings.TrimSpace(explicit)
-	if proj == "" {
-		var err error
-		if proj, err = pickOrCreateProject(ctx, gcloudBin, out); err != nil {
-			return "", err
-		}
-	}
-	fmt.Fprintf(out, "  Enabling Colab API on %s...\n", proj)
-	for _, args := range [][]string{
-		{"services", "enable", "colaboratory.googleapis.com", "--project", proj},
-		{"auth", "application-default", "set-quota-project", proj},
-	} {
-		c := exec.CommandContext(ctx, gcloudBin, args...)
-		c.Stdout, c.Stderr = out, out
-		if err := c.Run(); err != nil {
-			return "", fmt.Errorf("gcloud %s: %w", args[0], err)
-		}
-	}
-	return proj, nil
-}
-
-func pickOrCreateProject(ctx context.Context, gcloudBin string, out io.Writer) (string, error) {
-	if v := runGcloudValue(ctx, gcloudBin, "config", "get-value", "project"); v != "" && v != "(unset)" {
-		return v, nil
-	}
-	if list := runGcloudValue(ctx, gcloudBin, "projects", "list", "--filter=lifecycleState:ACTIVE", "--format=value(projectId)", "--limit=1"); list != "" {
-		first := strings.TrimSpace(strings.Split(list, "\n")[0])
-		if first != "" {
-			return first, nil
-		}
-	}
-	var b [3]byte
-	_, _ = rand.Read(b[:])
-	proj := "colabgpu-" + hex.EncodeToString(b[:])
-	fmt.Fprintf(out, "  Creating GCP project %s...\n", proj)
-	c := exec.CommandContext(ctx, gcloudBin, "projects", "create", proj, "--name=colabgpu")
-	c.Stdout, c.Stderr = out, out
-	if err := c.Run(); err != nil {
-		return "", fmt.Errorf("create GCP project %s: %w", proj, err)
-	}
-	_ = exec.CommandContext(ctx, gcloudBin, "config", "set", "project", proj).Run()
-	return proj, nil
-}
-
-func runGcloudValue(ctx context.Context, bin string, args ...string) string {
-	raw, err := exec.CommandContext(ctx, bin, args...).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(raw))
 }

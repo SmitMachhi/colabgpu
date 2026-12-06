@@ -53,7 +53,7 @@ func diagnoseError(err error, args []string) Diagnostic {
 	}
 	var noOAuth *auth.NoOAuthConfigError
 	switch {
-	case errors.As(err, &noOAuth) || errors.Is(err, auth.ErrNotAuthenticated) || strings.Contains(low, "not signed in"):
+	case errors.As(err, &noOAuth) || errors.Is(err, auth.ErrNotAuthenticated) || strings.Contains(low, "not signed in") || strings.Contains(low, "gcloud") || strings.Contains(low, "application-default"):
 		help := "run `colabgpu login` once and approve OAuth access"
 		nextCmd := "colabgpu login"
 		if noOAuth != nil {

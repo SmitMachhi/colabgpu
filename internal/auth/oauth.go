@@ -31,11 +31,13 @@ type Credentials struct {
 }
 
 type Config struct {
-	OAuthConfigPath string
-	TokenCachePath  string
-	AccessTokenEnv  string
-	QuotaProject    string
-	HTTPClient      *http.Client
+	OAuthConfigPath     string
+	TokenCachePath      string
+	AccessTokenEnv      string
+	QuotaProject        string
+	CRMBaseURL          string
+	ServiceUsageBaseURL string
+	HTTPClient          *http.Client
 }
 
 type cachedToken struct {

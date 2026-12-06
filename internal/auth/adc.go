@@ -79,6 +79,11 @@ func credentialsFromADC(ctx context.Context, client *http.Client, cfg Config, oa
 		return Credentials{}, fmt.Errorf("refresh gcloud ADC (rerun `colabgpu login --adc`): %w", err)
 	}
 	qp := resolveQuotaProject(cfg.QuotaProject, adc.QuotaProject, oauthProj)
+	if qp == "" {
+		if p, perr := ensureQuotaProjectREST(ctx, client, resp.AccessToken, cfg.CRMBaseURL, cfg.ServiceUsageBaseURL); perr == nil && p != "" {
+			qp = p
+		}
+	}
 	cachePath := cfg.TokenCachePath
 	if cachePath == "" {
 		cachePath = defaultTokenPath()
@@ -89,7 +94,7 @@ func credentialsFromADC(ctx context.Context, client *http.Client, cfg Config, oa
 }
 
 // LoginWithGcloud runs verified Google Cloud SDK browser login with Colab scopes.
-func LoginWithGcloud(ctx context.Context, project string, in io.Reader, out io.Writer) error {
+func LoginWithGcloud(ctx context.Context, _ string, in io.Reader, out io.Writer) error {
 	bin := FindGcloud()
 	if bin == "" {
 		return fmt.Errorf("gcloud CLI not found on PATH")
@@ -99,6 +104,5 @@ func LoginWithGcloud(ctx context.Context, project string, in io.Reader, out io.W
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("gcloud ADC login: %w", err)
 	}
-	_, err := ensureColabProject(ctx, bin, project, out)
-	return err
+	return nil
 }
