@@ -120,7 +120,7 @@ func writeWheelFile(whlPath, ver, platTag, binName string, binData, readmeData [
 func buildMetadata(ver string, readme []byte) []byte {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "Metadata-Version: 2.1\nName: colabgpu\nVersion: %s\n", ver)
-	fmt.Fprintln(&b, "Summary: Turn the Google Colab GPUs you already pay for into a local API for Claude Code, Cursor, and OpenCode.")
+	fmt.Fprintln(&b, "Summary: Run any Hugging Face model on the A100, G4, and H100 GPUs bundled in your Google AI subscription.")
 	fmt.Fprintln(&b, "Home-page: https://github.com/SmitMachhi/colabgpu")
 	fmt.Fprintln(&b, "License: MIT")
 	fmt.Fprintln(&b, "Project-URL: Source, https://github.com/SmitMachhi/colabgpu")
