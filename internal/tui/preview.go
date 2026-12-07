@@ -18,8 +18,6 @@ const (
 	PreviewQuit
 )
 
-var ctxPresets = []int{0, 8192, 32768, 65536, 131072}
-
 // ConfirmModelPreview shows estimated hardware performance and waits for Deploy, Pick GPU, Edit, or Quit.
 func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate) PreviewAction {
 	act, _ := ConfirmModelPreviewChoice(in, out, sum, est, 0)
@@ -28,12 +26,12 @@ func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est ca
 
 // ConfirmModelPreviewChoice runs the pre-deploy Hardware fit preview with selectable context size.
 func ConfirmModelPreviewChoice(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate, ctxLen int) (PreviewAction, int) {
-	cursor, ctxIdx, buf := 0, ctxPresetIndex(ctxLen), make([]byte, 32)
+	cursor, buf := 0, make([]byte, 32)
 	for {
-		RenderModelPreviewCtx(out, sum, est, cursor, ctxPresets[ctxIdx])
+		RenderModelPreviewCtx(out, sum, est, cursor, ctxLen)
 		n, readErr := in.Read(buf)
 		if readErr != nil || n == 0 {
-			return PreviewEditModel, ctxPresets[ctxIdx]
+			return PreviewEditModel, ctxLen
 		}
 		k, _ := DecodeInput(buf[:n])
 		switch k {
@@ -41,31 +39,25 @@ func ConfirmModelPreviewChoice(in io.Reader, out io.Writer, sum ComputeSummary, 
 			cursor = (cursor + 3) % 4
 		case KeyDown:
 			cursor = (cursor + 1) % 4
-		case KeyLeft:
-			if cursor == 2 {
-				ctxIdx = (ctxIdx + len(ctxPresets) - 1) % len(ctxPresets)
-				continue
-			}
-			return PreviewEditModel, ctxPresets[ctxIdx]
-		case KeyRight:
-			if cursor == 2 {
-				ctxIdx = (ctxIdx + 1) % len(ctxPresets)
-			}
 		case KeyEnter:
 			switch cursor {
 			case 0:
-				return PreviewDeploy, ctxPresets[ctxIdx]
+				return PreviewDeploy, ctxLen
 			case 1:
-				return PreviewPickGPU, ctxPresets[ctxIdx]
+				return PreviewPickGPU, ctxLen
 			case 2:
-				ctxIdx = (ctxIdx + 1) % len(ctxPresets)
+				nextCtx, quit := PickContextSize(in, out, est, ctxLen)
+				if quit {
+					return PreviewQuit, ctxLen
+				}
+				ctxLen = nextCtx
 			default:
-				return PreviewEditModel, ctxPresets[ctxIdx]
+				return PreviewEditModel, ctxLen
 			}
-		case KeyEsc:
-			return PreviewEditModel, ctxPresets[ctxIdx]
+		case KeyEsc, KeyLeft:
+			return PreviewEditModel, ctxLen
 		case KeyQuit:
-			return PreviewQuit, ctxPresets[ctxIdx]
+			return PreviewQuit, ctxLen
 		}
 	}
 }
@@ -95,12 +87,12 @@ func RenderModelPreviewCtx(w io.Writer, sum ComputeSummary, est catalog.PerfEsti
 		if i == cursor {
 			ptr = "\x1b[1;36m> \x1b[0m"
 			lbl = "\x1b[1m" + lbl + "\x1b[0m"
-		} else if i != 2 {
+		} else {
 			lbl = "\x1b[2m" + lbl + "\x1b[0m"
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
 	}
-	fmt.Fprint(&b, "\n  \x1b[2mUp/Down · Enter/←/→ context · Esc back\x1b[0m\n")
+	fmt.Fprint(&b, "\n  \x1b[2mUp/Down · Enter · Esc back\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
 
@@ -118,34 +110,9 @@ func previewCardLines(est catalog.PerfEstimate, ctxLen int) []string {
 	return lines
 }
 
-func formatContextCardLine(est catalog.PerfEstimate, ctxLen int) string {
-	if ctxLen <= 0 {
-		return "\x1b[32mAuto (highly recommended)\x1b[0m \x1b[2m· picks largest safe window for VRAM\x1b[0m"
-	}
-	gpuName := catalog.ChipDisplayName(est.TargetGPU)
-	if gpuName == "" {
-		gpuName = "this GPU"
-	}
-	freeKV := float64(est.VRAMGB) - float64(est.ModelBytes)/1e9
-	risky := est.VRAMGB > 0 && ((ctxLen >= 131072 && freeKV < 18) || (ctxLen >= 65536 && freeKV < 8) || (ctxLen >= 32768 && freeKV < 4))
-	if risky {
-		return fmt.Sprintf("\x1b[33m%d tokens · may be too big for %s (won't load if OOM)\x1b[0m", ctxLen, gpuName)
-	}
-	return fmt.Sprintf("\x1b[36m%d tokens\x1b[0m \x1b[2m· fixed cap (too big won't load)\x1b[0m", ctxLen)
-}
-
 func formatContextOption(ctxLen int) string {
 	if ctxLen <= 0 {
-		return "Context: Auto (Recommended)  ◀ ▶"
+		return "Change context size (Auto)"
 	}
-	return fmt.Sprintf("Context: %dK (%d)  ◀ ▶", ctxLen/1024, ctxLen)
-}
-
-func ctxPresetIndex(ctxLen int) int {
-	for i, p := range ctxPresets {
-		if p == ctxLen {
-			return i
-		}
-	}
-	return 0
+	return fmt.Sprintf("Change context size (%dK)", ctxLen/1024)
 }
