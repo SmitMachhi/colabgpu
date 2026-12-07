@@ -78,7 +78,7 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	measured := catalog.EstimatePerf(fit.Model, "auto", eligible, qLbl, qBytes, 42.5)
 	tui.RenderModelPreview(&measuredOut, sum, measured, 0)
 	txt := out.String()
-	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Context:", "Auto (highly recommended)", "won't load", "Context: Auto (Recommended)", "Deploy on L4 now", "Pick a different GPU"} {
+	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Context:", "Auto (highly recommended)", "picks largest safe window", "Context: Auto (Recommended)", "Deploy on L4 now", "Pick a different GPU"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("preview missing %q:\n%s", want, txt)
 		}

@@ -120,7 +120,7 @@ func previewCardLines(est catalog.PerfEstimate, ctxLen int) []string {
 
 func formatContextCardLine(est catalog.PerfEstimate, ctxLen int) string {
 	if ctxLen <= 0 {
-		return "\x1b[32mAuto (highly recommended)\x1b[0m \x1b[2m· fits VRAM, too big won't load\x1b[0m"
+		return "\x1b[32mAuto (highly recommended)\x1b[0m \x1b[2m· picks largest safe window for VRAM\x1b[0m"
 	}
 	gpuName := catalog.ChipDisplayName(est.TargetGPU)
 	if gpuName == "" {
