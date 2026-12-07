@@ -184,5 +184,8 @@ func isCapacityErr(err error) bool {
 		return false
 	}
 	s := strings.ToLower(err.Error())
+	if strings.Contains(s, "quota") || strings.Contains(s, "rate limit") || strings.Contains(s, "too many") {
+		return false
+	}
 	return strings.Contains(s, "resource_exhausted") || strings.Contains(s, "capacity") || strings.Contains(s, "unavailable")
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,17 @@ func TestE2EExecShellInitCLI(t *testing.T) {
 	}
 	if d := diagnoseError(errGPUBusy, []string{"exec", "-g", "T4"}); d.NextCommand != "colabgpu exec -g auto" {
 		t.Fatalf("expected E0201 next_command for exec, got %q", d.NextCommand)
+	}
+	stAuto := colab.AccountStatus{
+		EligibleGPUs: []string{"G4", "H100", "A100", "L4", "T4"},
+		Specs:        []colab.UnlockedSpec{{Accelerator: "G4", Shapes: []string{"SHAPE_STANDARD"}}, {Accelerator: "H100", Shapes: []string{"SHAPE_STANDARD"}}, {Accelerator: "A100", Shapes: []string{"SHAPE_STANDARD"}}, {Accelerator: "L4", Shapes: []string{"SHAPE_STANDARD"}}, {Accelerator: "T4", Shapes: []string{"SHAPE_STANDARD"}}},
+	}
+	_, order, err := buildAttempts("auto", stAuto, 1)
+	if err != nil || strings.Join(order, ",") != "T4,L4,A100,H100,G4" {
+		t.Fatalf("auto exec order = %v (%v), want T4,L4,A100,H100,G4", order, err)
+	}
+	if isCapacityErr(errors.New("quota exceeded")) {
+		t.Fatal("quota exceeded must not be masked as GPU capacity exhaustion")
 	}
 
 	out, code = cli.run("", "shell", "-g", "L4", "--port", "6006", "--dry-run", "--json")

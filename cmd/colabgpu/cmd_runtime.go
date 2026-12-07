@@ -90,7 +90,7 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, opts.runtimeName, opts.gpuMode)
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
 	if !reused {
-		rt, gpu, shape, err = provisionWithFallback(ctx, cl, opts.gpuMode, st, 0, errOut, nil)
+		rt, gpu, shape, err = provisionWithFallback(ctx, cl, opts.gpuMode, st, 1, errOut, nil)
 		if err != nil {
 			return computeRuntime{}, exitError{code: 4, err: err}
 		}
