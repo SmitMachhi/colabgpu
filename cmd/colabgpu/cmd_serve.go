@@ -95,7 +95,7 @@ func printPiNotes(w io.Writer, info colab.ProxyInfo, piPath string) {
 		line += " (" + trustNote + ")"
 	}
 	fmt.Fprintln(w, line)
-	fmt.Fprintf(w, "  Run:      pi --provider colabgpu --model %s\n", piagent.BaseModelID(info.Model))
+	fmt.Fprintf(w, "  Run:      %s\n", piagent.RunCommand(info.Model))
 	if !piagent.HasPi() {
 		fmt.Fprintf(w, "  Install pi: %s\n", piagent.InstallCommand())
 	}

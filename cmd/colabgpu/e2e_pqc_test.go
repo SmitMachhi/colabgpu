@@ -247,7 +247,7 @@ func TestE2EPiAgentConfigPropsTrustAndLaunch(t *testing.T) {
 		t.Fatal("second PersistShellProfile must be idempotent")
 	}
 	cmd := piagent.BuildPiCmd("pi", info)
-	wantArgs := []string{"pi", "--provider", "colabgpu", "--model", "unsloth/Qwen4-35B-A3B-GGUF"}
+	wantArgs := []string{"pi", "--no-extensions", "--no-skills", "--no-prompt-templates", "--provider", "colabgpu", "--model", "unsloth/Qwen4-35B-A3B-GGUF"}
 	if !reflect.DeepEqual(cmd.Args, wantArgs) {
 		t.Fatalf("BuildPiCmd Args = %v, want %v", cmd.Args, wantArgs)
 	}

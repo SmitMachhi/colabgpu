@@ -139,9 +139,14 @@ func PersistShellProfile(rcPath, caPath string) (bool, string) {
 	return true, "CA added to " + filepath.Base(rcPath)
 }
 
-// BuildPiCmd constructs a direct pi launch command with NODE_EXTRA_CA_CERTS and colabgpu model flags.
+// RunCommand formats the clean vanilla pi command wired to colabgpu's PQC provider.
+func RunCommand(model string) string {
+	return "pi --no-extensions --no-skills --no-prompt-templates --provider colabgpu --model " + BaseModelID(model)
+}
+
+// BuildPiCmd constructs a vanilla pi launch command with NODE_EXTRA_CA_CERTS and colabgpu flags.
 func BuildPiCmd(bin string, info colab.ProxyInfo) *exec.Cmd {
-	cmd := exec.Command(bin, "--provider", "colabgpu", "--model", BaseModelID(info.Model))
+	cmd := exec.Command(bin, "--no-extensions", "--no-skills", "--no-prompt-templates", "--provider", "colabgpu", "--model", BaseModelID(info.Model))
 	if ca := strings.TrimSpace(info.CACertPath); ca != "" {
 		cmd.Env = withEnv(os.Environ(), "NODE_EXTRA_CA_CERTS", ca)
 	}
