@@ -42,27 +42,35 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	}
 
 	est := catalog.EstimatePerf(fit.Model, "auto", eligible, qLbl, qBytes, 0)
-	if !est.AutoPicked || est.TargetGPU != "L4" || est.FitGrade != "good" || est.EstTPS < 12 || est.EstTPS > 25 || est.EstTTFT < 0.2 || est.EstTTFT > 1.5 {
-		t.Fatalf("unexpected L4 dense estimate: %+v", est)
+	if !est.AutoPicked || est.TargetGPU != "L4" || est.FitGrade != "good" {
+		t.Fatalf("unexpected L4 hardware fit: %+v", est)
 	}
 	moe := catalog.EstimatePerf(catalog.Model{ID: "unsloth/Qwen4-35B-A3B-GGUF", Params: 35_000_000_000, Q4Bytes: 32_000_000_000}, "auto", eligible, "Q4_K_M", 32_000_000_000, 0)
-	if moe.TargetGPU != "A100" || moe.EstTPS < 80 {
-		t.Fatalf("MoE A100 estimate too low or wrong GPU: %+v", moe)
+	if moe.TargetGPU != "A100" {
+		t.Fatalf("MoE A100 fit wrong GPU: %+v", moe)
 	}
 	off := catalog.EstimatePerf(fit.Model, "T4", eligible, "Q4_K_M", 22_000_000_000, 0)
-	if off.FitGrade != "ok" || off.EstTPS >= est.EstTPS || off.EstTTFT <= est.EstTTFT {
-		t.Fatalf("T4 offload estimate invalid (%+v vs L4 %+v)", off, est)
+	if off.FitGrade != "ok" {
+		t.Fatalf("T4 offload fit invalid (%+v)", off)
 	}
 
-	var out, offOut, step3 bytes.Buffer
+	var out, offOut, measuredOut, step3 bytes.Buffer
 	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: eligible}
 	tui.RenderModelPreview(&out, sum, est, 0)
 	tui.RenderModelPreview(&offOut, sum, off, 0)
+	measured := catalog.EstimatePerf(fit.Model, "auto", eligible, qLbl, qBytes, 42.5)
+	tui.RenderModelPreview(&measuredOut, sum, measured, 0)
 	txt := out.String()
-	for _, want := range []string{"╭─", "╰─", "Performance preview", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Est. Speed:", "First Token:", "Deploy on L4 now", "Pick a different GPU"} {
+	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Deploy on L4 now", "Pick a different GPU"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("preview missing %q:\n%s", want, txt)
 		}
+	}
+	if strings.Contains(txt, "Est. Speed:") || strings.Contains(txt, "First Token:") {
+		t.Fatalf("preview must not show hardcoded speed/TTFT guesses:\n%s", txt)
+	}
+	if !strings.Contains(measuredOut.String(), "Speed:") || !strings.Contains(measuredOut.String(), "(measured)") {
+		t.Fatalf("measured preview missing Speed/(measured):\n%s", measuredOut.String())
 	}
 	if !strings.Contains(offOut.String(), "CPU spill") || strings.Contains(txt, "\x1b[2J") {
 		t.Fatalf("offload preview or ESC[2J check failed:\n%s", offOut.String())

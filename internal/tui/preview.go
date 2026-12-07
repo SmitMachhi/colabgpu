@@ -1,4 +1,4 @@
-// preview.go renders the pre-deploy TPS, TTFT, quant, and hardware fit preview screen.
+// preview.go renders the pre-deploy quant, VRAM, and live-measured speed hardware fit screen.
 package tui
 
 import (
@@ -58,7 +58,7 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 	if est.AutoPicked && est.TargetGPU != "" {
 		gpuHdr = fmt.Sprintf("Auto -> %s (%d GB)", est.TargetGPU, est.VRAMGB)
 	}
-	writeCardBox(&b, gpuHdr+" · Performance preview", previewCardLines(est))
+	writeCardBox(&b, gpuHdr+" · Hardware fit", previewCardLines(est))
 	b.WriteByte('\n')
 	deployLbl := "Deploy now"
 	if est.TargetGPU != "" {
@@ -84,18 +84,6 @@ func previewCardLines(est catalog.PerfEstimate) []string {
 	}
 	if est.MeasuredTPS > 0 {
 		lines = append(lines, "Speed:       "+formatTPSBar(est.MeasuredTPS)+"  \x1b[2m(measured)\x1b[0m")
-	} else if est.EstTPS > 0 {
-		lines = append(lines, "Est. Speed:  ~"+formatTPSBar(est.EstTPS))
-	}
-	if est.EstTTFT > 0 {
-		lines = append(lines, fmt.Sprintf("First Token: ~%s  \x1b[2m(512-tok prompt)\x1b[0m", formatTTFT(est.EstTTFT)))
 	}
 	return lines
-}
-
-func formatTTFT(sec float64) string {
-	if sec < 1.0 {
-		return fmt.Sprintf("%d ms", int(sec*1000))
-	}
-	return fmt.Sprintf("%.1fs", sec)
 }

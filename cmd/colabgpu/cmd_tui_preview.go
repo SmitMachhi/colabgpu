@@ -63,7 +63,7 @@ func fetchPreviewEstimate(ctx context.Context, out io.Writer, sum tui.ComputeSum
 		est := catalog.EstimatePerf(fit.Model, sum.SelectedGPU, sum.EligibleGPUs, qLabel, qBytes, bench[fit.Model.ID+"@"+targetGPU])
 		ch <- previewResult{est: est}
 	}()
-	return waitWithSpinner(out, "Analyzing hardware fit", "Fetching GGUF quants & estimating speed for "+rawModel+"...", ch)
+	return waitWithSpinner(out, "Analyzing hardware fit", "Fetching GGUF quants for "+rawModel+"...", ch)
 }
 
 func cloneWithBench(src []catalog.ModelFit, sum tui.ComputeSummary) []catalog.ModelFit {
