@@ -80,6 +80,9 @@ func verifyWheelZip(t *testing.T, whlPath, binName string) {
 	entries := map[string][]byte{}
 	var hasExec bool
 	for _, f := range zr.File {
+		if f.Flags&0x8 != 0 {
+			t.Fatalf("wheel entry %s sets ZIP data descriptor bit", f.Name)
+		}
 		rc, err := f.Open()
 		if err != nil {
 			t.Fatal(err)
@@ -105,7 +108,11 @@ func verifyWheelZip(t *testing.T, whlPath, binName string) {
 	if !strings.Contains(whlMeta, "Root-Is-Purelib: false") {
 		t.Fatalf("bad WHEEL:\n%s", whlMeta)
 	}
-	rec := string(entries["colabgpu-0.2.0.dist-info/RECORD"])
+	verifyWheelRecord(t, entries, string(entries["colabgpu-0.2.0.dist-info/RECORD"]))
+}
+
+func verifyWheelRecord(t *testing.T, entries map[string][]byte, rec string) {
+	t.Helper()
 	for _, line := range strings.Split(strings.TrimSpace(rec), "\n") {
 		parts := strings.Split(line, ",")
 		if len(parts) != 3 || parts[1] == "" {

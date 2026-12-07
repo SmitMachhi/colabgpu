@@ -4,10 +4,12 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"crypto/sha256"
 	"encoding/base64"
 	"flag"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,14 +146,43 @@ func buildWheelMeta(platTag string) []byte {
 	return b.Bytes()
 }
 
+func compressDeflate(data []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	fw, err := flate.NewWriter(&buf, flate.DefaultCompression)
+	if err != nil {
+		return nil, fmt.Errorf("create deflate writer: %w", err)
+	}
+	if _, err := fw.Write(data); err != nil {
+		return nil, fmt.Errorf("deflate write: %w", err)
+	}
+	if err := fw.Close(); err != nil {
+		return nil, fmt.Errorf("deflate close: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
 func writeEntry(zw *zip.Writer, records *[]string, name string, data []byte, mode os.FileMode) error {
-	hdr := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: wheelTime}
+	comp, err := compressDeflate(data)
+	if err != nil {
+		return fmt.Errorf("compress zip entry %s: %w", name, err)
+	}
+	hdr := &zip.FileHeader{
+		Name:               name,
+		Method:             zip.Deflate,
+		CreatorVersion:     20,
+		ReaderVersion:      20,
+		CRC32:              crc32.ChecksumIEEE(data),
+		CompressedSize64:   uint64(len(comp)),
+		UncompressedSize64: uint64(len(data)),
+	}
+	hdr.SetModTime(wheelTime)
 	hdr.SetMode(mode)
-	w, err := zw.CreateHeader(hdr)
+	// Use CreateRaw with pre-compressed sizes so archive/zip omits streaming data descriptors rejected by PyPI.
+	w, err := zw.CreateRaw(hdr)
 	if err != nil {
 		return fmt.Errorf("create zip entry %s: %w", name, err)
 	}
-	if _, err := w.Write(data); err != nil {
+	if _, err := w.Write(comp); err != nil {
 		return fmt.Errorf("write zip entry %s: %w", name, err)
 	}
 	if records != nil {
