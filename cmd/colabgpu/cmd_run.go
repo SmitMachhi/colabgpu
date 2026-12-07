@@ -38,8 +38,9 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	serve := fs.Bool("serve", false, "Deploy PQC HTTPS API and stay running")
 	keep := fs.Bool("keep", false, "Keep Colab GPU warm after exiting")
 	wait := fs.Bool("wait", false, "Retry every 30s when Colab GPUs are at capacity")
+	piFlag := fs.Bool("pi", false, "Configure pi agent provider")
 	oc := fs.Bool("opencode", false, "Configure OpenCode provider")
-	connect := fs.String("connect", "", "Tools to configure: opencode, codex, cursor, claude, detected, all")
+	connect := fs.String("connect", "", "Tools to configure: pi, opencode, codex, cursor, claude, detected, all")
 	jsonMode := fs.Bool("json", false, "JSON output / JSONL batch")
 	dryRun := fs.Bool("dry-run", false, "Print resolved boot plan")
 	if err := fs.Parse(reorderFlags(args, vFlags)); err != nil {
@@ -54,7 +55,7 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 		if model == "" {
 			return errors.New("usage: colabgpu <hf-repo> --serve")
 		}
-		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, connect: resolveConnectFlag(*connect, *oc), port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc, keepWarm: *keep, wait: *wait}, out)
+		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, connect: resolveConnectFlag(*connect, *piFlag, *oc), port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc, keepWarm: *keep, wait: *wait}, out)
 	}
 	prompt := strings.TrimSpace(strings.Join(pos, " "))
 	if *dryRun {
@@ -71,7 +72,7 @@ func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) er
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{"dry_run": true, "model": model, "remote_model": rModel, "gpu_mode": gpuMode, "runner": "llama.cpp", "port": port, "boot_cmd": bootCmd})
 	}
-	fmt.Fprintf(out, "[DRY RUN] model=%s\n  GPU: %s\n  Endpoint: https://127.0.0.1:%d/v1 (TLS 1.3 X25519MLKEM768)\n  Runner: llama.cpp (32768 ctx)\n", model, gpuMode, port)
+	fmt.Fprintf(out, "[DRY RUN] model=%s\n  GPU: %s\n  Endpoint: https://127.0.0.1:%d/v1 (TLS 1.3 X25519MLKEM768)\n  Runner: llama.cpp (131072 ctx)\n", model, gpuMode, port)
 	return nil
 }
 

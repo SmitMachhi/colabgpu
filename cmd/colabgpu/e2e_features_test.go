@@ -203,7 +203,7 @@ func TestE2EAgentHarnessConfigs(t *testing.T) {
 	}
 	info := colab.ProxyInfo{Model: "unsloth/Qwen3.8-27B-GGUF", GPU: "G4", BaseURL: "https://127.0.0.1:18100/v1", APIKey: "sk-colabgpu-abc", CACertPath: "/tmp/ca.pem"}
 	res, err := harness.Configure("all", info)
-	if err != nil || len(res) != 4 {
+	if err != nil || len(res) != 5 {
 		t.Fatalf("Configure(all) = (%+v, %v)", res, err)
 	}
 	if _, err := harness.Configure("all", info); err != nil {
@@ -214,6 +214,7 @@ func TestE2EAgentHarnessConfigs(t *testing.T) {
 		t.Fatalf("unexpected codex config.toml:\n%s", rawCodex)
 	}
 	for _, p := range []string{
+		filepath.Join(home, ".pi", "agent", "models.json"),
 		filepath.Join(home, ".cursor", "colabgpu.json"),
 		filepath.Join(home, ".claude", "colabgpu.env"),
 		filepath.Join(home, ".config", "opencode", "opencode.json"),

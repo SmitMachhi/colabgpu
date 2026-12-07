@@ -8,14 +8,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
-	"github.com/SmitMachhi/colabgpu/internal/harness"
-	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
@@ -52,17 +50,24 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 	}
 
 	c := pqc.ClientHTTP("127.0.0.1", h.info.CACertPath, 15*time.Minute)
-	envCmd := opencode.CAEnvCommand(h.info.CACertPath)
-	onOC := func() string {
-		res, cerr := harness.Configure("detected", h.info)
+	envCmd := piagent.CAEnvCommand(h.info.CACertPath)
+	onPi := func() string {
+		if h.info.ContextSize == 0 {
+			h.info.ContextSize = piagent.ProbeContextSize(sessCtx, c, h.info.LocalURL, h.info.APIKey)
+		}
+		path, cerr := piagent.Configure("", h.info)
 		if cerr != nil {
 			return "error: " + cerr.Error()
 		}
-		var names []string
-		for _, r := range res {
-			names = append(names, r.Tool+" ("+r.Path+")")
+		_, trustNote := piagent.PersistCATrust(h.info.CACertPath)
+		if piagent.HasPi() {
+			return "launch:pi"
 		}
-		return strings.Join(names, ", ")
+		note := "pi (" + path + ")"
+		if trustNote != "" {
+			note += " · " + trustNote
+		}
+		return note
 	}
 	onTPS := func(tps float64) {
 		h.info.LastTPS = tps
@@ -72,12 +77,16 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 		}
 		catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
 	}
-	return runDeployedMenu(sessCtx, f, out, stopScreen, c, h, envCmd, onOC, onTPS)
+	return runDeployedMenu(sessCtx, f, out, stopScreen, c, h, envCmd, onPi, onTPS)
 }
 
 func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), c *http.Client, h runtimeHandles, envCmd string, onOC func() string, onTPS func(float64)) error {
 	for {
 		switch tui.WaitDeployedAction(f, out, h.info, envCmd, onOC) {
+		case tui.ActionPi:
+			if perr := piagent.LaunchPi(h.info, f, out, os.Stderr); perr != nil {
+				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
+			}
 		case tui.ActionSwitch:
 			h.detachFn()
 			if s, serr := tui.BeginScreen(f, out); serr == nil {

@@ -30,7 +30,8 @@ func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
 	idle := fs.Duration("idle", 15*time.Minute, "Idle time before deleting GPU back to 0 CU/hr")
 	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
-	connect := fs.String("connect", "", "Tools to configure: opencode, codex, cursor, claude, detected, all")
+	connect := fs.String("connect", "", "Tools to configure: pi, opencode, codex, cursor, claude, detected, all")
+	piFlag := fs.Bool("pi", false, "Configure pi agent provider")
 	oc := fs.Bool("opencode", false, "Configure OpenCode provider")
 	jsonMode := fs.Bool("json", false, "Emit JSON startup record")
 	if err := fs.Parse(reorderFlags(args, vFlags)); err != nil {
@@ -43,7 +44,7 @@ func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), *port); ok {
 		return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", *port, warm.Model, warm.GPU)
 	}
-	opts := upOptions{model: model, gpuMode: firstNonEmpty(*gpuLong, *gpu), oauthPath: *oauthPath, project: *project, port: *port, idle: *idle, connect: resolveConnectFlag(*connect, *oc), jsonOut: *jsonMode}
+	opts := upOptions{model: model, gpuMode: firstNonEmpty(*gpuLong, *gpu), oauthPath: *oauthPath, project: *project, port: *port, idle: *idle, connect: resolveConnectFlag(*connect, *piFlag, *oc), jsonOut: *jsonMode}
 	return runLazyDaemon(ctx, opts, out)
 }
 

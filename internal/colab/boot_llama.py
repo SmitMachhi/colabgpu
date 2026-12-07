@@ -151,7 +151,8 @@ def is_runnable_gguf(path):
 def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_bytes, env):
     emit("load", detail="Loading model weights into GPU...")
     base = [srv, "-m", model_path, "--alias", repo, "--host", "127.0.0.1", "--port", str(port), "--jinja"]
-    profiles = [["-ngl", "999", "-c", str(ctx_len)], ["-ngl", "999", "-c", "8192"], ["-ngl", "999", "-c", "4096"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "4096"], ["-ngl", "0", "-c", "4096"]]
+    kv = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
+    profiles = [["-ngl", "999", "-c", str(ctx_len)] + kv, ["-ngl", "999", "-c", "65536"] + kv, ["-ngl", "999", "-c", "32768"] + kv, ["-ngl", "999", "-c", "8192"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", str(ctx_len)] + kv, ["-ngl", "999", "--cpu-moe", "-c", "65536"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "32768"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "8192"], ["-ngl", "0", "-c", "4096"]]
     rc, tail, bad_file = 1, collections.deque(maxlen=40), False
     for idx, extra in enumerate(profiles):
         if idx > 0:
@@ -164,7 +165,7 @@ def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_by
             tail.append(line.rstrip())
         rc = proc.wait()
         txt = "\n".join(tail).lower()
-        bad_file = rc != 0 and (time.monotonic() - t0) < 15 and "unknown model architecture" not in txt and ("key not found in model" in txt or "failed to load model" in txt)
+        bad_file = rc != 0 and (time.monotonic() - t0) < 15 and "unknown model architecture" not in txt and "out of memory" not in txt and "alloc" not in txt and ("key not found in model" in txt or "failed to load model" in txt)
         if rc == 0 or bad_file or (time.monotonic() - t0) >= 90:
             break
     return rc, tail, bad_file

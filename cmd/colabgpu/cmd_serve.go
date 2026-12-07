@@ -10,17 +10,22 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/harness"
-	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
+	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
-func resolveConnectFlag(connect string, oc bool) string {
+func resolveConnectFlag(connect string, pi, oc bool) string {
 	if s := strings.TrimSpace(connect); s != "" {
 		return s
+	}
+	if pi {
+		return "pi"
 	}
 	if oc {
 		return "opencode"
@@ -72,6 +77,10 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON bool, connectSpec string) error {
 	var tools []harness.Result
 	if connectSpec != "" {
+		if info.ContextSize == 0 && info.LocalURL != "" && info.CACertPath != "" {
+			c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 5*time.Second)
+			info.ContextSize = piagent.ProbeContextSize(context.Background(), c, info.LocalURL, info.APIKey)
+		}
 		var err error
 		if tools, err = harness.Configure(connectSpec, info); err != nil {
 			return err
@@ -85,12 +94,30 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON bool, connectSpec
 	if cost := tui.FormatCostLine(info.Balance, info.BurnRate); cost != "" {
 		fmt.Fprintf(w, "  Cost:     %s\n", cost)
 	}
-	for _, r := range tools {
-		fmt.Fprintf(w, "  Tool %-8s %s\n", r.Tool+":", r.Path)
-	}
-	if len(tools) > 0 {
-		fmt.Fprintf(w, "  Trust CA: %s\n", opencode.CAEnvCommand(info.CACertPath))
-	}
+	printToolNotes(w, info, tools)
 	fmt.Fprintln(w, "  (Ctrl+C or `colabgpu stop` to free GPU)")
 	return nil
+}
+
+func printToolNotes(w io.Writer, info colab.ProxyInfo, tools []harness.Result) {
+	if len(tools) == 0 {
+		return
+	}
+	needsCA, hasPi := false, false
+	for _, r := range tools {
+		fmt.Fprintf(w, "  Tool %-8s %s\n", r.Tool+":", r.Path)
+		needsCA = needsCA || r.Tool == "pi" || r.Tool == "opencode" || r.Tool == "claude"
+		hasPi = hasPi || r.Tool == "pi"
+	}
+	if needsCA {
+		_, trustNote := piagent.PersistCATrust(info.CACertPath)
+		line := "  Trust CA: " + piagent.CAEnvCommand(info.CACertPath)
+		if trustNote != "" {
+			line += " (" + trustNote + ")"
+		}
+		fmt.Fprintln(w, line)
+	}
+	if hasPi {
+		fmt.Fprintf(w, "  Run:      pi --provider colabgpu --model %s\n", piagent.BaseModelID(info.Model))
+	}
 }

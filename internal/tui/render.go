@@ -119,9 +119,10 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), info.GPU), lines)
 	b.WriteByte('\n')
 	if openCodeNote != "" {
-		fmt.Fprintf(&b, "  Connected: %s\n  Trust CA:  %s\n  Run: opencode -> /models -> colabgpu\n\n", openCodeNote, envCmd)
+		modelID, _, _ := strings.Cut(strings.TrimSpace(info.Model), ":")
+		fmt.Fprintf(&b, "  Connected: %s\n  Trust CA:  %s\n  Run: pi --provider colabgpu --model %s\n\n", openCodeNote, envCmd, modelID)
 	}
-	opts := []string{"Connect coding tools (OpenCode / Codex / Cursor / Claude)", "Chat right here", "Switch model on this GPU", "Close app & keep GPU warm", "Stop & delete GPU"}
+	opts := []string{"Connect & launch pi agent", "Chat right here", "Switch model on this GPU", "Close app & keep GPU warm", "Stop & delete GPU"}
 	for i, lbl := range opts {
 		ptr := "  "
 		if i == cursor {

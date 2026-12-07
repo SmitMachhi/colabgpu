@@ -11,6 +11,7 @@ import (
 
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
 )
 
 type Result struct {
@@ -30,6 +31,9 @@ func Configure(spec string, info colab.ProxyInfo) ([]Result, error) {
 	for _, t := range targets {
 		var r Result
 		switch t {
+		case "pi":
+			p, e := piagent.Configure("", info)
+			err, r = e, Result{Tool: "pi", Path: p, EnvHint: piagent.CAEnvCommand(info.CACertPath)}
 		case "opencode":
 			p, e := opencode.Configure("", info)
 			err, r = e, Result{Tool: "opencode", Path: p, EnvHint: opencode.CAEnvCommand(info.CACertPath)}
@@ -40,7 +44,7 @@ func Configure(spec string, info colab.ProxyInfo) ([]Result, error) {
 		case "claude":
 			r, err = configureClaude(home, info)
 		default:
-			return out, fmt.Errorf("unknown harness target %q (use opencode, codex, cursor, claude, detected, or all)", t)
+			return out, fmt.Errorf("unknown harness target %q (use pi, opencode, codex, cursor, claude, detected, or all)", t)
 		}
 		if err != nil {
 			return out, err
@@ -53,7 +57,11 @@ func Configure(spec string, info colab.ProxyInfo) ([]Result, error) {
 func expandTargets(spec, home string) []string {
 	s := strings.ToLower(strings.TrimSpace(spec))
 	if s == "" || s == "detected" {
-		list := []string{"opencode"}
+		var list []string
+		if st, err := os.Stat(filepath.Join(home, ".pi")); (err == nil && st.IsDir()) || piagent.HasPi() {
+			list = append(list, "pi")
+		}
+		list = append(list, "opencode")
 		for _, pair := range [][2]string{{".codex", "codex"}, {".cursor", "cursor"}, {".claude", "claude"}} {
 			if st, err := os.Stat(filepath.Join(home, pair[0])); err == nil && st.IsDir() {
 				list = append(list, pair[1])
@@ -62,7 +70,7 @@ func expandTargets(spec, home string) []string {
 		return list
 	}
 	if s == "all" {
-		return []string{"opencode", "codex", "cursor", "claude"}
+		return []string{"pi", "opencode", "codex", "cursor", "claude"}
 	}
 	seen := map[string]bool{}
 	var out []string

@@ -97,6 +97,7 @@ type DeployedAction int
 
 const (
 	ActionChat DeployedAction = iota
+	ActionPi
 	ActionSwitch
 	ActionDetach
 	ActionStop
@@ -127,6 +128,9 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 			switch cursor {
 			case 0:
 				note = onOpenCode()
+				if note == "launch:pi" {
+					return ActionPi
+				}
 			case 1:
 				return ActionChat
 			case 2:

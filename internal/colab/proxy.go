@@ -27,6 +27,7 @@ type ProxyInfo struct {
 	APIKey          string    `json:"api_key,omitempty"`
 	CACertPath      string    `json:"ca_cert_path,omitempty"`
 	PQCGroup        string    `json:"pqc_group,omitempty"`
+	ContextSize     int       `json:"context_size,omitempty"`
 	UseSubpathProxy bool      `json:"use_subpath_proxy,omitempty"`
 	RemotePort      int       `json:"remote_port,omitempty"`
 	LastTPS         float64   `json:"last_tps,omitempty"`

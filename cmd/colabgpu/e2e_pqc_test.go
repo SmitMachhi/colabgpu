@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
@@ -172,6 +174,91 @@ func TestE2ECapacityAndGPUOrder(t *testing.T) {
 	}
 	if n := strings.Count(prog.String(), "trying next option"); n != 1 {
 		t.Fatalf("trying next option count = %d (want 1); output:\n%s", n, prog.String())
+	}
+}
+
+func TestE2EPiAgentConfigPropsTrustAndLaunch(t *testing.T) {
+	propsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/props" || r.Header.Get("Authorization") != "Bearer sk-pi" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, `{"default_generation_settings":{"n_ctx":65536}}`)
+	}))
+	defer propsSrv.Close()
+
+	if got := piagent.ProbeContextSize(context.Background(), propsSrv.Client(), propsSrv.URL, "sk-pi"); got != 65536 {
+		t.Fatalf("ProbeContextSize = %d, want 65536", got)
+	}
+
+	tmp := t.TempDir()
+	modelsPath := filepath.Join(tmp, "models.json")
+	_ = os.WriteFile(modelsPath, []byte(`{"providers":{"existing":{"baseUrl":"http://x"}}}`), 0600)
+	info := colab.ProxyInfo{
+		Model: "unsloth/Qwen4-35B-A3B-GGUF:Q4_K_M", GPU: "L4",
+		BaseURL: "https://127.0.0.1:18100/v1", APIKey: "sk-pi",
+		CACertPath: filepath.Join(tmp, "ca.pem"), ContextSize: 65536,
+	}
+	if _, err := piagent.Configure(modelsPath, info); err != nil {
+		t.Fatalf("piagent.Configure valid: %v", err)
+	}
+	raw, _ := os.ReadFile(modelsPath)
+	var doc struct {
+		Providers map[string]struct {
+			BaseURL string         `json:"baseUrl"`
+			API     string         `json:"api"`
+			Compat  map[string]any `json:"compat"`
+			Models  []struct {
+				ID            string `json:"id"`
+				ContextWindow int    `json:"contextWindow"`
+				MaxTokens     int    `json:"maxTokens"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("decode models.json: %v", err)
+	}
+	cg := doc.Providers["colabgpu"]
+	if _, ok := doc.Providers["existing"]; !ok || cg.API != "openai-completions" || len(cg.Models) != 1 || cg.Models[0].ID != "unsloth/Qwen4-35B-A3B-GGUF" || cg.Models[0].ContextWindow != 65536 || cg.Models[0].MaxTokens != 16384 {
+		t.Fatalf("unexpected pi models.json: %+v", doc)
+	}
+
+	noCtxPath := filepath.Join(tmp, "noctx.json")
+	infoZero := info
+	infoZero.ContextSize = 0
+	if _, err := piagent.Configure(noCtxPath, infoZero); err != nil {
+		t.Fatalf("piagent.Configure zero ctx: %v", err)
+	}
+	if b, _ := os.ReadFile(noCtxPath); strings.Contains(string(b), "contextWindow") {
+		t.Fatalf("zero ContextSize should omit contextWindow: %s", b)
+	}
+
+	bad := filepath.Join(tmp, "bad.json")
+	_ = os.WriteFile(bad, []byte(`{bad`), 0600)
+	if _, err := piagent.Configure(bad, info); err == nil {
+		t.Fatal("piagent.Configure must refuse invalid JSON")
+	}
+
+	rc := filepath.Join(tmp, ".zshrc")
+	if ok, _ := piagent.PersistShellProfile(rc, info.CACertPath); !ok {
+		t.Fatal("first PersistShellProfile should append")
+	}
+	if ok, _ := piagent.PersistShellProfile(rc, info.CACertPath); ok {
+		t.Fatal("second PersistShellProfile must be idempotent")
+	}
+	cmd := piagent.BuildPiCmd("pi", info)
+	wantArgs := []string{"pi", "--provider", "colabgpu", "--model", "unsloth/Qwen4-35B-A3B-GGUF"}
+	if !reflect.DeepEqual(cmd.Args, wantArgs) {
+		t.Fatalf("BuildPiCmd Args = %v, want %v", cmd.Args, wantArgs)
+	}
+	foundEnv := false
+	for _, e := range cmd.Env {
+		if e == "NODE_EXTRA_CA_CERTS="+info.CACertPath {
+			foundEnv = true
+		}
+	}
+	if !foundEnv {
+		t.Fatalf("BuildPiCmd Env missing NODE_EXTRA_CA_CERTS=%s", info.CACertPath)
 	}
 }
 
