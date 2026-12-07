@@ -47,6 +47,19 @@ func Configure(modelsPath string, info colab.ProxyInfo) (string, error) {
 	if providers == nil {
 		providers = make(map[string]any)
 	}
+	providers["colabgpu"] = colabgpuProviderConfig(info)
+	root["providers"] = providers
+	if err := os.MkdirAll(filepath.Dir(modelsPath), 0700); err != nil {
+		return "", err
+	}
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return modelsPath, os.WriteFile(modelsPath, append(out, '\n'), 0600)
+}
+
+func colabgpuProviderConfig(info colab.ProxyInfo) map[string]any {
 	modelID := BaseModelID(info.Model)
 	entry := map[string]any{
 		"id":        modelID,
@@ -59,22 +72,19 @@ func Configure(modelsPath string, info colab.ProxyInfo) (string, error) {
 		entry["contextWindow"] = info.ContextSize
 		entry["maxTokens"] = min(16384, max(1024, info.ContextSize/4))
 	}
-	providers["colabgpu"] = map[string]any{
+	return map[string]any{
 		"baseUrl": info.BaseURL,
 		"api":     "openai-completions",
 		"apiKey":  info.APIKey,
-		"compat":  map[string]any{"supportsDeveloperRole": false, "supportsReasoningEffort": false},
-		"models":  []any{entry},
+		"compat": map[string]any{
+			"supportsStore":           false,
+			"supportsDeveloperRole":   false,
+			"supportsReasoningEffort": false,
+			"maxTokensField":          "max_tokens",
+			"thinkingFormat":          "qwen-chat-template",
+		},
+		"models": []any{entry},
 	}
-	root["providers"] = providers
-	if err := os.MkdirAll(filepath.Dir(modelsPath), 0700); err != nil {
-		return "", err
-	}
-	out, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return modelsPath, os.WriteFile(modelsPath, append(out, '\n'), 0600)
 }
 
 // CAEnvCommand prints the shell command trusting colabgpu's local ECDSA P-384 CA in Node/Bun.

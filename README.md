@@ -29,7 +29,7 @@ colabgpu
 
 1. **Pick compute.** Check your live Compute Units balance and unlocked GPUs (RTX PRO 6000 96GB, H100 80GB, A100 80GB, L4 24GB, T4 16GB), or resume a running GPU.
 2. **Pick a model.** Browse live Hugging Face tabs (`Trending`, `Coding`, `Reasoning`, `Vision`, `Chat`) or paste any repo or URL (`repo:Q4_K_M`; set `HF_TOKEN` for gated repos). A Hardware fit card shows exact quant size and VRAM usage before you boot.
-3. **Launch `pi` or chat.** Pick `Connect & launch pi agent (vanilla)` to write `~/.pi/agent/models.json` with the live context window, save `NODE_EXTRA_CA_CERTS` for future shells, and start `pi --no-extensions --no-skills --no-prompt-templates`. If `pi` is missing, press Enter again to install it from `pi.dev`. You can also chat in the terminal (`/bench`, `/stats`, `/system`, `/clear`, `/quit`).
+3. **Launch `pi` or chat.** Pick `Connect & launch pi agent (vanilla)` to write `~/.pi/agent/models.json` with the live context window, save `NODE_EXTRA_CA_CERTS` for future shells, and start `pi --no-extensions --no-skills --no-prompt-templates --thinking off`. If `pi` is missing, press Enter again to install it from `pi.dev`. You can also chat in the terminal (`/bench`, `/stats`, `/system`, `/clear`, `/quit`).
 
 ## Prompts, pipes, and 0 CU/hr daemon
 

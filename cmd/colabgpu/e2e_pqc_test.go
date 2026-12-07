@@ -209,7 +209,7 @@ func TestE2EPiAgentConfigPropsTrustAndLaunch(t *testing.T) {
 		t.Fatalf("decode models.json: %v", err)
 	}
 	cg := doc.Providers["colabgpu"]
-	if _, ok := doc.Providers["existing"]; !ok || cg.API != "openai-completions" || len(cg.Models) != 1 || cg.Models[0].ID != "unsloth/Qwen4-35B-A3B-GGUF" || cg.Models[0].ContextWindow != 65536 || cg.Models[0].MaxTokens != 16384 {
+	if _, ok := doc.Providers["existing"]; !ok || cg.API != "openai-completions" || cg.Compat["thinkingFormat"] != "qwen-chat-template" || len(cg.Models) != 1 || cg.Models[0].ID != "unsloth/Qwen4-35B-A3B-GGUF" || cg.Models[0].ContextWindow != 65536 || cg.Models[0].MaxTokens != 16384 {
 		t.Fatalf("unexpected pi models.json: %+v", doc)
 	}
 
@@ -247,9 +247,12 @@ func TestE2EPiAgentConfigPropsTrustAndLaunch(t *testing.T) {
 		t.Fatal("second PersistShellProfile must be idempotent")
 	}
 	cmd := piagent.BuildPiCmd("pi", info)
-	wantArgs := []string{"pi", "--no-extensions", "--no-skills", "--no-prompt-templates", "--provider", "colabgpu", "--model", "unsloth/Qwen4-35B-A3B-GGUF"}
+	wantArgs := []string{"pi", "--no-extensions", "--no-skills", "--no-prompt-templates", "--thinking", "off", "--provider", "colabgpu", "--model", "unsloth/Qwen4-35B-A3B-GGUF"}
 	if !reflect.DeepEqual(cmd.Args, wantArgs) {
 		t.Fatalf("BuildPiCmd Args = %v, want %v", cmd.Args, wantArgs)
+	}
+	if rc := piagent.RunCommand(info.Model); !strings.Contains(rc, "--thinking off") {
+		t.Fatalf("RunCommand missing --thinking off: %q", rc)
 	}
 	foundEnv := false
 	for _, e := range cmd.Env {
