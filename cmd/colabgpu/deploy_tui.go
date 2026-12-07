@@ -63,11 +63,11 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 		if piagent.HasPi() {
 			return "launch:pi"
 		}
-		note := "pi (" + path + ")"
+		note := "install:pi|pi (" + path + ") · pi not installed"
 		if trustNote != "" {
 			note += " · " + trustNote
 		}
-		return note
+		return note + " (" + piagent.InstallCommand() + ")"
 	}
 	onTPS := func(tps float64) {
 		h.info.LastTPS = tps
@@ -85,6 +85,12 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 		switch tui.WaitDeployedAction(f, out, h.info, envCmd, onOC) {
 		case tui.ActionPi:
 			if perr := piagent.LaunchPi(h.info, f, out, os.Stderr); perr != nil {
+				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
+			}
+		case tui.ActionInstallPi:
+			if ierr := piagent.InstallPi(f, out, os.Stderr); ierr != nil {
+				fmt.Fprintf(os.Stderr, "\n  pi install failed: %v\n", ierr)
+			} else if perr := piagent.LaunchPi(h.info, f, out, os.Stderr); perr != nil {
 				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
 			}
 		case tui.ActionSwitch:

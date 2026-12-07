@@ -8,30 +8,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
-	"github.com/SmitMachhi/colabgpu/internal/harness"
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
-
-func resolveConnectFlag(connect string, pi, oc bool) string {
-	if s := strings.TrimSpace(connect); s != "" {
-		return s
-	}
-	if pi {
-		return "pi"
-	}
-	if oc {
-		return "opencode"
-	}
-	return ""
-}
 
 func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	if opts.dryRun {
@@ -41,7 +26,7 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 		if !warmMatches(warm, opts.model, opts.gpuMode) {
 			return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", opts.port, warm.Model, warm.GPU)
 		}
-		return printServeReady(out, warm, opts.jsonOut, opts.connect)
+		return printServeReady(out, warm, opts.jsonOut, opts.connectPi)
 	}
 	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
@@ -56,7 +41,7 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := printServeReady(out, h.info, opts.jsonOut, opts.connect); err != nil {
+	if err := printServeReady(out, h.info, opts.jsonOut, opts.connectPi); err != nil {
 		if opts.keepWarm || h.reused {
 			h.detachFn()
 		} else {
@@ -74,15 +59,15 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	return nil
 }
 
-func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON bool, connectSpec string) error {
-	var tools []harness.Result
-	if connectSpec != "" {
+func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, connectPi bool) error {
+	piPath := ""
+	if connectPi {
 		if info.ContextSize == 0 && info.LocalURL != "" && info.CACertPath != "" {
 			c := pqc.ClientHTTP("127.0.0.1", info.CACertPath, 5*time.Second)
 			info.ContextSize = piagent.ProbeContextSize(context.Background(), c, info.LocalURL, info.APIKey)
 		}
 		var err error
-		if tools, err = harness.Configure(connectSpec, info); err != nil {
+		if piPath, err = piagent.Configure("", info); err != nil {
 			return err
 		}
 	}
@@ -94,30 +79,24 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON bool, connectSpec
 	if cost := tui.FormatCostLine(info.Balance, info.BurnRate); cost != "" {
 		fmt.Fprintf(w, "  Cost:     %s\n", cost)
 	}
-	printToolNotes(w, info, tools)
+	printPiNotes(w, info, piPath)
 	fmt.Fprintln(w, "  (Ctrl+C or `colabgpu stop` to free GPU)")
 	return nil
 }
 
-func printToolNotes(w io.Writer, info colab.ProxyInfo, tools []harness.Result) {
-	if len(tools) == 0 {
+func printPiNotes(w io.Writer, info colab.ProxyInfo, piPath string) {
+	if piPath == "" {
 		return
 	}
-	needsCA, hasPi := false, false
-	for _, r := range tools {
-		fmt.Fprintf(w, "  Tool %-8s %s\n", r.Tool+":", r.Path)
-		needsCA = needsCA || r.Tool == "pi" || r.Tool == "opencode" || r.Tool == "claude"
-		hasPi = hasPi || r.Tool == "pi"
+	fmt.Fprintf(w, "  pi:       %s\n", piPath)
+	_, trustNote := piagent.PersistCATrust(info.CACertPath)
+	line := "  Trust CA: " + piagent.CAEnvCommand(info.CACertPath)
+	if trustNote != "" {
+		line += " (" + trustNote + ")"
 	}
-	if needsCA {
-		_, trustNote := piagent.PersistCATrust(info.CACertPath)
-		line := "  Trust CA: " + piagent.CAEnvCommand(info.CACertPath)
-		if trustNote != "" {
-			line += " (" + trustNote + ")"
-		}
-		fmt.Fprintln(w, line)
-	}
-	if hasPi {
-		fmt.Fprintf(w, "  Run:      pi --provider colabgpu --model %s\n", piagent.BaseModelID(info.Model))
+	fmt.Fprintln(w, line)
+	fmt.Fprintf(w, "  Run:      pi --provider colabgpu --model %s\n", piagent.BaseModelID(info.Model))
+	if !piagent.HasPi() {
+		fmt.Fprintf(w, "  Install pi: %s\n", piagent.InstallCommand())
 	}
 }

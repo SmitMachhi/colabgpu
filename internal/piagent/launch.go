@@ -127,12 +127,6 @@ func PersistShellProfile(rcPath, caPath string) (bool, string) {
 	return true, "CA added to " + filepath.Base(rcPath)
 }
 
-// HasPi reports whether the pi CLI is available on PATH.
-func HasPi() bool {
-	_, err := exec.LookPath("pi")
-	return err == nil
-}
-
 // BuildPiCmd constructs a direct pi launch command with NODE_EXTRA_CA_CERTS and colabgpu model flags.
 func BuildPiCmd(bin string, info colab.ProxyInfo) *exec.Cmd {
 	cmd := exec.Command(bin, "--provider", "colabgpu", "--model", BaseModelID(info.Model))
@@ -144,7 +138,7 @@ func BuildPiCmd(bin string, info colab.ProxyInfo) *exec.Cmd {
 
 // LaunchPi opens the interactive pi agent wired directly to colabgpu's PQC endpoint.
 func LaunchPi(info colab.ProxyInfo, in io.Reader, out, errOut io.Writer) error {
-	bin, err := exec.LookPath("pi")
+	bin, err := FindPi()
 	if err != nil {
 		return err
 	}

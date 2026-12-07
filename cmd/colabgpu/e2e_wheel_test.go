@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -55,16 +54,14 @@ func TestE2EWheelBuildUVRunAndAutoSkill(t *testing.T) {
 	}
 
 	homeTmp := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(homeTmp, ".codex"), 0755); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv("HOME", homeTmp)
 	t.Setenv("USERPROFILE", homeTmp)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("COLABGPU_NO_AUTO_SKILL", "")
 
 	synced, err := skill.EnsureInstalled()
-	if err != nil || len(synced) != 3 {
-		t.Fatalf("first EnsureInstalled got (%v, %v), want 3 paths", synced, err)
+	if err != nil || len(synced) != 2 {
+		t.Fatalf("first EnsureInstalled got (%v, %v), want 2 paths", synced, err)
 	}
 	synced2, err := skill.EnsureInstalled()
 	if err != nil || len(synced2) != 0 {

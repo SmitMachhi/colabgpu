@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/colab"
-	"github.com/SmitMachhi/colabgpu/internal/opencode"
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
@@ -45,7 +44,6 @@ func TestE2EPQCProxyOpenCodeAndStop(t *testing.T) {
 
 	assertPQCHandshakeAndGuards(t, info)
 	assertBinaryOverPQC(t, cli, port, info.Model)
-	assertOpenCodeMergeAndSafety(t, cli.appDir, info)
 
 	if out, code := cli.run("", "stop", "--port", port); code != 0 || !strings.Contains(out, "Stopped local PQC proxy") {
 		t.Fatalf("colabgpu stop = (%d, %q)", code, out)
@@ -109,28 +107,6 @@ func assertBinaryOverPQC(t *testing.T, cli testCLI, port, model string) {
 	}
 	if out, code := cli.run("", "other/Model-GGUF", "--port", port, "hi"); code != 1 || !strings.Contains(out, "already serving") {
 		t.Fatalf("wrong model must reject warm proxy reuse, got (%d, %q)", code, out)
-	}
-}
-
-func assertOpenCodeMergeAndSafety(t *testing.T, tmpDir string, info colab.ProxyInfo) {
-	t.Helper()
-	valid := filepath.Join(tmpDir, "opencode.json")
-	_ = os.WriteFile(valid, []byte(`{"provider":{"anthropic":{"name":"keep"}}}`), 0600)
-	if _, err := opencode.Configure(valid, info); err != nil {
-		t.Fatalf("Configure valid: %v", err)
-	}
-	raw, _ := os.ReadFile(valid)
-	if !strings.Contains(string(raw), `"anthropic"`) || !strings.Contains(string(raw), info.BaseURL) {
-		t.Fatalf("merged opencode.json missing keys: %s", raw)
-	}
-	bad := filepath.Join(tmpDir, "bad.json")
-	_ = os.WriteFile(bad, []byte(`{not valid json`), 0600)
-	if _, err := opencode.Configure(bad, info); err == nil {
-		t.Fatal("Configure should refuse overwriting invalid JSON")
-	}
-	still, _ := os.ReadFile(bad)
-	if string(still) != `{not valid json` {
-		t.Fatalf("malformed file was modified: %q", still)
 	}
 }
 

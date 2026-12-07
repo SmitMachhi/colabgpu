@@ -91,7 +91,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage:")
 	fmt.Fprintln(w, "  colabgpu                              Interactive GPU + HF model picker -> PQC API / chat")
 	fmt.Fprintln(w, "  colabgpu <hf-repo> [prompt]           Auto-warm prompt, stdin pipe, or JSONL batch")
-	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + --connect tool setup")
+	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + --pi setup")
 	fmt.Fprintln(w, "  colabgpu daemon [hf-repo]             Always-on PQC daemon (0 CU until first prompt)")
 	fmt.Fprintln(w, "  colabgpu exec [-g GPU] -- <cmd>       Run remote training/RL job with sync, pull & CU guard")
 	fmt.Fprintln(w, "  colabgpu shell [-g GPU] [--port N]    Interactive remote GPU PTY shell + PQC port forward")

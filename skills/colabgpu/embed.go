@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Content holds the embedded colabgpu SKILL.md contract.
@@ -14,24 +15,20 @@ import (
 //go:embed SKILL.md
 var Content string
 
-// DefaultInstallPaths returns the target SKILL.md paths for Claude Code, Codex, OpenCode, and standard agents.
+// DefaultInstallPaths returns the target SKILL.md paths for pi agent and standard agents.
 func DefaultInstallPaths() ([]string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("locate home dir: %w", err)
 	}
-	paths := []string{
-		filepath.Join(home, ".claude", "skills", "colabgpu", "SKILL.md"),
+	piDir := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR"))
+	if piDir == "" {
+		piDir = filepath.Join(home, ".pi", "agent")
+	}
+	return []string{
+		filepath.Join(piDir, "skills", "colabgpu", "SKILL.md"),
 		filepath.Join(home, ".agents", "skills", "colabgpu", "SKILL.md"),
-	}
-	if info, serr := os.Stat(filepath.Join(home, ".codex")); serr == nil && info.IsDir() {
-		paths = append(paths, filepath.Join(home, ".codex", "skills", "colabgpu", "SKILL.md"))
-	}
-	opencodeDir := filepath.Join(home, ".config", "opencode")
-	if info, serr := os.Stat(opencodeDir); serr == nil && info.IsDir() {
-		paths = append(paths, filepath.Join(opencodeDir, "skills", "colabgpu", "SKILL.md"))
-	}
-	return paths, nil
+	}, nil
 }
 
 // EnsureInstalled writes SKILL.md to detected agent paths when missing or outdated.

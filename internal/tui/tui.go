@@ -4,6 +4,7 @@ package tui
 import (
 	"io"
 	"os"
+	"strings"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
@@ -98,12 +99,13 @@ type DeployedAction int
 const (
 	ActionChat DeployedAction = iota
 	ActionPi
+	ActionInstallPi
 	ActionSwitch
 	ActionDetach
 	ActionStop
 )
 
-// WaitDeployedAction runs Step 3 of 3: OpenCode, Chat, Switch model, Close/Keep Warm (Esc), or Stop/Delete (Ctrl+C).
+// WaitDeployedAction runs Step 3 of 3: Connect/Launch/Install pi, Chat, Switch model, Keep Warm, or Stop.
 func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) DeployedAction {
 	restore, err := BeginScreen(in, out)
 	if err != nil {
@@ -111,7 +113,7 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 	}
 	defer restore()
 
-	cursor, note, buf := 0, "", make([]byte, 16)
+	cursor, note, offerInstall, buf := 0, "", false, make([]byte, 16)
 	for {
 		RenderDeployed(out, info, cursor, note, envCmd)
 		n, rerr := in.Read(buf)
@@ -127,10 +129,14 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		case KeyEnter:
 			switch cursor {
 			case 0:
+				if offerInstall {
+					return ActionInstallPi
+				}
 				note = onOpenCode()
 				if note == "launch:pi" {
 					return ActionPi
 				}
+				offerInstall = strings.HasPrefix(note, "install:pi|")
 			case 1:
 				return ActionChat
 			case 2:

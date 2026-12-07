@@ -17,11 +17,11 @@ import (
 )
 
 type upOptions struct {
-	model, gpuMode, runtimeName, oauthPath, project, connect string
-	port                                                     int
+	model, gpuMode, runtimeName, oauthPath, project string
+	port                                            int
 	ttl, idle                                       time.Duration
-	jsonOut, dryRun, openCode, keepWarm, wait bool
-	useSubpathFallback                     bool
+	jsonOut, dryRun, connectPi, keepWarm, wait      bool
+	useSubpathFallback                              bool
 	OnEvent                                         func(colab.BootEvent)
 	OnStage                                         func(stage int, note string)
 }

@@ -21,8 +21,8 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/auth"
 
 	"github.com/SmitMachhi/colabgpu/internal/colab"
-	"github.com/SmitMachhi/colabgpu/internal/harness"
 	"github.com/SmitMachhi/colabgpu/internal/infer"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
@@ -188,39 +188,44 @@ func TestE2EChatMultiTurnSlashCommandsAndBench(t *testing.T) {
 	}
 }
 
-func TestE2EAgentHarnessConfigs(t *testing.T) {
+func TestE2EPiAgentInstallOfferAndDefaultPath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("PI_CODING_AGENT_DIR", "")
 
-	codexTOML := filepath.Join(home, ".codex", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(codexTOML), 0700); err != nil {
-		t.Fatal(err)
+	info := colab.ProxyInfo{Model: "unsloth/Qwen3.8-27B-GGUF", GPU: "G4", BaseURL: "https://127.0.0.1:18100/v1", APIKey: "sk-colabgpu-abc", CACertPath: "/tmp/ca.pem", ContextSize: 131072}
+	defPath, err := piagent.Configure("", info)
+	if err != nil {
+		t.Fatalf("piagent.Configure default: %v", err)
 	}
-	if err := os.WriteFile(codexTOML, []byte("model = \"o3\"\n"), 0600); err != nil {
-		t.Fatal(err)
+	wantDef := filepath.Join(home, ".pi", "agent", "models.json")
+	if defPath != wantDef {
+		t.Fatalf("DefaultModelsPath = %q, want %q", defPath, wantDef)
 	}
-	info := colab.ProxyInfo{Model: "unsloth/Qwen3.8-27B-GGUF", GPU: "G4", BaseURL: "https://127.0.0.1:18100/v1", APIKey: "sk-colabgpu-abc", CACertPath: "/tmp/ca.pem"}
-	res, err := harness.Configure("all", info)
-	if err != nil || len(res) != 5 {
-		t.Fatalf("Configure(all) = (%+v, %v)", res, err)
+	if _, err := os.Stat(wantDef); err != nil {
+		t.Fatalf("missing default models.json: %v", err)
 	}
-	if _, err := harness.Configure("all", info); err != nil {
-		t.Fatalf("second Configure(all): %v", err)
+
+	customDir := filepath.Join(home, "custom-pi")
+	t.Setenv("PI_CODING_AGENT_DIR", customDir)
+	custPath, err := piagent.Configure("", info)
+	if err != nil || custPath != filepath.Join(customDir, "models.json") {
+		t.Fatalf("PI_CODING_AGENT_DIR Configure = (%q, %v)", custPath, err)
 	}
-	rawCodex, _ := os.ReadFile(codexTOML)
-	if strings.Count(string(rawCodex), "[model_providers.colabgpu]") != 1 || !strings.Contains(string(rawCodex), `model = "o3"`) {
-		t.Fatalf("unexpected codex config.toml:\n%s", rawCodex)
+
+	instCmd := piagent.InstallCommand()
+	execCmd := piagent.BuildInstallCmd()
+	if !strings.Contains(instCmd, "https://pi.dev/install") || len(execCmd.Args) == 0 {
+		t.Fatalf("unexpected pi installer command: %q / %v", instCmd, execCmd.Args)
 	}
-	for _, p := range []string{
-		filepath.Join(home, ".pi", "agent", "models.json"),
-		filepath.Join(home, ".cursor", "colabgpu.json"),
-		filepath.Join(home, ".claude", "colabgpu.env"),
-		filepath.Join(home, ".config", "opencode", "opencode.json"),
-	} {
-		if _, err := os.Stat(p); err != nil {
-			t.Fatalf("missing generated config %s: %v", p, err)
+
+	var card bytes.Buffer
+	tui.RenderDeployed(&card, info, 0, "install:pi|pi ("+defPath+") · pi not installed", piagent.CAEnvCommand(info.CACertPath))
+	txt := card.String()
+	for _, want := range []string{"Install & launch pi agent now", "Press Enter again to install pi now (pi.dev)", "Trust CA:"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("RenderDeployed install offer missing %q:\n%s", want, txt)
 		}
 	}
 }
@@ -327,18 +332,6 @@ func TestE2EAnthropicXAPIKeyAndMessagesProxy(t *testing.T) {
 	resp.Body.Close()
 	if seenKey != "" || seenAuth != "" || seenPath != "/proxy/8000/v1/messages" {
 		t.Fatalf("upstream headers/path leaked or mismatched: x-api-key=%q auth=%q path=%q", seenKey, seenAuth, seenPath)
-	}
-
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	res, err := harness.Configure("claude", info)
-	if err != nil || len(res) != 1 {
-		t.Fatalf("Configure(claude): (%+v, %v)", res, err)
-	}
-	rawEnv, _ := os.ReadFile(res[0].Path)
-	if !strings.Contains(string(rawEnv), "ANTHROPIC_BASE_URL="+info.LocalURL+"\n") || !strings.Contains(string(rawEnv), "ANTHROPIC_API_KEY="+info.APIKey) {
-		t.Fatalf("bad claude colabgpu.env:\n%s", rawEnv)
 	}
 }
 

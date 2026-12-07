@@ -123,7 +123,7 @@ func TestE2EHotSwapModelAndLiveCostMeter(t *testing.T) {
 
 	var step3, serveOut bytes.Buffer
 	tui.RenderDeployed(&step3, h.info, 2, "", "")
-	if err := printServeReady(&serveOut, h.info, false, ""); err != nil {
+	if err := printServeReady(&serveOut, h.info, false, false); err != nil {
 		t.Fatalf("printServeReady: %v", err)
 	}
 	for _, needle := range []string{"2.7 CU/hr · ~389h left (1049.7 CU)", "Switch model on this GPU"} {

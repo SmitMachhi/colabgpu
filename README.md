@@ -82,18 +82,18 @@ colabgpu status [query] [--json]                                         # live 
 colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"             # one-shot prompt (auto-boots and deletes GPU)
 git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Find bugs"                 # stdin pipe
 colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > out.jsonl  # parallel JSONL batch on 1 GPU
-colabgpu unsloth/Qwen3.8-27B-GGUF --serve --connect all --keep --ttl 30m # OpenAI + Anthropic local API
-colabgpu daemon [hf-repo] --connect all --idle 15m                       # always-on proxy sleeping at 0 CU/hr
+colabgpu unsloth/Qwen3.8-27B-GGUF --serve --pi --keep --ttl 30m     # OpenAI + Anthropic local API + pi setup
+colabgpu daemon [hf-repo] --pi --idle 15m                            # always-on proxy sleeping at 0 CU/hr
 colabgpu stop [--all]                                                    # stop local proxy & delete managed GPUs (--all deletes every Colab runtime)
 ```
 
-- **OpenAI + Anthropic compatible:** serves `/v1/chat/completions` (`Authorization: Bearer`) and `/v1/messages` (`x-api-key`) via `llama.cpp` (32K context, parallel GGUF downloads, Drive cache when mounted).
+- **OpenAI + Anthropic compatible:** serves `/v1/chat/completions` (`Authorization: Bearer`) and `/v1/messages` (`x-api-key`) via `llama.cpp` (up to 131K context with Flash Attention + Q8_0 KV cache, parallel GGUF downloads, Drive cache when mounted).
 - **Lazy daemon (`colabgpu daemon`):** answers `GET /v1/models` at `0 CU/hr`, wakes a GPU on first prompt, hot-swaps models on demand, and shuts down after `--idle`.
-- **Client setup (`--connect`):** configures `opencode`, `codex`, `cursor`, `claude`, `detected`, or `all`.
+- **pi agent integration (`--pi` or Step 3 menu):** writes `~/.pi/agent/models.json`, persists `NODE_EXTRA_CA_CERTS`, launches `pi` directly on your Colab model, or installs `pi` on demand if missing.
 
 ## Agents & tooling
 
-- **Agent skill sync:** first run (or `colabgpu skill install`) writes `SKILL.md` into detected `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and `~/.config/opencode/skills` directories (`colabgpu skill print` prints it).
+- **Agent skill sync:** first run (or `colabgpu skill install`) writes `SKILL.md` into `~/.pi/agent/skills/colabgpu` (`PI_CODING_AGENT_DIR`) and `~/.agents/skills/colabgpu` (`colabgpu skill print` prints it).
 - **Shell completions:** `colabgpu completion bash | zsh | powershell`.
 - **Exit codes:** `0` ok, `1` error, `2` not signed in, `3` FREE tier blocked, `4` GPU at capacity (`exec` returns your script's exact exit code).
 - **Structured errors:** pass `--json` or set `COLABGPU_DIAG_JSON=1` for machine-readable `error[E0xxx]` output.

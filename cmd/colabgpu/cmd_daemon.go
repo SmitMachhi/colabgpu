@@ -16,23 +16,20 @@ import (
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
-	"github.com/SmitMachhi/colabgpu/internal/harness"
 	"github.com/SmitMachhi/colabgpu/internal/hf"
-	"github.com/SmitMachhi/colabgpu/internal/opencode"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
 )
 
 func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
-	vFlags := map[string]bool{"g": true, "gpu": true, "port": true, "idle": true, "oauth-config": true, "project": true, "connect": true}
+	vFlags := map[string]bool{"g": true, "gpu": true, "port": true, "idle": true, "oauth-config": true, "project": true}
 	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
 	gpuLong := fs.String("gpu", "", "Alias for -g")
 	port := fs.Int("port", 18100, "Fixed PQC HTTPS port")
 	idle := fs.Duration("idle", 15*time.Minute, "Idle time before deleting GPU back to 0 CU/hr")
 	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
-	connect := fs.String("connect", "", "Tools to configure: pi, opencode, codex, cursor, claude, detected, all")
 	piFlag := fs.Bool("pi", false, "Configure pi agent provider")
-	oc := fs.Bool("opencode", false, "Configure OpenCode provider")
 	jsonMode := fs.Bool("json", false, "Emit JSON startup record")
 	if err := fs.Parse(reorderFlags(args, vFlags)); err != nil {
 		return err
@@ -44,7 +41,7 @@ func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), *port); ok {
 		return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", *port, warm.Model, warm.GPU)
 	}
-	opts := upOptions{model: model, gpuMode: firstNonEmpty(*gpuLong, *gpu), oauthPath: *oauthPath, project: *project, port: *port, idle: *idle, connect: resolveConnectFlag(*connect, *piFlag, *oc), jsonOut: *jsonMode}
+	opts := upOptions{model: model, gpuMode: firstNonEmpty(*gpuLong, *gpu), oauthPath: *oauthPath, project: *project, port: *port, idle: *idle, connectPi: *piFlag, jsonOut: *jsonMode}
 	return runLazyDaemon(ctx, opts, out)
 }
 
@@ -68,14 +65,15 @@ func runLazyDaemon(ctx context.Context, opts upOptions, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var results []harness.Result
-	if opts.connect != "" {
-		if results, err = harness.Configure(opts.connect, info); err != nil {
+	piPath := ""
+	if opts.connectPi {
+		if piPath, err = piagent.Configure("", info); err != nil {
 			cancelAll()
 			return err
 		}
+		_, _ = piagent.PersistCATrust(info.CACertPath)
 	}
-	printDaemonReady(out, info, opts.idle, results, opts.jsonOut)
+	printDaemonReady(out, info, opts.idle, piPath, opts.jsonOut)
 	<-sessCtx.Done()
 	return nil
 }
@@ -147,19 +145,18 @@ func sleepLazyRuntime(wt colab.WakeTarget) {
 	_ = colab.RemoveLease(colab.DefaultJournalPath(), wt.Info.RuntimeName)
 }
 
-func printDaemonReady(w io.Writer, info colab.ProxyInfo, idle time.Duration, harnesses []harness.Result, asJSON bool) {
+func printDaemonReady(w io.Writer, info colab.ProxyInfo, idle time.Duration, piPath string, asJSON bool) {
 	if asJSON {
-		_ = json.NewEncoder(w).Encode(map[string]any{"lazy": true, "proxy": info, "harnesses": harnesses})
+		out := map[string]any{"lazy": true, "proxy": info}
+		if piPath != "" {
+			out["pi_config"] = piPath
+		}
+		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
 	fmt.Fprintf(w, "\n  colabgpu · Listening \x1b[2m(0 CU/hr until first prompt)\x1b[0m\n\n")
 	fmt.Fprintf(w, "  Model:    %s\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  Idle:     sleeps GPU after %s\n",
 		info.Model, info.BaseURL, info.APIKey, info.CACertPath, idle)
-	for _, r := range harnesses {
-		fmt.Fprintf(w, "  %-9s %s\n", r.Tool+":", r.Path)
-	}
-	if len(harnesses) > 0 {
-		fmt.Fprintf(w, "  Trust CA: %s\n", opencode.CAEnvCommand(info.CACertPath))
-	}
+	printPiNotes(w, info, piPath)
 	fmt.Fprint(w, "\n  \x1b[2mCtrl+C or `colabgpu stop` to exit\x1b[0m\n")
 }
