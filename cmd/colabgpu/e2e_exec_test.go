@@ -52,6 +52,9 @@ func TestE2EExecShellInitCLI(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"cmd":"python3 -c 'import torch; print(torch.cuda.get_device_name(0))'"`) {
 		t.Fatalf("exec quoting dry-run failed (%d): %s", code, out)
 	}
+	if wOut, wCode := cli.run("", "exec", "-g", "A100", "--wait", "--dry-run", "--json", "--", "true"); wCode != 0 || !strings.Contains(wOut, `"wait":true`) {
+		t.Fatalf("exec --wait dry-run failed (%d): %s", wCode, wOut)
+	}
 	if d := diagnoseError(errGPUBusy, []string{"exec", "-g", "T4"}); d.NextCommand != "colabgpu exec -g auto" {
 		t.Fatalf("expected E0201 next_command for exec, got %q", d.NextCommand)
 	}
@@ -394,4 +397,44 @@ func readMaskedFrameOp(br *bufio.Reader) (byte, string) {
 		payload[i] ^= mask[i%4]
 	}
 	return hdr[0] & 0x0f, string(payload)
+}
+
+func TestE2EProvisionWithWaitRetriesUntilAvailable(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1beta/runtimes" {
+			if calls.Add(1) < 3 {
+				http.Error(w, "CreateAssignment: generic::resource_exhausted", http.StatusTooManyRequests)
+				return
+			}
+			_, _ = io.WriteString(w, `{"name":"projects/p/runtimes/r-wait","runtimeSpec":{"variant":"VARIANT_GPU","accelerator":"L4","shape":"SHAPE_STANDARD"}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	cl := &colab.Client{BaseURL: srv.URL, Token: "tok", HTTP: srv.Client()}
+	st := colab.AccountStatus{
+		EligibleGPUs: []string{"L4"},
+		Specs:        []colab.UnlockedSpec{{Accelerator: "L4", Shapes: []string{"SHAPE_STANDARD"}}},
+	}
+	var prog bytes.Buffer
+	rt, gpu, _, err := provisionWithWait(context.Background(), cl, "L4", st, 1, true, 10*time.Millisecond, &prog, nil)
+	if err != nil || gpu != "L4" || rt.Name != "projects/p/runtimes/r-wait" || calls.Load() != 3 {
+		t.Fatalf("provisionWithWait = (%+v, %q, %v, calls=%d)", rt, gpu, err, calls.Load())
+	}
+	if !strings.Contains(prog.String(), "retrying in") {
+		t.Fatalf("expected retrying progress message, got:\n%s", prog.String())
+	}
+
+	calls.Store(0)
+	cctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		cancel()
+	}()
+	if _, _, _, err = provisionWithWait(cctx, cl, "L4", st, 1, true, time.Second, io.Discard, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled during retry wait, got %v", err)
+	}
 }

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -169,4 +170,25 @@ func shortReason(err error) string {
 		return s[:140] + "..."
 	}
 	return s
+}
+
+func provisionWithWait(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, needBytes int64, wait bool, retryEvery time.Duration, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
+	if retryEvery <= 0 {
+		retryEvery = 30 * time.Second
+	}
+	for attempt := 1; ; attempt++ {
+		rt, gpu, shape, err := provisionWithFallback(ctx, cl, gpuMode, st, needBytes, progress, onStage)
+		if err == nil || !wait || !errors.Is(err, errGPUBusy) {
+			return rt, gpu, shape, err
+		}
+		if onStage != nil {
+			onStage(1, fmt.Sprintf("GPUs busy — retrying in %s (#%d)...", retryEvery.Round(time.Second), attempt+1))
+		}
+		fmt.Fprintf(progress, "  Colab GPUs busy — retrying in %s (attempt #%d, Ctrl+C to cancel)...\n", retryEvery.Round(time.Second), attempt+1)
+		select {
+		case <-ctx.Done():
+			return colab.Runtime{}, "", "", ctx.Err()
+		case <-time.After(retryEvery):
+		}
+	}
 }

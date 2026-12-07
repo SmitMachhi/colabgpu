@@ -44,9 +44,9 @@ colabgpu status
 colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"
 git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Review for bugs"
 colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > results.jsonl
-# 4. Remote RL / fine-tuning / interactive shell (sync local repo, mid-run delta pull, budget guard)
+# 4. Remote RL / fine-tuning / interactive shell (sync local repo, mid-run delta pull, budget guard, peak queue retry)
 colabgpu init grpo
-colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 -- uv run train_grpo.py
+colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 --wait -- uv run train_grpo.py
 colabgpu exec -g A100 --keep -- uv run eval_model.py   # keeps GPU warm for ~2s iteration
 colabgpu shell -g A100 --sync . --port 6006           # interactive PTY + PQC TensorBoard forward
 ```

@@ -37,6 +37,7 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	serve := fs.Bool("serve", false, "Deploy PQC HTTPS API and stay running")
 	keep := fs.Bool("keep", false, "Keep Colab GPU warm after exiting")
+	wait := fs.Bool("wait", false, "Retry every 30s when Colab GPUs are at capacity")
 	oc := fs.Bool("opencode", false, "Configure OpenCode provider")
 	connect := fs.String("connect", "", "Tools to configure: opencode, codex, cursor, claude, detected, all")
 	jsonMode := fs.Bool("json", false, "JSON output / JSONL batch")
@@ -53,13 +54,13 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 		if model == "" {
 			return errors.New("usage: colabgpu <hf-repo> --serve")
 		}
-		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, connect: resolveConnectFlag(*connect, *oc), port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc, keepWarm: *keep}, out)
+		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, connect: resolveConnectFlag(*connect, *oc), port: *port, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, openCode: *oc, keepWarm: *keep, wait: *wait}, out)
 	}
 	prompt := strings.TrimSpace(strings.Join(pos, " "))
 	if *dryRun {
 		return writeDryRun(model, gpuMode, *port, *jsonMode, out)
 	}
-	return executeRun(ctx, runSpec{model, gpuMode, *oauthPath, *project, prompt, *port, *jobs, *jsonMode, *keep}, in, out, errOut)
+	return executeRun(ctx, runSpec{model, gpuMode, *oauthPath, *project, prompt, *port, *jobs, *jsonMode, *keep, *wait}, in, out, errOut)
 }
 
 func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) error {
@@ -77,7 +78,7 @@ func writeDryRun(model, gpuMode string, port int, asJSON bool, out io.Writer) er
 type runSpec struct {
 	model, gpuMode, oauthPath, project, promptArg string
 	port, jobs                                    int
-	jsonMode, keepWarm                            bool
+	jsonMode, keepWarm, wait                      bool
 }
 
 func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Writer) error {
@@ -128,7 +129,7 @@ func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (colab.
 	}
 	runCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	runCtx, cancelAll := context.WithCancel(runCtx)
-	opts := upOptions{model: s.model, gpuMode: s.gpuMode, oauthPath: s.oauthPath, project: s.project, port: s.port, ttl: 2 * time.Hour, keepWarm: s.keepWarm}
+	opts := upOptions{model: s.model, gpuMode: s.gpuMode, oauthPath: s.oauthPath, project: s.project, port: s.port, ttl: 2 * time.Hour, keepWarm: s.keepWarm, wait: s.wait}
 	h, err := bootManagedRuntime(runCtx, cancelAll, opts, errOut)
 	if err != nil {
 		stopSig()

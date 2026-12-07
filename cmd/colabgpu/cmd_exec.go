@@ -41,6 +41,7 @@ func cmdExec(ctx context.Context, args []string, _ io.Reader, out, errOut io.Wri
 	oauthPath := fs.String("oauth-config", "", "Path to OAuth Desktop JSON")
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	keep := fs.Bool("keep", false, "Keep Colab GPU warm after job exits")
+	wait := fs.Bool("wait", false, "Retry every 30s when Colab GPUs are at capacity")
 	jsonMode := fs.Bool("json", false, "JSON output for --dry-run")
 	dryRun := fs.Bool("dry-run", false, "Print resolved execution plan")
 	var envs envList
@@ -57,16 +58,16 @@ func cmdExec(ctx context.Context, args []string, _ io.Reader, out, errOut io.Wri
 	}
 	gpuMode := firstNonEmpty(*gpuLong, *gpu)
 	if *dryRun {
-		return writeExecDryRun(gpuMode, cmdStr, *syncDir, *pullSpec, *maxCU, *rport, *keep, *jsonMode, out)
+		return writeExecDryRun(gpuMode, cmdStr, *syncDir, *pullSpec, *maxCU, *rport, *keep, *wait, *jsonMode, out)
 	}
-	return executeRemoteJob(ctx, execJobOpts{gpuMode, cmdStr, *syncDir, *pullSpec, *rtName, *oauthPath, *project, *maxCU, *rport, *keep, parseEnvPairs(envs)}, out, errOut)
+	return executeRemoteJob(ctx, execJobOpts{gpuMode, cmdStr, *syncDir, *pullSpec, *rtName, *oauthPath, *project, *maxCU, *rport, *keep, *wait, parseEnvPairs(envs)}, out, errOut)
 }
 
 type execJobOpts struct {
 	gpuMode, cmdStr, syncDir, pullSpec, rtName, oauthPath, project string
 	maxCU                                                          float64
 	rport                                                          int
-	keep                                                           bool
+	keep, wait                                                     bool
 	env                                                            map[string]string
 }
 
@@ -102,7 +103,7 @@ func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer)
 }
 
 func prepareExecAgent(ctx context.Context, o execJobOpts, errOut io.Writer) (computeRuntime, *colab.ExecAgent, context.CancelFunc, error) {
-	cr, err := acquireComputeRuntime(ctx, computeOpts{o.gpuMode, o.rtName, o.oauthPath, o.project, "exec"}, errOut)
+	cr, err := acquireComputeRuntime(ctx, computeOpts{o.gpuMode, o.rtName, o.oauthPath, o.project, "exec", o.wait}, errOut)
 	if err != nil {
 		return computeRuntime{}, nil, nil, err
 	}
@@ -155,14 +156,17 @@ func parsePullSpec(spec, workdir string) (remotePath, localDst string) {
 	return path.Join(workdir, strings.TrimPrefix(filepath.ToSlash(s), "./")), s
 }
 
-func writeExecDryRun(gpuMode, cmdStr, syncDir, pullSpec string, maxCU float64, port int, keep, asJSON bool, out io.Writer) error {
+func writeExecDryRun(gpuMode, cmdStr, syncDir, pullSpec string, maxCU float64, port int, keep, wait, asJSON bool, out io.Writer) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{
 			"dry_run": true, "mode": "exec", "gpu_mode": gpuMode, "cmd": cmdStr,
-			"sync": syncDir, "pull": pullSpec, "max_cu": maxCU, "port": port, "keep": keep,
+			"sync": syncDir, "pull": pullSpec, "max_cu": maxCU, "port": port, "keep": keep, "wait": wait,
 		})
 	}
 	fmt.Fprintf(out, "[DRY RUN] colabgpu exec\n  GPU: %s\n  Cmd: %s\n", gpuMode, cmdStr)
+	if wait {
+		fmt.Fprintln(out, "  Wait: retry every 30s if busy")
+	}
 	if syncDir != "" {
 		fmt.Fprintf(out, "  Sync: %s -> /content/work\n", syncDir)
 	}

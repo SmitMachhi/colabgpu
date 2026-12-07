@@ -20,8 +20,8 @@ type upOptions struct {
 	model, gpuMode, runtimeName, oauthPath, project, connect string
 	port                                                     int
 	ttl, idle                                       time.Duration
-	jsonOut, dryRun, openCode, keepWarm             bool
-	useSubpathFallback                              bool
+	jsonOut, dryRun, openCode, keepWarm, wait bool
+	useSubpathFallback                     bool
 	OnEvent                                         func(colab.BootEvent)
 	OnStage                                         func(stage int, note string)
 }
@@ -73,7 +73,7 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if err != nil {
 		return runtimeHandles{}, err
 	}
-	rt, pickedGPU, pickedShape, err := provisionWithFallback(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, progress, opts.OnStage)
+	rt, pickedGPU, pickedShape, err := provisionWithWait(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, opts.wait, 30*time.Second, progress, opts.OnStage)
 	if err != nil {
 		return runtimeHandles{}, exitError{code: 4, err: err}
 	}

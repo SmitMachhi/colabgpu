@@ -28,6 +28,7 @@ type execSession struct {
 
 type computeOpts struct {
 	gpuMode, runtimeName, oauthPath, project, label string
+	wait                                            bool
 }
 
 type computeRuntime struct {
@@ -90,7 +91,7 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, opts.runtimeName, opts.gpuMode)
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
 	if !reused {
-		rt, gpu, shape, err = provisionWithFallback(ctx, cl, opts.gpuMode, st, 1, errOut, nil)
+		rt, gpu, shape, err = provisionWithWait(ctx, cl, opts.gpuMode, st, 1, opts.wait, 30*time.Second, errOut, nil)
 		if err != nil {
 			return computeRuntime{}, exitError{code: 4, err: err}
 		}

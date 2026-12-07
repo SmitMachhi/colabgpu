@@ -78,7 +78,7 @@ func diagnoseError(err error, args []string) Diagnostic {
 		return Diagnostic{
 			Code: "E0201", Category: "gpu_capacity", ExitCode: 4, Retryable: true,
 			Message: "requested Colab GPU is at capacity", Cause: raw,
-			Help: "retry with `-g auto` so colabgpu picks the best available fitting GPU",
+			Help:        "retry with `-g auto` or pass `--wait` to retry every 30s until a GPU opens",
 			NextCommand: nextCmd,
 		}
 	case strings.Contains(low, "gated") || strings.Contains(low, "hf_token") || (strings.Contains(low, "huggingface") && (strings.Contains(low, "401") || strings.Contains(low, "403"))):
