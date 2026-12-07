@@ -28,7 +28,7 @@ func FindGcloud() string {
 			}
 		}
 	case "darwin":
-		cands = []string{"/opt/homebrew/share/google-cloud-sdk/bin/gcloud", "/usr/local/share/google-cloud-sdk/bin/gcloud", filepath.Join(home, "google-cloud-sdk", "bin", "gcloud")}
+		cands = []string{"/opt/homebrew/bin/gcloud", "/usr/local/bin/gcloud", "/opt/homebrew/share/google-cloud-sdk/bin/gcloud", "/usr/local/share/google-cloud-sdk/bin/gcloud", filepath.Join(home, "google-cloud-sdk", "bin", "gcloud")}
 	default:
 		cands = []string{"/usr/bin/gcloud", "/snap/bin/gcloud", "/usr/local/bin/gcloud", filepath.Join(home, "google-cloud-sdk", "bin", "gcloud")}
 	}
@@ -49,11 +49,14 @@ func InstallGcloudCommand() (bin string, args []string, display string) {
 		}
 	case "darwin":
 		if _, err := exec.LookPath("brew"); err == nil {
-			return "brew", []string{"install", "--cask", "google-cloud-sdk"}, "brew install --cask google-cloud-sdk"
+			return "brew", []string{"install", "--cask", "gcloud-cli"}, "brew install --cask gcloud-cli"
 		}
 	default:
 		if _, err := exec.LookPath("snap"); err == nil {
 			return "sudo", []string{"snap", "install", "google-cloud-cli", "--classic"}, "sudo snap install google-cloud-cli --classic"
+		}
+		if _, err := exec.LookPath("curl"); err == nil {
+			return "sh", []string{"-c", "curl -fsSL https://sdk.cloud.google.com | bash -s -- --disable-prompts"}, "curl -fsSL https://sdk.cloud.google.com | bash -s -- --disable-prompts"
 		}
 	}
 	return "", nil, "https://cloud.google.com/sdk/docs/install"
