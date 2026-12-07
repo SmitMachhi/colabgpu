@@ -80,8 +80,17 @@ func (c *Client) doURL(ctx context.Context, method, fullURL string, extra map[st
 
 func formatAPIError(code int, path string, raw []byte) error {
 	msg := strings.TrimSpace(string(raw))
-	if len(msg) > 160 {
-		msg = msg[:160] + "..."
+	var gErr struct {
+		Error struct {
+			Status  string `json:"status"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &gErr) == nil && strings.TrimSpace(gErr.Error.Message) != "" {
+		msg = strings.TrimPrefix(strings.TrimSpace(gErr.Error.Status+": "+gErr.Error.Message), ": ")
+	}
+	if len(msg) > 300 {
+		msg = msg[:300] + "..."
 	}
 	if code == http.StatusUnauthorized || code == http.StatusForbidden {
 		return fmt.Errorf("HTTP %d from %s: %s (check login, colaboratory API, and --project)", code, path, msg)

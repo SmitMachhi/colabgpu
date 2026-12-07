@@ -145,3 +145,28 @@ func fillLiveCCU(ctx context.Context, cl *colab.Client, info *colab.ProxyInfo) {
 		info.Balance, info.BurnRate = ccu.CurrentBalance, ccu.ConsumptionRateHourly
 	}
 }
+
+func logAttemptErr(progress io.Writer, onStage func(int, string), gpu, kind string, err error, hasNext bool) {
+	reason := shortReason(err)
+	if !hasNext {
+		fmt.Fprintf(progress, "  %s %s (%s)\n", gpu, kind, reason)
+		return
+	}
+	if onStage != nil {
+		onStage(1, fmt.Sprintf("%s %s — trying next GPU...", gpu, kind))
+	}
+	fmt.Fprintf(progress, "  %s %s (%s) — trying next option...\n", gpu, kind, reason)
+}
+
+func shortReason(err error) string {
+	s := strings.TrimSpace(err.Error())
+	if strings.HasPrefix(s, "HTTP ") {
+		if i := strings.Index(s, ": "); i >= 0 {
+			s = strings.TrimSpace(s[i+2:])
+		}
+	}
+	if len(s) > 140 {
+		return s[:140] + "..."
+	}
+	return s
+}

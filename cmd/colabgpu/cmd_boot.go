@@ -154,19 +154,9 @@ func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string
 			lastErr = err
 			if isCapacityErr(err) {
 				sawBusy = true
-			}
-			if i+1 < len(attempts) {
-				if isCapacityErr(err) {
-					if onStage != nil {
-						onStage(1, fmt.Sprintf("%s busy on Colab — trying next GPU...", a.gpu))
-					}
-					fmt.Fprintf(progress, "  %s busy on Colab — trying next option...\n", a.gpu)
-				} else {
-					if onStage != nil {
-						onStage(1, fmt.Sprintf("%s failed — trying next option...", a.gpu))
-					}
-					fmt.Fprintf(progress, "  %s failed — trying next option...\n", a.gpu)
-				}
+				logAttemptErr(progress, onStage, a.gpu, "busy", err, i+1 < len(attempts))
+			} else if i+1 < len(attempts) {
+				logAttemptErr(progress, onStage, a.gpu, "failed", err, true)
 			}
 		}
 	}
