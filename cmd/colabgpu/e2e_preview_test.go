@@ -78,7 +78,7 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	measured := catalog.EstimatePerf(fit.Model, "auto", eligible, qLbl, qBytes, 42.5)
 	tui.RenderModelPreview(&measuredOut, sum, measured, 0)
 	txt := out.String()
-	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Context:", "Auto (highly recommended)", "fits largest safe window in VRAM", "Change context size (Auto)", "Deploy on L4 now", "Pick a different GPU"} {
+	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Deploy on L4 now", "8K", "32K", "64K", "128K", "recommended", "too big for L4", "won't load", "Pick a different GPU"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("preview missing %q:\n%s", want, txt)
 		}
@@ -105,36 +105,27 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	if strings.Contains(step3.String(), "\x1b[2J") {
 		t.Fatal("Step 3 emitted forbidden ESC[2J")
 	}
-	var sink bytes.Buffer
-	if act := tui.ConfirmModelPreview(strings.NewReader("\r"), &sink, sum, est); act != tui.PreviewDeploy {
-		t.Fatalf("Confirm Enter = %v, want PreviewDeploy", act)
+	if got := tui.RecommendedContext(est); got != 32768 {
+		t.Fatalf("RecommendedContext(L4) = %d, want 32768", got)
 	}
-	if act := tui.ConfirmModelPreview(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, &sink, sum, est); act != tui.PreviewPickGPU {
-		t.Fatalf("Confirm Down+Enter = %v, want PreviewPickGPU", act)
+	if got := tui.RecommendedContext(catalog.PerfEstimate{TargetGPU: "G4", VRAMGB: 96, ModelBytes: 28_000_000_000}); got != 131072 {
+		t.Fatalf("RecommendedContext(G4) = %d, want 131072", got)
+	}
+	if got := tui.RecommendedContext(off); got != 8192 {
+		t.Fatalf("RecommendedContext(T4 offload) = %d, want 8192", got)
+	}
+	var sink bytes.Buffer
+	if act, chosenCtx := tui.ConfirmModelPreviewChoice(strings.NewReader("\r"), &sink, sum, est, 0); act != tui.PreviewDeploy || chosenCtx != 32768 {
+		t.Fatalf("Confirm Enter on L4 = (%v, %d), want (PreviewDeploy, 32768)", act, chosenCtx)
+	}
+	if act, chosenCtx := tui.ConfirmModelPreviewChoice(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, &sink, sum, est, 0); act != tui.PreviewDeploy || chosenCtx != 65536 {
+		t.Fatalf("Confirm Down+Enter on L4 = (%v, %d), want (PreviewDeploy, 65536)", act, chosenCtx)
+	}
+	if act, chosenCtx := tui.ConfirmModelPreviewChoice(&sliceReader{chunks: []string{"\x1b[B", "\x1b[B", "\x1b[B", "\r"}}, &sink, sum, est, 0); act != tui.PreviewPickGPU || chosenCtx != 0 {
+		t.Fatalf("Confirm Pick a different GPU = (%v, %d), want (PreviewPickGPU, 0)", act, chosenCtx)
 	}
 	if act := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est); act != tui.PreviewEditModel {
 		t.Fatalf("Confirm Esc = %v, want PreviewEditModel", act)
-	}
-	var ctxOut, warnOut bytes.Buffer
-	tui.RenderContextPicker(&ctxOut, est, 0)
-	for _, want := range []string{"Auto (highly recommended)", "8K", "32K", "64K", "128K", "too big for L4", "won't load"} {
-		if !strings.Contains(ctxOut.String(), want) {
-			t.Fatalf("RenderContextPicker missing %q:\n%s", want, ctxOut.String())
-		}
-	}
-	if strings.Contains(ctxOut.String(), "\x1b[2J") {
-		t.Fatal("RenderContextPicker emitted forbidden ESC[2J")
-	}
-	tui.RenderModelPreviewCtx(&warnOut, sum, est, 2, 131072)
-	if !strings.Contains(warnOut.String(), "too big for L4") || !strings.Contains(warnOut.String(), "131072 tokens") {
-		t.Fatalf("oversized fixed context warning missing:\n%s", warnOut.String())
-	}
-	if chosen, quit := tui.PickContextSize(strings.NewReader("\x1b"), &sink, est, 65536); quit || chosen != 65536 {
-		t.Fatalf("PickContextSize Esc = (%d, %v), want (65536, false)", chosen, quit)
-	}
-	act, chosenCtx := tui.ConfirmModelPreviewChoice(&sliceReader{chunks: []string{"\x1b[B", "\x1b[B", "\r", "\x1b[B", "\x1b[B", "\r", "\x1b[A", "\x1b[A", "\r"}}, &sink, sum, est, 0)
-	if act != tui.PreviewDeploy || chosenCtx != 32768 {
-		t.Fatalf("ConfirmModelPreviewChoice = (%v, %d), want (PreviewDeploy, 32768)", act, chosenCtx)
 	}
 	if _, fixedCmd := colab.BuildBootCommand("org/m", "", 32768); !strings.Contains(fixedCmd, " 32768 8000 fixed") {
 		t.Fatalf("fixed BuildBootCommand mismatch: %s", fixedCmd)

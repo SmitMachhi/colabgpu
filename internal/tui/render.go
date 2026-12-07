@@ -153,7 +153,7 @@ func deployedCardLines(info colab.ProxyInfo) []string {
 		fmt.Sprintf("\x1b[2mTLS:\x1b[0m       \x1b[36mTLS 1.3 · %s · ECDSA P-384 · 30m idle / 2h max\x1b[0m", pqc),
 	}
 	if info.ContextSize > 0 {
-		lines = append(lines, fmt.Sprintf("\x1b[2mContext:\x1b[0m   \x1b[32m%d tokens (auto-adjusted)\x1b[0m", info.ContextSize))
+		lines = append(lines, fmt.Sprintf("\x1b[2mContext:\x1b[0m   \x1b[32m%d tokens\x1b[0m", info.ContextSize))
 	}
 	if info.LastTPS > 0 {
 		sp := formatSparkline(info.TPSHistory)
