@@ -109,9 +109,9 @@ func pullOnce(ctx context.Context, ag *colab.ExecAgent, cl *colab.Client, rt col
 		mu.Unlock()
 	}
 	if n > 0 && final {
-		fmt.Fprintf(cw, "  Pulled %d file(s) -> %s\n", n, lDst)
+		fmt.Fprintf(cw, "  \x1b[32mPulled\x1b[0m %d file(s) -> %s\n", n, lDst)
 	} else if n > 0 {
-		fmt.Fprintf(cw, "  [colabgpu] mirrored %d updated checkpoint file(s) -> %s\n", n, lDst)
+		fmt.Fprintf(cw, "  \x1b[2m[colabgpu] mirrored %d updated checkpoint file(s) -> %s\x1b[0m\n", n, lDst)
 	}
 }
 

@@ -74,13 +74,13 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, connectPi bool) 
 	if asJSON {
 		return json.NewEncoder(w).Encode(info)
 	}
-	fmt.Fprintf(w, "\n  READY %s on %s (%s)\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  TLS:      TLS 1.3 · %s\n",
+	fmt.Fprintf(w, "\n  \x1b[1;32mREADY %s\x1b[0m \x1b[2mon %s (%s)\x1b[0m\n  \x1b[2mBase URL:\x1b[0m \x1b[36m%s\x1b[0m\n  \x1b[2mAPI Key:\x1b[0m  %s\n  \x1b[2mCA Cert:\x1b[0m  \x1b[2m%s\x1b[0m\n  \x1b[2mTLS:\x1b[0m      \x1b[36mTLS 1.3 · %s\x1b[0m\n",
 		info.Model, info.GPU, info.Shape, info.BaseURL, info.APIKey, info.CACertPath, info.PQCGroup)
 	if cost := tui.FormatCostLine(info.Balance, info.BurnRate); cost != "" {
-		fmt.Fprintf(w, "  Cost:     %s\n", cost)
+		fmt.Fprintf(w, "  \x1b[2mCost:\x1b[0m     %s\n", cost)
 	}
 	printPiNotes(w, info, piPath)
-	fmt.Fprintln(w, "  (Ctrl+C or `colabgpu stop` to free GPU)")
+	fmt.Fprintln(w, "  \x1b[2m(Ctrl+C or `colabgpu stop` to free GPU)\x1b[0m")
 	return nil
 }
 
@@ -88,15 +88,15 @@ func printPiNotes(w io.Writer, info colab.ProxyInfo, piPath string) {
 	if piPath == "" {
 		return
 	}
-	fmt.Fprintf(w, "  pi:       %s\n", piPath)
+	fmt.Fprintf(w, "  \x1b[2mpi:\x1b[0m       %s\n", piPath)
 	_, trustNote := piagent.PersistCATrust(info.CACertPath)
-	line := "  Trust CA: " + piagent.CAEnvCommand(info.CACertPath)
+	line := "  \x1b[32mTrust CA:\x1b[0m " + piagent.CAEnvCommand(info.CACertPath)
 	if trustNote != "" {
-		line += " (" + trustNote + ")"
+		line += " \x1b[2m(" + trustNote + ")\x1b[0m"
 	}
 	fmt.Fprintln(w, line)
-	fmt.Fprintf(w, "  Run:      %s\n", piagent.RunCommand(info.Model))
+	fmt.Fprintf(w, "  \x1b[33mRun:\x1b[0m      \x1b[33m%s\x1b[0m\n", piagent.RunCommand(info.Model))
 	if !piagent.HasPi() {
-		fmt.Fprintf(w, "  Install pi: %s\n", piagent.InstallCommand())
+		fmt.Fprintf(w, "  \x1b[2mInstall pi: %s\x1b[0m\n", piagent.InstallCommand())
 	}
 }

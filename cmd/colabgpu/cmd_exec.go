@@ -89,7 +89,7 @@ func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer)
 	defer stopWatch()
 	finalPull := runExecPullLoop(jobCtx, ag, cr.cl, cr.rt, rPath, lDst, 2*time.Minute, cw)
 
-	fmt.Fprintf(cw, "  Running on %s (%s): %s\n", cr.gpu, cr.shape, o.cmdStr)
+	fmt.Fprintf(cw, "  \x1b[2mRunning on %s (%s):\x1b[0m %s\n", cr.gpu, cr.shape, o.cmdStr)
 	rc, runErr := ag.Run(jobCtx, colab.ExecRequest{ID: jobID, Cmd: o.cmdStr, CWD: "/content/work", Env: o.env}, cw.Wrap(out), cw, cw.UpdateGPU)
 	cw.Clear()
 	finalPull()
@@ -139,7 +139,7 @@ func prepareExecAgent(ctx context.Context, o execJobOpts, errOut io.Writer) (com
 			teardownCompute(cr, false, errOut)
 			return computeRuntime{}, nil, nil, serr
 		}
-		fmt.Fprintf(errOut, "  Synced %d files -> /content/work\n", n)
+		fmt.Fprintf(errOut, "  \x1b[32mSynced\x1b[0m %d files -> /content/work\n", n)
 	}
 	return cr, ag, cancelFwd, nil
 }

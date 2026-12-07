@@ -32,25 +32,25 @@ func formatTPSBar(tps float64) string {
 	} else if tps >= 10 {
 		color = "\x1b[36m"
 	}
-	return fmt.Sprintf("%s  %.1f tok/s", thinRail(fill, width, color), tps)
+	return fmt.Sprintf("%s  %s%.1f tok/s\x1b[0m", thinRail(fill, width, color), color, tps)
 }
 
 // FormatTPSMeter renders the per-turn speed meter (bar, tok/s, token count, TTFT, total duration).
 func FormatTPSMeter(st infer.StreamStats) string {
-	return fmt.Sprintf("  %s · %d tok · TTFT %.2fs · %.1fs",
+	return fmt.Sprintf("  %s \x1b[2m· %d tok · TTFT %.2fs · %.1fs\x1b[0m",
 		formatTPSBar(st.TPS), st.Tokens, st.TTFT.Seconds(), st.Total.Seconds())
 }
 
 // ChatLoop reads interactive multi-turn turns and slash commands over the PQC endpoint.
 func ChatLoop(ctx context.Context, client *http.Client, baseURL, apiKey, model string, in io.Reader, out io.Writer, onTPS func(float64)) error {
-	fmt.Fprintf(out, "\n  READY on %s (model: %s)\n  \x1b[2mMulti-turn chat · /bench · /stats · /system · /clear · /help · /quit\x1b[0m\n\n", baseURL, model)
+	fmt.Fprintf(out, "\n  \x1b[1;32mREADY on %s (%s)\x1b[0m\n  \x1b[2mMulti-turn chat · /bench · /stats · /system · /clear · /help · /quit\x1b[0m\n\n", baseURL, model)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	var sess chatSession
 	for {
-		promptPrefix := "  > "
+		promptPrefix := "  \x1b[1;36m>\x1b[0m "
 		if turns := len(sess.history) / 2; turns > 0 {
-			promptPrefix = fmt.Sprintf("  \x1b[2m[%d]\x1b[0m > ", turns)
+			promptPrefix = fmt.Sprintf("  \x1b[2m[%d]\x1b[0m \x1b[1;36m>\x1b[0m ", turns)
 		}
 		fmt.Fprint(out, promptPrefix)
 		if !sc.Scan() {
@@ -72,7 +72,7 @@ func ChatLoop(ctx context.Context, client *http.Client, baseURL, apiKey, model s
 		st, err := infer.ChatMessagesStats(ctx, client, baseURL, apiKey, model, msgs, tw, true)
 		tw.stop()
 		if err != nil {
-			fmt.Fprintf(out, "\n  error: %v\n\n", err)
+			fmt.Fprintf(out, "\n  \x1b[33merror: %v\x1b[0m\n\n", err)
 			continue
 		}
 		sess.history = append(sess.history, infer.Message{Role: "user", Content: q}, infer.Message{Role: "assistant", Content: st.Reply})

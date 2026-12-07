@@ -45,12 +45,12 @@ func (c *cockpitWriter) UpdateGPU(g colab.GPUStat) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	line := fmt.Sprintf("\r\x1b[2K  [%s · VRAM %.1f/%.1fGB · Util %d%%",
+	line := fmt.Sprintf("\r\x1b[2K  \x1b[36m[%s · VRAM %.1f/%.1fGB · Util %d%%",
 		g.Name, float64(g.VRAMUsedMB)/1024, float64(g.VRAMTotalMB)/1024, g.Util)
 	if c.rate > 0 {
 		line += fmt.Sprintf(" · %.1f CU/hr", c.rate)
 	}
-	_, _ = io.WriteString(c.w, line+"]")
+	_, _ = io.WriteString(c.w, line+"]\x1b[0m")
 	c.active = true
 }
 

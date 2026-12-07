@@ -96,9 +96,9 @@ func waitFlavor(step, tick int) string {
 func RenderStepGPULoading(w io.Writer, tick int) {
 	var b bytes.Buffer
 	spin := brailleSpin[tick%len(brailleSpin)]
-	fmt.Fprintf(&b, "\n  colabgpu · \x1b[36m%s\x1b[0m \x1b[2mconnecting\x1b[0m  %s\n", spin, waveMeter(tick))
+	fmt.Fprintf(&b, "\n  \x1b[1mcolabgpu\x1b[0m \x1b[2m·\x1b[0m \x1b[36m%s\x1b[0m \x1b[2mconnecting\x1b[0m  %s\n", spin, waveMeter(tick))
 	fmt.Fprint(&b, "  \x1b[2mStep 1 of 3 — Pick compute or resume running session\x1b[0m\n\n")
-	fmt.Fprint(&b, "  \x1b[36m> \x1b[0mAuto (best available GPU)\n")
+	fmt.Fprint(&b, "  \x1b[1;36m> \x1b[0m\x1b[1mAuto (best available GPU)\x1b[0m\n")
 	for i := 0; i < 4; i++ {
 		fmt.Fprintf(&b, "    \x1b[2m···\x1b[0m           %s   \x1b[2m-- GB\x1b[0m\n", cometRail(tick+i*3, 12))
 	}

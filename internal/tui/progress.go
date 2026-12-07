@@ -36,8 +36,8 @@ var deployStages = []string{
 func RenderLoading(w io.Writer, title, detail string, tick int) {
 	var b bytes.Buffer
 	spin := brailleSpin[tick%len(brailleSpin)]
-	fmt.Fprintf(&b, "\n  colabgpu · %s\n\n", title)
-	fmt.Fprintf(&b, "  \x1b[36m%s\x1b[0m %s  %s  %s\n", spin, cometRail(tick, 20), waveMeter(tick), detail)
+	fmt.Fprintf(&b, "\n  \x1b[1mcolabgpu\x1b[0m \x1b[2m·\x1b[0m %s\n\n", title)
+	fmt.Fprintf(&b, "  \x1b[36m%s\x1b[0m %s  %s  \x1b[2m%s\x1b[0m\n", spin, cometRail(tick, 20), waveMeter(tick), detail)
 	fmt.Fprint(&b, "\n  \x1b[2mCtrl+C to cancel\x1b[0m\n")
 	flushInteractiveFrame(w, b.String())
 }
@@ -50,7 +50,7 @@ func RenderDeploy(w io.Writer, d DeployView) {
 		gpuLabel += " (" + d.Shape + ")"
 	}
 	elapsed := time.Since(d.StartedAt).Truncate(time.Second)
-	fmt.Fprintf(&b, "\n  colabgpu · Deploying %s on %s · %s\n\n", truncName(d.Model, 34), gpuLabel, formatElapsed(elapsed))
+	fmt.Fprintf(&b, "\n  \x1b[1mcolabgpu\x1b[0m \x1b[2m·\x1b[0m Deploying \x1b[36m%s\x1b[0m on \x1b[32m%s\x1b[0m \x1b[2m· %s\x1b[0m\n\n", truncName(d.Model, 34), gpuLabel, formatElapsed(elapsed))
 	if d.VMHW != "" {
 		fmt.Fprintf(&b, "  \x1b[2m%s\x1b[0m\n\n", d.VMHW)
 	}
@@ -89,13 +89,13 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 		if d.FileTotal > 1 {
 			fileTag = fmt.Sprintf("%s (%d/%d)", truncName(d.File, 28), d.FileIdx, d.FileTotal)
 		}
-		fmt.Fprintf(b, "  %s %.0f%% · %s / %s", shimmerBar(d.Done, d.Total, d.Tick, 22), pct, formatBytesGB(d.Done), formatBytesGB(d.Total))
+		fmt.Fprintf(b, "  %s \x1b[36m%.0f%%\x1b[0m \x1b[2m· %s / %s\x1b[0m", shimmerBar(d.Done, d.Total, d.Tick, 22), pct, formatBytesGB(d.Done), formatBytesGB(d.Total))
 		if d.BPS > 0 {
-			fmt.Fprintf(b, " · %.0f MB/s %s · ETA %s", float64(d.BPS)/1e6, waveMeter(d.Tick), formatETA(d.Done, d.Total, d.BPS))
+			fmt.Fprintf(b, " \x1b[2m·\x1b[0m \x1b[32m%.0f MB/s\x1b[0m %s \x1b[2m· ETA %s\x1b[0m", float64(d.BPS)/1e6, waveMeter(d.Tick), formatETA(d.Done, d.Total, d.BPS))
 		}
 		fmt.Fprintln(b)
 		if fileTag != "" {
-			fmt.Fprintf(b, "  File: %s\n", fileTag)
+			fmt.Fprintf(b, "  \x1b[2mFile:\x1b[0m %s\n", fileTag)
 		}
 		return
 	}
@@ -114,7 +114,7 @@ func writeRunning(w io.Writer, running []colab.RunningRuntime) {
 	if len(running) == 0 {
 		return
 	}
-	fmt.Fprint(w, "\n  Running now\n")
+	fmt.Fprint(w, "\n  \x1b[2mRunning now\x1b[0m\n")
 	limit := len(running)
 	if limit > 5 {
 		limit = 5
@@ -129,9 +129,9 @@ func writeRunning(w io.Writer, running []colab.RunningRuntime) {
 			state = "\x1b[32m●\x1b[0m " + truncName(strings.Join(r.Models, ", "), 38)
 		}
 		if r.BaseURL != "" {
-			state += " (" + r.BaseURL + ")"
+			state += " \x1b[36m(" + r.BaseURL + ")\x1b[0m"
 		}
-		fmt.Fprintf(w, "    %-14s %s\n", gpu, state)
+		fmt.Fprintf(w, "    \x1b[1m%-14s\x1b[0m %s\n", gpu, state)
 	}
 }
 

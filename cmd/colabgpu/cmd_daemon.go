@@ -154,8 +154,8 @@ func printDaemonReady(w io.Writer, info colab.ProxyInfo, idle time.Duration, piP
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
-	fmt.Fprintf(w, "\n  colabgpu · Listening \x1b[2m(0 CU/hr until first prompt)\x1b[0m\n\n")
-	fmt.Fprintf(w, "  Model:    %s\n  Base URL: %s\n  API Key:  %s\n  CA Cert:  %s\n  Idle:     sleeps GPU after %s\n",
+	fmt.Fprintf(w, "\n  \x1b[1mcolabgpu\x1b[0m \x1b[2m· Listening\x1b[0m \x1b[1;32m(0 CU/hr until first prompt)\x1b[0m\n\n")
+	fmt.Fprintf(w, "  \x1b[2mModel:\x1b[0m    %s\n  \x1b[2mBase URL:\x1b[0m \x1b[36m%s\x1b[0m\n  \x1b[2mAPI Key:\x1b[0m  %s\n  \x1b[2mCA Cert:\x1b[0m  \x1b[2m%s\x1b[0m\n  \x1b[2mIdle:     sleeps GPU after %s\x1b[0m\n",
 		info.Model, info.BaseURL, info.APIKey, info.CACertPath, idle)
 	printPiNotes(w, info, piPath)
 	fmt.Fprint(w, "\n  \x1b[2mCtrl+C or `colabgpu stop` to exit\x1b[0m\n")

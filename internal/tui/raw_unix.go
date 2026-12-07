@@ -12,6 +12,9 @@ import (
 	"unsafe"
 )
 
+// EnableANSI is a no-op on POSIX terminals where ANSI escapes are native.
+func EnableANSI() {}
+
 // EnableRaw puts a POSIX terminal into raw single-key mode and returns a restore function.
 func EnableRaw(in *os.File) (func(), error) { return enableRawInput(in) }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 var version = "dev"
@@ -25,6 +26,7 @@ func (e exitError) Error() string { return e.err.Error() }
 func (e exitError) Unwrap() error { return e.err }
 
 func main() {
+	tui.EnableANSI()
 	err := dispatch(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	if err == nil {
 		return

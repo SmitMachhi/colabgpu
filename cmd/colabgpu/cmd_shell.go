@@ -102,7 +102,7 @@ func syncWorkspace(ctx context.Context, cr computeRuntime, dir string, errOut io
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(errOut, "  Synced %d files -> /content/work\n", n)
+	fmt.Fprintf(errOut, "  \x1b[32mSynced\x1b[0m %d files -> /content/work\n", n)
 	return nil
 }
 
@@ -125,9 +125,9 @@ func writeShellDryRun(gpuMode, syncDir string, port int, keep, wait, asJSON bool
 func teardownCompute(cr computeRuntime, keep bool, errOut io.Writer) {
 	if keep || cr.reused {
 		cr.detachFn()
-		fmt.Fprintf(errOut, "\n  Keeping %s warm (run \"colabgpu stop\" when done)\n", cr.gpu)
+		fmt.Fprintf(errOut, "\n  \x1b[2mKeeping %s warm (run \"colabgpu stop\" when done)\x1b[0m\n", cr.gpu)
 		return
 	}
 	cr.deleteFn()
-	fmt.Fprintf(errOut, "\n  Deleted %s runtime (0 CU idle)\n", cr.gpu)
+	fmt.Fprintf(errOut, "\n  \x1b[1;32mDeleted %s runtime (0 CU idle)\x1b[0m\n", cr.gpu)
 }

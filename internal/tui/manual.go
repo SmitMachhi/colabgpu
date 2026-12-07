@@ -21,13 +21,17 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, s
 	for idx := start; idx < end; idx++ {
 		ptr := "  "
 		if idx == cursor {
-			ptr = "\x1b[36m> \x1b[0m"
+			ptr = "\x1b[1;36m> \x1b[0m"
 		}
 		if idx == 0 {
-			fmt.Fprintf(&b, "  %s\x1b[36m+\x1b[0m \x1b[1mEnter manually\x1b[0m  \x1b[2mPaste HF link, org/repo, or search\x1b[0m\n", ptr)
+			if idx == cursor {
+				fmt.Fprintf(&b, "  %s\x1b[36m+\x1b[0m \x1b[1mEnter manually\x1b[0m  \x1b[2mPaste HF link, org/repo, or search\x1b[0m\n", ptr)
+			} else {
+				fmt.Fprintf(&b, "  %s\x1b[2m+ Enter manually  Paste HF link, org/repo, or search\x1b[0m\n", ptr)
+			}
 			continue
 		}
-		formatModelRow(&b, ptr, gradeGPU, fits[idx-1])
+		formatModelRow(&b, ptr, gradeGPU, fits[idx-1], idx == cursor)
 	}
 	rows := end - start
 	if len(fits) == 0 && searchLabel != "" {
@@ -45,7 +49,7 @@ func RenderStepModel(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, s
 func RenderStepModelLoading(w io.Writer, sum ComputeSummary, tick int) {
 	var b bytes.Buffer
 	writeStep2Chrome(&b, sum, "", "", -1, -1)
-	fmt.Fprint(&b, "  \x1b[36m> \x1b[0m\x1b[36m+\x1b[0m \x1b[1mEnter manually\x1b[0m  \x1b[2mPaste HF link, org/repo, or search\x1b[0m\n")
+	fmt.Fprint(&b, "  \x1b[1;36m> \x1b[0m\x1b[36m+\x1b[0m \x1b[1mEnter manually\x1b[0m  \x1b[2mPaste HF link, org/repo, or search\x1b[0m\n")
 	for row := 0; row < 4; row++ {
 		b.WriteString(formatSkeletonRow(row, tick))
 	}
@@ -55,8 +59,8 @@ func RenderStepModelLoading(w io.Writer, sum ComputeSummary, tick int) {
 
 func writeStep2Chrome(b *bytes.Buffer, sum ComputeSummary, searchLabel, notice string, modelCursor, total int) (string, string) {
 	gpuHdr, gradeGPU := gpuHeader(sum)
-	fmt.Fprintf(b, "\n  colabgpu · %s\n", gpuHdr)
-	fmt.Fprint(b, "  Step 2 of 3 — Pick a model\n\n")
+	fmt.Fprintf(b, "\n  \x1b[1mcolabgpu\x1b[0m \x1b[2m·\x1b[0m \x1b[36m%s\x1b[0m\n", gpuHdr)
+	fmt.Fprint(b, "  \x1b[2mStep 2 of 3 — Pick a model\x1b[0m\n\n")
 	if notice != "" {
 		fmt.Fprintf(b, "  \x1b[33m%s\x1b[0m\n", truncName(notice, 74))
 	}
@@ -105,8 +109,8 @@ func PromptManualGGUF(in io.Reader, out io.Writer, sum ComputeSummary, initial, 
 func RenderManualGGUF(w io.Writer, sum ComputeSummary, input, notice string) {
 	var b bytes.Buffer
 	gpuHdr, _ := gpuHeader(sum)
-	fmt.Fprintf(&b, "\n  colabgpu · %s\n", gpuHdr)
-	fmt.Fprint(&b, "  Step 2 of 3 — Paste GGUF model\n\n")
+	fmt.Fprintf(&b, "\n  \x1b[1mcolabgpu\x1b[0m \x1b[2m·\x1b[0m \x1b[36m%s\x1b[0m\n", gpuHdr)
+	fmt.Fprint(&b, "  \x1b[2mStep 2 of 3 — Paste GGUF model\x1b[0m\n\n")
 	fmt.Fprint(&b, "  Paste a Hugging Face GGUF URL, org/repo, or search keyword:\n\n")
 	fmt.Fprintf(&b, "  \x1b[36m>\x1b[0m %s_\n\n", input)
 	if notice != "" {

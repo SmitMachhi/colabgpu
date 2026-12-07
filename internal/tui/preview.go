@@ -68,7 +68,10 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 	for i, lbl := range []string{deployLbl, "Pick a different GPU", "Edit / pick a different model"} {
 		ptr := "  "
 		if i == cursor {
-			ptr = "\x1b[36m> \x1b[0m"
+			ptr = "\x1b[1;36m> \x1b[0m"
+			lbl = "\x1b[1m" + lbl + "\x1b[0m"
+		} else {
+			lbl = "\x1b[2m" + lbl + "\x1b[0m"
 		}
 		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
 	}
@@ -79,12 +82,12 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 func previewCardLines(est catalog.PerfEstimate) []string {
 	badge, fitText := formatFitCell(catalog.ModelFit{Model: catalog.Model{Q4Bytes: est.ModelBytes}}, est.TargetGPU)
 	lines := []string{
-		"Model:       " + truncName(est.ModelID, 52),
-		fmt.Sprintf("Quant:       %s · %s  %s %s", est.Quant, formatBytesGB(est.ModelBytes), badge, fitText),
-		"VRAM:        " + formatVRAMGauge(est.ModelBytes, est.VRAMGB),
+		"\x1b[2mModel:\x1b[0m       \x1b[1m" + truncName(est.ModelID, 52) + "\x1b[0m",
+		fmt.Sprintf("\x1b[2mQuant:\x1b[0m       \x1b[36m%s · %s\x1b[0m  %s %s", est.Quant, formatBytesGB(est.ModelBytes), badge, fitText),
+		"\x1b[2mVRAM:\x1b[0m        " + formatVRAMGauge(est.ModelBytes, est.VRAMGB),
 	}
 	if est.MeasuredTPS > 0 {
-		lines = append(lines, "Speed:       "+formatTPSBar(est.MeasuredTPS)+"  \x1b[2m(measured)\x1b[0m")
+		lines = append(lines, "\x1b[2mSpeed:\x1b[0m       "+formatTPSBar(est.MeasuredTPS)+"  \x1b[2m(measured)\x1b[0m")
 	}
 	return lines
 }

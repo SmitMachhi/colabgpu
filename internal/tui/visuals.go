@@ -33,7 +33,13 @@ func formatGPUCapacityBar(vramGB, maxVRAM int) string {
 	if fill > width {
 		fill = width
 	}
-	return fmt.Sprintf("%s  %2d GB", thinRail(fill, width, "\x1b[36m"), vramGB)
+	clr := "\x1b[2m"
+	if vramGB >= 80 {
+		clr = "\x1b[32m"
+	} else if vramGB >= 24 {
+		clr = "\x1b[36m"
+	}
+	return fmt.Sprintf("%s  \x1b[2m%2d GB\x1b[0m", thinRail(fill, width, clr), vramGB)
 }
 
 func formatVRAMGauge(modelBytes int64, vramGB int) string {
@@ -51,11 +57,11 @@ func formatVRAMGauge(modelBytes int64, vramGB int) string {
 			fill = width
 		}
 		freeKV := math.Max(0, float64(vramGB)-sizeGB)
-		return fmt.Sprintf("%s  %.1f / %d GB · %.1f GB KV free",
+		return fmt.Sprintf("%s  \x1b[2m%.1f / %d GB · %.1f GB KV free\x1b[0m",
 			thinRail(fill, width, "\x1b[32m"), sizeGB, vramGB, freeKV)
 	}
 	spill := math.Max(0, sizeGB-float64(vramGB))
-	return fmt.Sprintf("%s  %.0f / %d GB · +%.0f GB CPU spill",
+	return fmt.Sprintf("%s  \x1b[33m%.0f / %d GB · +%.0f GB CPU spill\x1b[0m",
 		thinRail(width, width, "\x1b[33m"), sizeGB, vramGB, spill)
 }
 

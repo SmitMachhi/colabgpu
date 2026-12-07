@@ -85,6 +85,20 @@ func HasQueuedInput(in *os.File) bool {
 	return false
 }
 
+// EnableANSI enables VT ANSI escape processing on Windows stdout and stderr consoles.
+func EnableANSI() {
+	for _, f := range []*os.File{os.Stdout, os.Stderr} {
+		if f == nil {
+			continue
+		}
+		h := syscall.Handle(f.Fd())
+		var mode uint32
+		if r, _, _ := getConsoleMode.Call(uintptr(h), uintptr(unsafe.Pointer(&mode))); r != 0 {
+			_, _, _ = setConsoleMode.Call(uintptr(h), uintptr(mode|enableVirtualTermOutput))
+		}
+	}
+}
+
 // EnableRaw puts the console into raw single-key mode and returns a restore function.
 func EnableRaw(in *os.File) (func(), error) { return enableRawInput(in) }
 
