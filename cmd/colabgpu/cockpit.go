@@ -65,3 +65,20 @@ func (c *cockpitWriter) Clear() {
 		c.active = false
 	}
 }
+
+type clearWriter struct {
+	c *cockpitWriter
+	w io.Writer
+}
+
+func (cw clearWriter) Write(p []byte) (int, error) {
+	cw.c.Clear()
+	return cw.w.Write(p)
+}
+
+func (c *cockpitWriter) Wrap(w io.Writer) io.Writer {
+	if !c.tty {
+		return w
+	}
+	return clearWriter{c: c, w: w}
+}

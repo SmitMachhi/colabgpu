@@ -90,7 +90,7 @@ func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer)
 	finalPull := runExecPullLoop(jobCtx, ag, cr.cl, cr.rt, rPath, lDst, 2*time.Minute, cw)
 
 	fmt.Fprintf(cw, "  Running on %s (%s): %s\n", cr.gpu, cr.shape, o.cmdStr)
-	rc, runErr := ag.Run(jobCtx, colab.ExecRequest{ID: jobID, Cmd: o.cmdStr, CWD: "/content/work", Env: o.env}, out, cw, cw.UpdateGPU)
+	rc, runErr := ag.Run(jobCtx, colab.ExecRequest{ID: jobID, Cmd: o.cmdStr, CWD: "/content/work", Env: o.env}, cw.Wrap(out), cw, cw.UpdateGPU)
 	cw.Clear()
 	finalPull()
 	if runErr != nil {
