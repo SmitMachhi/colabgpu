@@ -148,11 +148,11 @@ def is_runnable_gguf(path):
     with open(path, "rb") as f: head = f.read(8192)
     return head[:4] == b"GGUF" and not any(t in head for t in (b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00adapter", b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00imatrix"))
 
-def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_bytes, env):
+def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_bytes, env, fixed=False):
     emit("load", detail="Loading model weights into GPU...")
     base = [srv, "-m", model_path, "--alias", repo, "--host", "127.0.0.1", "--port", str(port), "--jinja", "-np", "1"]
     kv = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
-    profiles = [["-ngl", "999", "-c", "0"] + kv, ["-ngl", "999", "-c", str(ctx_len)] + kv, ["-ngl", "999", "-c", "65536"] + kv, ["-ngl", "999", "-c", "32768"] + kv, ["-ngl", "999", "-c", "8192"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "0"] + kv, ["-ngl", "999", "--cpu-moe", "-c", str(ctx_len)] + kv, ["-ngl", "999", "--cpu-moe", "-c", "65536"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "32768"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "8192"], ["-ngl", "0", "-c", "4096"]]
+    profiles = (lambda ps: [ps[1]] if fixed else ps)([["-ngl", "999", "-c", "0"] + kv, ["-ngl", "999", "-c", str(ctx_len)] + kv, ["-ngl", "999", "-c", "65536"] + kv, ["-ngl", "999", "-c", "32768"] + kv, ["-ngl", "999", "-c", "8192"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "0"] + kv, ["-ngl", "999", "--cpu-moe", "-c", str(ctx_len)] + kv, ["-ngl", "999", "--cpu-moe", "-c", "65536"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "32768"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "8192"], ["-ngl", "0", "-c", "4096"]])
     rc, tail, bad_file = 1, collections.deque(maxlen=40), False
     for idx, extra in enumerate(profiles):
         if idx > 0:
@@ -171,7 +171,7 @@ def start_llama_server(srv, model_path, repo, ctx_len, port, total_size, vram_by
     return rc, tail, bad_file
 
 def main():
-    repo_arg, ctx_len, port = sys.argv[1].strip().strip("'\""), int(sys.argv[2]), int(sys.argv[3])
+    repo_arg, ctx_len, port, fixed = sys.argv[1].strip().strip("'\""), int(sys.argv[2]), int(sys.argv[3]), len(sys.argv) > 4 and sys.argv[4] == "fixed"
     repo, quant = (repo_arg.split(":", 1) + [""])[:2]
     hf_token, cache_dir = os.environ.get("HF_TOKEN", "").strip(), detect_cache_root()
     stop_existing_server(port)
@@ -192,7 +192,7 @@ def main():
         if not is_runnable_gguf(local_files[0]):
             if more: emit("load", detail=f"Self-healing: skipping non-model GGUF {os.path.basename(local_files[0])}, trying next..."); continue
             fatal(f"{os.path.basename(local_files[0])} is not a runnable LLM GGUF")
-        rc, tail, bad_file = start_llama_server(srv, local_files[0], repo, ctx_len, port, total_size, vram_bytes, env)
+        rc, tail, bad_file = start_llama_server(srv, local_files[0], repo, ctx_len, port, total_size, vram_bytes, env, fixed)
         if rc == 0: return
         if bad_file and more: emit("load", detail=f"Self-healing: {os.path.basename(local_files[0])} failed to load, trying next quant..."); continue
         fatal("llama-server exited " + str(rc) + "\n" + "\n".join(tail), rc)

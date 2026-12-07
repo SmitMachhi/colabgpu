@@ -107,7 +107,7 @@ func waitAnimated[T any](ch <-chan T, render func(int)) T {
 
 func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), sum tui.ComputeSummary, store *categoryStore) error {
 	busy := make(map[string]bool)
-	gpuNotice, pendingModel, switchGPU, switchRT := "", "", "", ""
+	gpuNotice, pendingModel, pendingCtx, switchGPU, switchRT := "", "", 0, "", ""
 	opts := tui.BuildStep1Choices(sum)
 	for {
 		choice, quit, err := nextStep1Choice(f, out, sum, opts, busy, gpuNotice, switchGPU, switchRT)
@@ -116,36 +116,36 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 			return err
 		}
 		sum.SelectedGPU, gpuNotice = choice.GPU, ""
-		modelID := pendingModel
+		modelID, ctxLen := pendingModel, pendingCtx
 		if choice.Kind == "resume" {
-			modelID = choice.Model
+			modelID, ctxLen = choice.Model, 0
 		} else if modelID == "" {
-			m, pg, pr, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, store)
+			sel, goBack, quitM, perr := pickModelStep(ctx, f, out, sum, store)
 			if perr != nil || quitM {
 				return perr
 			}
 			if goBack {
 				continue
 			}
-			if pg != "" {
-				choice.GPU, choice.RuntimeName, sum.SelectedGPU = pg, pr, pg
+			if sel.gpu != "" {
+				choice.GPU, choice.RuntimeName, sum.SelectedGPU = sel.gpu, sel.rt, sel.gpu
 			}
-			modelID = m
+			modelID, ctxLen = sel.modelID, sel.ctxLen
 		}
-		derr := deployInteractiveView(ctx, f, out, stopScreen, modelID, choice.GPU, choice.RuntimeName)
+		derr := deployInteractiveView(ctx, f, out, stopScreen, modelID, choice.GPU, choice.RuntimeName, ctxLen)
 		var sw errSwitchModel
 		if errors.As(derr, &sw) {
-			switchGPU, switchRT, pendingModel = sw.gpu, sw.runtimeName, ""
+			switchGPU, switchRT, pendingModel, pendingCtx = sw.gpu, sw.runtimeName, "", 0
 			continue
 		}
 		if !errors.Is(derr, errGPUBusy) {
 			return derr
 		}
 		if strings.EqualFold(choice.GPU, "auto") {
-			pendingModel = modelID
+			pendingModel, pendingCtx = modelID, ctxLen
 			gpuNotice = "All GPUs are busy on Colab — retry or pick one"
 		} else {
-			busy[choice.GPU], pendingModel = true, modelID
+			busy[choice.GPU], pendingModel, pendingCtx = true, modelID, ctxLen
 			gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
 		}
 	}

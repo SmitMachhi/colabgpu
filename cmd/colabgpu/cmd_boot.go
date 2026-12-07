@@ -19,7 +19,7 @@ import (
 
 type upOptions struct {
 	model, gpuMode, runtimeName, oauthPath, project string
-	port                                            int
+	port, ctxLen                                    int
 	ttl, idle                                       time.Duration
 	jsonOut, dryRun, connectPi, keepWarm, wait      bool
 	useSubpathFallback                              bool
@@ -85,7 +85,7 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 
 func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer, reused bool) (runtimeHandles, error) {
 	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, CreatedAt: time.Now()})
-	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), 0)
+	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), opts.ctxLen)
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	if opts.OnStage != nil {
 		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", gpu, shape))

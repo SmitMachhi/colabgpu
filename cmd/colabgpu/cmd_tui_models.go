@@ -97,7 +97,12 @@ func waitCategoryInPlace(f *os.File, out io.Writer, sum tui.ComputeSummary, stor
 	}
 }
 
-func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore) (modelID, pickedGPU, pickedRT string, goBack, quit bool, err error) {
+type modelSelection struct {
+	modelID, gpu, rt string
+	ctxLen           int
+}
+
+func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore) (sel modelSelection, goBack, quit bool, err error) {
 	cats, activeIdx, notice, searchLabel := hf.Categories(), 0, "", ""
 	sum.Categories = categoryLabels()
 	var customFits []catalog.ModelFit
@@ -115,7 +120,7 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 		}
 		pick, merr := tui.PickModel(f, out, sum, fits, searchLabel, notice)
 		if merr != nil || pick.GoBack || pick.Quit {
-			return "", "", "", pick.GoBack, pick.Quit, merr
+			return modelSelection{}, pick.GoBack, pick.Quit, merr
 		}
 		if pick.CatDelta != 0 {
 			activeIdx = (activeIdx + pick.CatDelta + len(cats)) % len(cats)
@@ -123,22 +128,22 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 			continue
 		}
 		if !pick.OpenManual {
-			id, pg, pr, backToPick, qm, msg := confirmModelPick(ctx, f, out, sum, pick.ModelID)
+			s, backToPick, qm, msg := confirmModelPick(ctx, f, out, sum, pick.ModelID)
 			if qm {
-				return "", "", "", false, true, nil
+				return modelSelection{}, false, true, nil
 			}
 			if backToPick {
 				notice = msg
 				continue
 			}
-			return id, pg, pr, false, false, nil
+			return s, false, false, nil
 		}
-		id, pg, pr, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
+		s, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
 		if qm {
-			return "", "", "", false, true, nil
+			return modelSelection{}, false, true, nil
 		}
-		if id != "" {
-			return id, pg, pr, false, false, nil
+		if s.modelID != "" {
+			return s, false, false, nil
 		}
 		if len(found) > 0 {
 			customFits, searchLabel, notice = found, qLabel, ""
@@ -146,37 +151,37 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 	}
 }
 
-func confirmModelPick(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, modelID string) (id, pg, pr string, retry, quit bool, notice string) {
-	dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, modelID)
+func confirmModelPick(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, modelID string) (sel modelSelection, retry, quit bool, notice string) {
+	dep, pg, pr, ctxLen, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, modelID)
 	if qm {
-		return "", "", "", false, true, ""
+		return modelSelection{}, false, true, ""
 	}
 	if errMsg != "" || !dep {
-		return "", "", "", true, false, errMsg
+		return modelSelection{}, true, false, errMsg
 	}
-	return modelID, pg, pr, false, false, ""
+	return modelSelection{modelID: modelID, gpu: pg, rt: pr, ctxLen: ctxLen}, false, false, ""
 }
 
-func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, seed string) (modelID, gpu, rt string, found []catalog.ModelFit, label string, quit bool) {
+func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, seed string) (sel modelSelection, found []catalog.ModelFit, label string, quit bool) {
 	val, notice := seed, ""
 	for {
 		entered, back, q := tui.PromptManualGGUF(f, out, sum, val, notice)
 		if q || back {
-			return "", "", "", nil, "", q
+			return modelSelection{}, nil, "", q
 		}
 		val = entered
 		norm := hf.NormalizeRepoInput(entered)
 		if strings.Contains(norm, "/") {
-			dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, norm)
+			dep, pg, pr, ctxLen, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, norm)
 			if qm {
-				return "", "", "", nil, "", true
+				return modelSelection{}, nil, "", true
 			}
 			if errMsg != "" {
 				notice = errMsg
 				continue
 			}
 			if dep {
-				return norm, pg, pr, nil, "", false
+				return modelSelection{modelID: norm, gpu: pg, rt: pr, ctxLen: ctxLen}, nil, "", false
 			}
 			notice = ""
 			continue
@@ -187,7 +192,7 @@ func runManualGGUFStep(ctx context.Context, f *os.File, out io.Writer, sum tui.C
 		} else if len(hr.fits) == 0 {
 			notice = fmt.Sprintf("No GGUF models matched %q — try another keyword or org/repo", entered)
 		} else {
-			return "", "", "", hr.fits, entered, false
+			return modelSelection{}, hr.fits, entered, false
 		}
 	}
 }

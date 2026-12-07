@@ -21,28 +21,30 @@ type previewResult struct {
 	err   error
 }
 
-func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string) (deploy bool, pickedGPU, pickedRT string, quit bool, errMsg string) {
+func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string) (deploy bool, pickedGPU, pickedRT string, ctxLen int, quit bool, errMsg string) {
 	changedGPU := false
 	for {
 		pr := fetchPreviewEstimate(ctx, out, sum, rawModel)
 		if pr.err != nil {
-			return false, "", "", false, pr.err.Error()
+			return false, "", "", 0, false, pr.err.Error()
 		}
-		switch tui.ConfirmModelPreview(f, out, sum, pr.est) {
+		var act tui.PreviewAction
+		act, ctxLen = tui.ConfirmModelPreviewChoice(f, out, sum, pr.est, ctxLen)
+		switch act {
 		case tui.PreviewDeploy:
 			if !changedGPU {
-				return true, "", "", false, ""
+				return true, "", "", ctxLen, false, ""
 			}
-			return true, sum.SelectedGPU, pickedRT, false, ""
+			return true, sum.SelectedGPU, pickedRT, ctxLen, false, ""
 		case tui.PreviewPickGPU:
 			c, cancel, perr := tui.PickGPU(f, out, sum, 0, "Pick hardware for "+pr.est.ModelID, nil)
 			if perr == nil && !cancel {
 				sum.SelectedGPU, pickedRT, changedGPU = c.GPU, c.RuntimeName, true
 			}
 		case tui.PreviewEditModel:
-			return false, "", "", false, ""
+			return false, "", "", 0, false, ""
 		case tui.PreviewQuit:
-			return false, "", "", true, ""
+			return false, "", "", 0, true, ""
 		}
 	}
 }

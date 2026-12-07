@@ -78,7 +78,7 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	measured := catalog.EstimatePerf(fit.Model, "auto", eligible, qLbl, qBytes, 42.5)
 	tui.RenderModelPreview(&measuredOut, sum, measured, 0)
 	txt := out.String()
-	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Deploy on L4 now", "Pick a different GPU"} {
+	for _, want := range []string{"╭─", "╰─", "Hardware fit", "Auto -> L4", "Q4_K_M · 14GB", "VRAM:", "KV free", "Context:", "Auto (highly recommended)", "won't load", "Context: Auto (Recommended)", "Deploy on L4 now", "Pick a different GPU"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("preview missing %q:\n%s", want, txt)
 		}
@@ -114,6 +114,21 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	}
 	if act := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est); act != tui.PreviewEditModel {
 		t.Fatalf("Confirm Esc = %v, want PreviewEditModel", act)
+	}
+	var warnOut bytes.Buffer
+	tui.RenderModelPreviewCtx(&warnOut, sum, est, 2, 131072)
+	if !strings.Contains(warnOut.String(), "may be too big for L4") || !strings.Contains(warnOut.String(), "131072 tokens") {
+		t.Fatalf("oversized fixed context warning missing:\n%s", warnOut.String())
+	}
+	act, chosenCtx := tui.ConfirmModelPreviewChoice(&sliceReader{chunks: []string{"\x1b[B", "\x1b[B", "\r", "\x1b[C", "\x1b[A", "\x1b[A", "\r"}}, &sink, sum, est, 0)
+	if act != tui.PreviewDeploy || chosenCtx != 32768 {
+		t.Fatalf("ConfirmModelPreviewChoice = (%v, %d), want (PreviewDeploy, 32768)", act, chosenCtx)
+	}
+	if _, fixedCmd := colab.BuildBootCommand("org/m", "", 32768); !strings.Contains(fixedCmd, " 32768 8000 fixed") {
+		t.Fatalf("fixed BuildBootCommand mismatch: %s", fixedCmd)
+	}
+	if _, autoCmd := colab.BuildBootCommand("org/m", "", 0); !strings.Contains(autoCmd, " 131072 8000") || strings.Contains(autoCmd, " fixed") {
+		t.Fatalf("auto BuildBootCommand mismatch: %s", autoCmd)
 	}
 }
 

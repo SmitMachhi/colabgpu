@@ -35,13 +35,13 @@ type errSwitchModel struct{ gpu, runtimeName string }
 
 func (e errSwitchModel) Error() string { return "switch model on " + e.gpu }
 
-func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string) error {
+func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string, ctxLen int) error {
 	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 	sessCtx, cancelAll := context.WithCancel(sessCtx)
 	defer cancelAll()
 
-	h, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode, runtimeName)
+	h, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode, runtimeName, ctxLen)
 	if err != nil {
 		return err
 	}
@@ -120,10 +120,10 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 	}
 }
 
-func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string) (runtimeHandles, error) {
+func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string, ctxLen int) (runtimeHandles, error) {
 	msgCh, resCh := make(chan deployMsg, 32), make(chan bootResult, 1)
 	opts := upOptions{
-		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ttl: 2 * time.Hour, idle: 30 * time.Minute, wait: isAutoGPU(gpuCode),
+		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ctxLen: ctxLen, ttl: 2 * time.Hour, idle: 30 * time.Minute, wait: isAutoGPU(gpuCode),
 		OnStage:     func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
 		OnEvent:     func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
 		OnProvision: func(ev ProvisionEvent) { select { case msgCh <- deployMsg{prov: &ev}: default: } },
