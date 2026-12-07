@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/hf"
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
@@ -39,7 +40,7 @@ func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
 		model = hf.NormalizeRepoInput(rest[0])
 	}
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), *port); ok {
-		return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", *port, warm.Model, warm.GPU)
+		return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", *port, warm.Model, catalog.ChipDisplayName(warm.GPU))
 	}
 	opts := upOptions{model: model, gpuMode: firstNonEmpty(*gpuLong, *gpu), oauthPath: *oauthPath, project: *project, port: *port, idle: *idle, connectPi: *piFlag, jsonOut: *jsonMode}
 	return runLazyDaemon(ctx, opts, out)

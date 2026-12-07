@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
@@ -105,7 +106,7 @@ func checkPQCCAStatus() doctorCheck {
 
 func checkPortStatus(ctx context.Context, port int) doctorCheck {
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), port); ok {
-		return doctorCheck{Name: "port", Status: "ok", Detail: fmt.Sprintf("127.0.0.1:%d serving %s (%s)", port, warm.Model, warm.GPU)}
+		return doctorCheck{Name: "port", Status: "ok", Detail: fmt.Sprintf("127.0.0.1:%d serving %s (%s)", port, warm.Model, catalog.ChipDisplayName(warm.GPU))}
 	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {

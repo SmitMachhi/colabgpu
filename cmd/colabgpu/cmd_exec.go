@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
@@ -89,7 +90,7 @@ func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer)
 	defer stopWatch()
 	finalPull := runExecPullLoop(jobCtx, ag, cr.cl, cr.rt, rPath, lDst, 2*time.Minute, cw)
 
-	fmt.Fprintf(cw, "  \x1b[2mRunning on %s (%s):\x1b[0m %s\n", cr.gpu, cr.shape, o.cmdStr)
+	fmt.Fprintf(cw, "  \x1b[2mRunning on %s (%s):\x1b[0m %s\n", catalog.ChipDisplayName(cr.gpu), cr.shape, o.cmdStr)
 	rc, runErr := ag.Run(jobCtx, colab.ExecRequest{ID: jobID, Cmd: o.cmdStr, CWD: "/content/work", Env: o.env}, cw.Wrap(out), cw, cw.UpdateGPU)
 	cw.Clear()
 	finalPull()

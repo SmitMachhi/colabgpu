@@ -88,9 +88,9 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), opts.ctxLen)
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	if opts.OnStage != nil {
-		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", gpu, shape))
+		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", catalog.ChipDisplayName(gpu), shape))
 	}
-	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, gpu, shape)
+	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, catalog.ChipDisplayName(gpu), shape)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, WantModel: rModel, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
 		if !reused {

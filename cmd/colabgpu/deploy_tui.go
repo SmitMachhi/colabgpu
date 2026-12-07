@@ -35,13 +35,13 @@ type errSwitchModel struct{ gpu, runtimeName string }
 
 func (e errSwitchModel) Error() string { return "switch model on " + e.gpu }
 
-func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string, ctxLen int) error {
+func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string, ctxLen int, waitBusy bool) error {
 	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
 	sessCtx, cancelAll := context.WithCancel(sessCtx)
 	defer cancelAll()
 
-	h, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode, runtimeName, ctxLen)
+	h, err := runBootMonitor(sessCtx, cancelAll, f, out, modelID, gpuCode, runtimeName, ctxLen, waitBusy)
 	if err != nil {
 		return err
 	}
@@ -105,11 +105,11 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 			return errSwitchModel{gpu: h.info.GPU, runtimeName: h.info.RuntimeName}
 		case tui.ActionDetach:
 			h.detachFn()
-			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabgpu  |  Stop billing: colabgpu stop\n", h.info.GPU, h.info.Model)
+			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabgpu  |  Stop billing: colabgpu stop\n", catalog.ChipDisplayName(h.info.GPU), h.info.Model)
 			return nil
 		case tui.ActionStop:
 			h.deleteFn()
-			fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", h.info.GPU)
+			fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", catalog.ChipDisplayName(h.info.GPU))
 			return nil
 		case tui.ActionChat:
 			if err := tui.ChatLoop(ctx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, onTPS); err != nil || ctx.Err() != nil {
@@ -120,10 +120,10 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 	}
 }
 
-func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string, ctxLen int) (runtimeHandles, error) {
+func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string, ctxLen int, waitBusy bool) (runtimeHandles, error) {
 	msgCh, resCh := make(chan deployMsg, 32), make(chan bootResult, 1)
 	opts := upOptions{
-		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ctxLen: ctxLen, ttl: 2 * time.Hour, idle: 30 * time.Minute, wait: isAutoGPU(gpuCode),
+		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ctxLen: ctxLen, ttl: 2 * time.Hour, idle: 30 * time.Minute, wait: waitBusy || isAutoGPU(gpuCode),
 		OnStage:     func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
 		OnEvent:     func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
 		OnProvision: func(ev ProvisionEvent) { select { case msgCh <- deployMsg{prov: &ev}: default: } },

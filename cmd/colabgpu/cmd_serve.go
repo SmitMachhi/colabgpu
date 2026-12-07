@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
@@ -24,7 +25,7 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	}
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), opts.port); ok {
 		if !warmMatches(warm, opts.model, opts.gpuMode) {
-			return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", opts.port, warm.Model, warm.GPU)
+			return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", opts.port, warm.Model, catalog.ChipDisplayName(warm.GPU))
 		}
 		return printServeReady(out, warm, opts.jsonOut, opts.connectPi)
 	}
@@ -52,7 +53,7 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	<-sessCtx.Done()
 	if opts.keepWarm || h.reused {
 		h.detachFn()
-		fmt.Fprintf(progress, "\n  Kept %s warm with %s on Colab.\n  Resume: colabgpu  |  Stop: colabgpu stop\n", h.info.GPU, h.info.Model)
+		fmt.Fprintf(progress, "\n  Kept %s warm with %s on Colab.\n  Resume: colabgpu  |  Stop: colabgpu stop\n", catalog.ChipDisplayName(h.info.GPU), h.info.Model)
 	} else {
 		h.deleteFn()
 	}
@@ -75,7 +76,7 @@ func printServeReady(w io.Writer, info colab.ProxyInfo, asJSON, connectPi bool) 
 		return json.NewEncoder(w).Encode(info)
 	}
 	fmt.Fprintf(w, "\n  \x1b[1;32mREADY %s\x1b[0m \x1b[2mon %s (%s)\x1b[0m\n  \x1b[2mBase URL:\x1b[0m \x1b[36m%s\x1b[0m\n  \x1b[2mAPI Key:\x1b[0m  %s\n  \x1b[2mCA Cert:\x1b[0m  \x1b[2m%s\x1b[0m\n  \x1b[2mTLS:\x1b[0m      \x1b[36mTLS 1.3 · %s\x1b[0m\n",
-		info.Model, info.GPU, info.Shape, info.BaseURL, info.APIKey, info.CACertPath, info.PQCGroup)
+		info.Model, catalog.ChipDisplayName(info.GPU), info.Shape, info.BaseURL, info.APIKey, info.CACertPath, info.PQCGroup)
 	if cost := tui.FormatCostLine(info.Balance, info.BurnRate); cost != "" {
 		fmt.Fprintf(w, "  \x1b[2mCost:\x1b[0m     %s\n", cost)
 	}

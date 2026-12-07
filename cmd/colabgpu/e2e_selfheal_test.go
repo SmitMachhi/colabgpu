@@ -228,4 +228,31 @@ func TestE2EAutoProvisionSelfHealingHealthAndCountdown(t *testing.T) {
 	if strings.Contains(txt, "\x1b[2J") {
 		t.Fatal("RenderDeploy emitted forbidden ESC[2J")
 	}
+
+	var busyBuf, sink bytes.Buffer
+	tui.RenderGPUBusy(&busyBuf, "G4", "org/model", 0)
+	btxt := busyBuf.String()
+	for _, want := range []string{"RTX PRO 6000 is busy on Colab", "Keep trying RTX PRO 6000 until available", "Switch to Auto", "Pick a different GPU"} {
+		if !strings.Contains(btxt, want) {
+			t.Fatalf("RenderGPUBusy missing %q:\n%s", want, btxt)
+		}
+	}
+	if strings.Contains(btxt, "G4") || strings.Contains(btxt, "\x1b[2J") {
+		t.Fatalf("RenderGPUBusy leaked raw G4 or ESC[2J:\n%s", btxt)
+	}
+	if got := tui.PromptGPUBusy(strings.NewReader("\r"), &sink, "G4", "org/model"); got != tui.BusyKeepTrying {
+		t.Fatalf("PromptGPUBusy Enter = %v, want BusyKeepTrying", got)
+	}
+	if got := tui.PromptGPUBusy(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, &sink, "G4", "org/model"); got != tui.BusySwitchAuto {
+		t.Fatalf("PromptGPUBusy Down+Enter = %v, want BusySwitchAuto", got)
+	}
+	if got := tui.PromptGPUBusy(&sliceReader{chunks: []string{"\x1b[B", "\x1b[B", "\r"}}, &sink, "G4", "org/model"); got != tui.BusyPickOther {
+		t.Fatalf("PromptGPUBusy 2xDown+Enter = %v, want BusyPickOther", got)
+	}
+	if got := tui.PromptGPUBusy(strings.NewReader("\x1b"), &sink, "G4", "org/model"); got != tui.BusyPickOther {
+		t.Fatalf("PromptGPUBusy Esc = %v, want BusyPickOther", got)
+	}
+	if errMsg := busySummaryErr([]string{"G4"}, true, nil).Error(); !strings.Contains(errMsg, "RTX PRO 6000") || strings.Contains(errMsg, "G4") {
+		t.Fatalf("busySummaryErr leaked G4 or missed RTX PRO 6000: %q", errMsg)
+	}
 }

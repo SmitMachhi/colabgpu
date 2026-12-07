@@ -123,7 +123,7 @@ func executeRun(ctx context.Context, s runSpec, in io.Reader, out, errOut io.Wri
 func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (colab.ProxyInfo, func(), error) {
 	if warm, ok := colab.ProbeLocalProxy(ctx, auth.DefaultDir(), s.port); ok {
 		if !warmMatches(warm, s.model, s.gpuMode) {
-			return colab.ProxyInfo{}, nil, fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", s.port, warm.Model, warm.GPU)
+			return colab.ProxyInfo{}, nil, fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", s.port, warm.Model, catalog.ChipDisplayName(warm.GPU))
 		}
 		return warm, nil, nil
 	}

@@ -98,9 +98,9 @@ func makeRuntimeHandles(cl *colab.Client, cancelAll context.CancelFunc, info col
 func attachLiveRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, progress io.Writer) (runtimeHandles, error) {
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
 	if opts.OnStage != nil {
-		opts.OnStage(4, fmt.Sprintf("Attaching to running %s (%s)...", opts.model, gpu))
+		opts.OnStage(4, fmt.Sprintf("Attaching to running %s (%s)...", opts.model, catalog.ChipDisplayName(gpu)))
 	}
-	fmt.Fprintf(progress, "  Reattaching to %s on running %s (%s)...\n", opts.model, gpu, shape)
+	fmt.Fprintf(progress, "  Reattaching to %s on running %s (%s)...\n", opts.model, catalog.ChipDisplayName(gpu), shape)
 	subpath := false
 	if pc, err := cl.FetchPortProxyToken(ctx, rt, 8000); err == nil && pc.URL != "" {
 		rt.ConnectionInfo = pc
@@ -151,9 +151,13 @@ func busySummaryErr(candidates []string, sawBusy bool, lastErr error) error {
 		return lastErr
 	}
 	if len(candidates) == 1 {
-		return fmt.Errorf("%w: %s is at capacity on Google Colab (pick another GPU or use -g auto)", errGPUBusy, candidates[0])
+		return fmt.Errorf("%w: %s is at capacity on Google Colab (pick another GPU or use -g auto)", errGPUBusy, catalog.ChipDisplayName(candidates[0]))
 	}
-	return fmt.Errorf("%w: all eligible GPUs (%s) are at capacity on Google Colab", errGPUBusy, strings.Join(candidates, ", "))
+	names := make([]string, len(candidates))
+	for i, c := range candidates {
+		names[i] = catalog.ChipDisplayName(c)
+	}
+	return fmt.Errorf("%w: all eligible GPUs (%s) are at capacity on Google Colab", errGPUBusy, strings.Join(names, ", "))
 }
 
 func logAttemptErr(progress io.Writer, onStage func(int, string), gpu, kind string, err error, hasNext bool) {

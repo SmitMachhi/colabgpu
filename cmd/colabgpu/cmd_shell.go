@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
@@ -60,7 +61,7 @@ func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 	}
 	restore, sizeFn := setupShellTTY(in)
 	defer restore()
-	fmt.Fprintf(errOut, "  Connected to %s (%s) — workspace /content/work\n", cr.gpu, cr.shape)
+	fmt.Fprintf(errOut, "  Connected to %s (%s) — workspace /content/work\n", catalog.ChipDisplayName(cr.gpu), cr.shape)
 	if err = colab.RunShell(runCtx, cr.cl.HTTP, cr.rt.ConnectionInfo, in, out, sizeFn); err == nil {
 		keepAfter = *keep
 	}
@@ -125,9 +126,9 @@ func writeShellDryRun(gpuMode, syncDir string, port int, keep, wait, asJSON bool
 func teardownCompute(cr computeRuntime, keep bool, errOut io.Writer) {
 	if keep || cr.reused {
 		cr.detachFn()
-		fmt.Fprintf(errOut, "\n  \x1b[2mKeeping %s warm (run \"colabgpu stop\" when done)\x1b[0m\n", cr.gpu)
+		fmt.Fprintf(errOut, "\n  \x1b[2mKeeping %s warm (run \"colabgpu stop\" when done)\x1b[0m\n", catalog.ChipDisplayName(cr.gpu))
 		return
 	}
 	cr.deleteFn()
-	fmt.Fprintf(errOut, "\n  \x1b[1;32mDeleted %s runtime (0 CU idle)\x1b[0m\n", cr.gpu)
+	fmt.Fprintf(errOut, "\n  \x1b[1;32mDeleted %s runtime (0 CU idle)\x1b[0m\n", catalog.ChipDisplayName(cr.gpu))
 }

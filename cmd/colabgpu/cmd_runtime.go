@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
@@ -96,7 +97,7 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 			return computeRuntime{}, exitError{code: 4, err: err}
 		}
 	} else {
-		fmt.Fprintf(errOut, "  Reusing active %s (%s)...\n", gpu, shape)
+		fmt.Fprintf(errOut, "  Reusing active %s (%s)...\n", catalog.ChipDisplayName(gpu), shape)
 	}
 	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.label, CreatedAt: time.Now()})
 	cr := computeRuntime{cl: cl, rt: rt, gpu: gpu, shape: shape, agentToken: tok, reused: reused}

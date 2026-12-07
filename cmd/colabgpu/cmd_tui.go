@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
@@ -132,7 +131,10 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 			}
 			modelID, ctxLen = sel.modelID, sel.ctxLen
 		}
-		derr := deployInteractiveView(ctx, f, out, stopScreen, modelID, choice.GPU, choice.RuntimeName, ctxLen)
+		finalGPU, quitB, derr := deployWithBusyPrompt(ctx, f, out, stopScreen, modelID, choice.GPU, choice.RuntimeName, ctxLen)
+		if quitB {
+			return nil
+		}
 		var sw errSwitchModel
 		if errors.As(derr, &sw) {
 			switchGPU, switchRT, pendingModel, pendingCtx = sw.gpu, sw.runtimeName, "", 0
@@ -141,12 +143,33 @@ func runWizardLoop(ctx context.Context, f *os.File, out io.Writer, stopScreen *f
 		if !errors.Is(derr, errGPUBusy) {
 			return derr
 		}
-		if strings.EqualFold(choice.GPU, "auto") {
+		choice.GPU = finalGPU
+		if isAutoGPU(choice.GPU) {
 			pendingModel, pendingCtx = modelID, ctxLen
 			gpuNotice = "All GPUs are busy on Colab — retry or pick one"
 		} else {
 			busy[choice.GPU], pendingModel, pendingCtx = true, modelID, ctxLen
-			gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", choice.GPU, modelID)
+			gpuNotice = fmt.Sprintf("%s is busy on Colab — pick another GPU for %s", catalog.ChipDisplayName(choice.GPU), modelID)
+		}
+	}
+}
+
+func deployWithBusyPrompt(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), modelID, gpuCode, runtimeName string, ctxLen int) (string, bool, error) {
+	waitBusy := false
+	for {
+		err := deployInteractiveView(ctx, f, out, stopScreen, modelID, gpuCode, runtimeName, ctxLen, waitBusy)
+		if !errors.Is(err, errGPUBusy) || isAutoGPU(gpuCode) {
+			return gpuCode, false, err
+		}
+		switch tui.PromptGPUBusy(f, out, gpuCode, modelID) {
+		case tui.BusyKeepTrying:
+			waitBusy = true
+		case tui.BusySwitchAuto:
+			gpuCode, runtimeName, waitBusy = "auto", "", true
+		case tui.BusyQuit:
+			return gpuCode, true, nil
+		default:
+			return gpuCode, false, err
 		}
 	}
 }
