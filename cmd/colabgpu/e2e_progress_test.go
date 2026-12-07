@@ -83,6 +83,7 @@ func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
 func TestE2ETPSMeterAndReasoningSplit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
+		time.Sleep(20 * time.Millisecond)
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think...\"}}]}\n\n")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Hello!\"}}],\"timings\":{\"predicted_n\":16,\"predicted_per_second\":16.8}}\n\n")
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
