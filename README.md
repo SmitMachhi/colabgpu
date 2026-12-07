@@ -1,83 +1,61 @@
 # colabgpu
 
-Use the A100, G4, H100, L4, and T4 GPUs already included in your Google AI Pro or Ultra subscription straight from your terminal.
-
-Run any Hugging Face model, batch eval, RL loop, or fine-tuning script with one zero-dependency Go binary on Windows, macOS, and Linux. MIT licensed.
-
-![colabgpu live demo](assets/demo.gif)
-
-## Install
-
 ```sh
 uv tool install colabgpu
-```
-
-Or run once without installing:
-
-```sh
+# or run once without installing:
 uvx colabgpu
 ```
 
-Or build from source ([go.mod](go.mod) has zero external dependencies):
+Run Hugging Face models, RL loops, and fine-tuning scripts on the A100, G4, H100, L4, and T4 GPUs already in your Google AI Pro or Ultra subscription. Single zero-dependency Go binary (Windows, macOS, Linux, [MIT](LICENSE)).
 
-```sh
-go install github.com/SmitMachhi/colabgpu/cmd/colabgpu@latest
-```
+![colabgpu live demo](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo.gif)
 
-On first run, `colabgpu` guides you through Google Cloud CLI sign-in once, enables the Colab API automatically, and installs `SKILL.md` for Claude Code, Codex, OpenCode, and Antigravity.
+## Start in 3 steps (~2 min)
 
-## Quickstart
+1. **Check your credits and unlocked GPUs (~10 sec):**
+   ```sh
+   colabgpu status
+   ```
+   First run guides you through verified Google Cloud CLI sign-in once, enables the Colab API, and installs `SKILL.md` for Claude Code, Codex, OpenCode, and Antigravity.
 
-### 1. Check the GPUs and credits already in your account
+2. **Pick one workflow:**
+   - **Run your own Python / RL / fine-tuning repo (auto-deletes GPU when done):**
+     ```sh
+     colabgpu init grpo
+     colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 --wait -- uv run train_grpo.py
+     ```
+   - **Open a live GPU shell + forward a port (TensorBoard, vLLM, Marimo):**
+     ```sh
+     colabgpu shell -g A100 --sync . --port 6006
+     ```
+   - **Run or serve any Hugging Face model (3-step picker, prompt pipe, batch JSONL, or 0 CU daemon):**
+     ```sh
+     colabgpu
+     colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this"
+     colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > results.jsonl
+     colabgpu daemon --connect all --idle 15m
+     ```
 
-```sh
-colabgpu status
-```
+3. **Stop everything and verify 0 idle burn (~5 sec):**
+   ```sh
+   colabgpu stop
+   ```
 
-### 2. Run your own Python, RL, or fine-tuning code on a Colab GPU
+## Flags that protect your credits
 
-```sh
-colabgpu init grpo
-colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 --wait -- uv run train_grpo.py
-```
+1. `--sync .` uploads your folder to `/content/work` (skips `.git`, `.venv`, `__pycache__`).
+2. `--pull ./out` copies changed checkpoints to your machine every 2 min and on exit or `Ctrl+C`.
+3. `--max-cu 15` polls your live balance every 60 sec, sends `SIGINT` so your script saves, pulls `./out`, and deletes the GPU.
+4. `--wait` retries every 30 sec if Google's GPUs are full.
+5. `--keep` holds the GPU warm so your next run starts in seconds.
 
-- `--sync .` uploads your local folder to `/content/work` (skips `.git`, `.venv`, `__pycache__`).
-- `--pull ./out` copies new checkpoints back to your machine every 2 minutes and on exit or `Ctrl+C`.
-- `--max-cu 15` checks your live balance every 60 seconds, sends `SIGINT` so your script saves a checkpoint, pulls `./out`, and deletes the GPU.
-- `--wait` retries every 30 seconds if Google's GPUs are temporarily full.
-- `--keep` holds the GPU warm after exit so your next run starts in seconds.
+## Facts & limits
 
-### 3. Open an interactive GPU terminal (with local port forwarding)
-
-```sh
-colabgpu shell -g A100 --sync . --port 6006
-```
-
-Drops you into a live shell on the GPU and forwards port `6006` (TensorBoard, vLLM, Marimo) to a private local HTTPS URL.
-
-### 4. Run or serve any Hugging Face model
-
-```sh
-colabgpu                                           # 3-step interactive GPU + model picker + chat
-colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this"   # one-shot prompt or stdin pipe
-git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Find bugs"
-colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > results.jsonl
-colabgpu daemon --connect all --idle 15m           # local OpenAI + Anthropic API, sleeps at 0 CU/hr
-colabgpu stop                                      # stop local proxy and delete active GPU
-```
-
-## Credit Safety & Security
-
-- **Deletes GPUs when done:** `exec` and `shell` delete the runtime on exit unless `--keep` is set; `daemon` sleeps at `0 CU/hr` after `--idle`; lease journaling cleans up after crashes.
-- **Private local HTTPS:** Local endpoints bind strictly to `127.0.0.1` over TLS 1.3 (`X25519MLKEM768`) with a local ECDSA P-384 CA and a per-session 256-bit Bearer key.
-- **Live endpoints only:** Queries Google Colab (`colaboratory.googleapis.com/v1beta`, `/tun/m/ccu-info`) and Hugging Face live on every run.
-- **Verified releases:** Verify GitHub Release binaries with `gh attestation verify colabgpu_*.exe --repo SmitMachhi/colabgpu`.
-
-## Limits
-
-- Requires a paid Google AI Pro, Google AI Ultra, or Colab Pro/Pro+ account (`FREE` tier is blocked).
-- `--max-cu` polls your live balance every 60 seconds (~1 minute accuracy).
-- Headless Colab runtimes do not auto-mount Google Drive; use `--pull ./out` to mirror checkpoints locally.
+1. **Paid tier required:** Needs Google AI Pro, Google AI Ultra, or Colab Pro/Pro+ (`FREE` tier is blocked).
+2. **Private local API:** Binds only to `127.0.0.1` with TLS 1.3 (`X25519MLKEM768`), a local ECDSA P-384 CA, and a per-session 256-bit Bearer key.
+3. **Zero dependencies:** Pure Go standard library ([go.mod](go.mod)). Build from source with `go install github.com/SmitMachhi/colabgpu/cmd/colabgpu@latest`.
+4. **Headless Drive:** Colab API runtimes do not auto-mount Google Drive; use `--pull ./out` for local checkpoint mirroring.
+5. **Release verification:** `gh attestation verify colabgpu_*.exe --repo SmitMachhi/colabgpu`.
 
 ## License
 
