@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -165,4 +166,17 @@ func filterAutoGPUs(ordered []string, needBytes int64) []string {
 		}
 	}
 	return ordered
+}
+
+func isAutoGPU(mode string) bool {
+	m := strings.TrimSpace(mode)
+	return m == "" || strings.EqualFold(m, "auto")
+}
+
+func healthPath() string {
+	dir := auth.DefaultDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "gpu_health.json")
 }

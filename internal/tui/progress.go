@@ -24,6 +24,8 @@ type DeployView struct {
 	Note               string
 	Tick               int
 	Attempts           []string
+	ActiveTry          string
+	ActiveNext         string
 	Round              int
 	PauseTotal         time.Duration
 	NextRetryAt        time.Time
@@ -74,8 +76,8 @@ func RenderDeploy(w io.Writer, d DeployView) {
 			fmt.Fprintf(&b, "  \x1b[2m·  %s\x1b[0m\n", lbl)
 		}
 	}
-	if d.Step <= 1 && len(d.Attempts) > 0 {
-		writeAttemptTrail(&b, d.Attempts)
+	if d.Step <= 1 && (len(d.Attempts) > 0 || d.ActiveTry != "") {
+		writeAttemptTrail(&b, d, spin)
 	}
 	fmt.Fprintln(&b)
 	writeTransferBar(&b, d)
@@ -115,17 +117,32 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 		writePauseBar(b, d)
 		return
 	}
-	fmt.Fprintf(b, "  %s  %s  \x1b[2m%s\x1b[0m\n", cometRail(d.Tick, 22), waveMeter(d.Tick), waitFlavor(d.Step, d.Tick))
+	flavor := waitFlavor(d.Step, d.Tick)
+	if d.ActiveTry != "" {
+		flavor = "Dialing " + d.ActiveTry + " on Colab..."
+	}
+	fmt.Fprintf(b, "  %s  %s  \x1b[2m%s\x1b[0m\n", cometRail(d.Tick, 22), waveMeter(d.Tick), flavor)
 }
 
-func writeAttemptTrail(b *bytes.Buffer, attempts []string) {
+func writeAttemptTrail(b *bytes.Buffer, d DeployView, spin string) {
+	maxPast := 5
+	if d.ActiveTry != "" {
+		maxPast = 4
+	}
 	start := 0
-	if len(attempts) > 5 {
-		start = len(attempts) - 5
+	if len(d.Attempts) > maxPast {
+		start = len(d.Attempts) - maxPast
 	}
 	fmt.Fprintln(b)
-	for _, line := range attempts[start:] {
+	for _, line := range d.Attempts[start:] {
 		fmt.Fprintf(b, "     %s\n", line)
+	}
+	if d.ActiveTry != "" {
+		if d.ActiveNext != "" {
+			fmt.Fprintf(b, "     \x1b[36m%s\x1b[0m  \x1b[1mTrying %s...\x1b[0m \x1b[2m· next:\x1b[0m \x1b[36m%s\x1b[0m\n", spin, d.ActiveTry, d.ActiveNext)
+		} else {
+			fmt.Fprintf(b, "     \x1b[36m%s\x1b[0m  \x1b[1mTrying %s...\x1b[0m\n", spin, d.ActiveTry)
+		}
 	}
 }
 
@@ -151,14 +168,6 @@ func writePauseBar(b *bytes.Buffer, d DeployView) {
 		thinRail(fill, width, "\x1b[33m"), int(math.Ceil(rem.Seconds())), nextName, d.Round+1)
 }
 
-func formatETA(done, total, bps int64) string {
-	if bps <= 0 || total <= done {
-		return "--"
-	}
-	sec := (total - done) / bps
-	return formatElapsed(time.Duration(sec) * time.Second)
-}
-
 func writeRunning(w io.Writer, running []colab.RunningRuntime) {
 	if len(running) == 0 {
 		return
@@ -182,12 +191,4 @@ func writeRunning(w io.Writer, running []colab.RunningRuntime) {
 		}
 		fmt.Fprintf(w, "    \x1b[1m%-14s\x1b[0m %s\n", gpu, state)
 	}
-}
-
-func formatElapsed(d time.Duration) string {
-	s := int(d.Seconds())
-	if s < 0 {
-		s = 0
-	}
-	return fmt.Sprintf("%02d:%02d", s/60, s%60)
 }

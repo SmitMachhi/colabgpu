@@ -184,12 +184,21 @@ func TestE2EAutoProvisionSelfHealingHealthAndCountdown(t *testing.T) {
 	if _, err := os.Stat(hpAuto); err != nil {
 		t.Fatalf("expected health file saved at %s: %v", hpAuto, err)
 	}
-	var sawBusy, sawPause, sawAcq bool
+	var sawBusy, sawPause, sawAcq, sawOptimistic bool
 	var pauseEv ProvisionEvent
 	view := tui.DeployView{Model: "org/m", GPU: "auto", StartedAt: time.Now()}
 	for _, ev := range events {
 		applyProvisionMsg(&view, ev)
 		switch ev.Kind {
+		case "try":
+			if ev.NextGPU != "" {
+				var activeFrame bytes.Buffer
+				tui.RenderDeploy(&activeFrame, view)
+				at := activeFrame.String()
+				if strings.Contains(at, "Trying ") && strings.Contains(at, "next:") && !strings.Contains(at, "Negotiating PQC tunnel keys") && !strings.Contains(at, "SHAPE_STANDARD") {
+					sawOptimistic = true
+				}
+			}
 		case "busy":
 			sawBusy = true
 		case "pause":
@@ -199,19 +208,19 @@ func TestE2EAutoProvisionSelfHealingHealthAndCountdown(t *testing.T) {
 			sawAcq = true
 		}
 	}
-	if !sawBusy || !sawPause || !sawAcq || pauseEv.NextGPU == "" {
-		t.Fatalf("missing try/busy/pause/acquired events: %+v", events)
+	if !sawBusy || !sawPause || !sawAcq || !sawOptimistic || pauseEv.NextGPU == "" {
+		t.Fatalf("missing optimistic/try/busy/pause/acquired events (opt=%v): %+v", sawOptimistic, events)
 	}
 
 	view.Step = 1
 	view.NextRetryAt = time.Now().Add(7 * time.Second)
 	view.PauseTotal = 8 * time.Second
-	view.NextGPU = "G4"
+	view.NextGPU = "RTX PRO 6000 Standard"
 	view.Round = 1
 	var frame bytes.Buffer
 	tui.RenderDeploy(&frame, view)
 	txt := frame.String()
-	for _, want := range []string{"pausing", "continuing on", "RTX PRO 6000", "round 2", "Acquired"} {
+	for _, want := range []string{"busy -> trying", "pausing", "continuing on", "RTX PRO 6000", "round 2", "Acquired"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("RenderDeploy missing %q:\n%s", want, txt)
 		}

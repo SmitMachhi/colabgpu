@@ -145,3 +145,19 @@ func RunTaskAnimated(ctx context.Context, out io.Writer, title string, fn func(s
 		}
 	}
 }
+
+func formatETA(done, total, bps int64) string {
+	if bps <= 0 || total <= done {
+		return "--"
+	}
+	sec := (total - done) / bps
+	return formatElapsed(time.Duration(sec) * time.Second)
+}
+
+func formatElapsed(d time.Duration) string {
+	s := int(d.Seconds())
+	if s < 0 {
+		s = 0
+	}
+	return fmt.Sprintf("%02d:%02d", s/60, s%60)
+}
