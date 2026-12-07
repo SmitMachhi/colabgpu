@@ -111,6 +111,9 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 		"CA Cert:   " + info.CACertPath,
 		fmt.Sprintf("TLS:       TLS 1.3 · %s · ECDSA P-384 · 30m idle / 2h max", pqc),
 	}
+	if info.ContextSize > 0 {
+		lines = append(lines, fmt.Sprintf("Context:   %d tokens (auto-adjusted)", info.ContextSize))
+	}
 	if info.LastTPS > 0 {
 		sp := formatSparkline(info.TPSHistory)
 		if sp != "" {

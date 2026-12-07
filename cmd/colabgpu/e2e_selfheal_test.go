@@ -54,10 +54,13 @@ func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {
 		t.Fatalf("decode boot_llama.py: %v", err)
 	}
 	py := string(pyBytes)
-	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:", "tar_filter", "fit_cands", "vram_bytes + mem_avail - 2_000_000_000", "usable mem", `"-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"`, `"--cpu-moe", "-c", str(ctx_len)`} {
+	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:", "tar_filter", "fit_cands", "vram_bytes + mem_avail - 2_000_000_000", "usable mem", `"-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"`, `"--cpu-moe", "-c", "0"`, `"-np", "1"`} {
 		if !strings.Contains(py, want) {
 			t.Fatalf("boot_llama.py missing %q", want)
 		}
+	}
+	if strings.Index(py, `"-c", "0"`) > strings.Index(py, `"-c", str(ctx_len)`) {
+		t.Fatal("boot_llama.py must try native -c 0 before fixed ctx_len")
 	}
 	if !strings.Contains(bootCmd, " 131072 8000") {
 		t.Fatalf("BuildBootCommand must default to 131072 ctx: %s", bootCmd)

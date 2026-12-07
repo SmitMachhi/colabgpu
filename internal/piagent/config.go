@@ -57,7 +57,7 @@ func Configure(modelsPath string, info colab.ProxyInfo) (string, error) {
 	}
 	if info.ContextSize > 0 {
 		entry["contextWindow"] = info.ContextSize
-		entry["maxTokens"] = min(16384, max(4096, info.ContextSize/4))
+		entry["maxTokens"] = min(16384, max(1024, info.ContextSize/4))
 	}
 	providers["colabgpu"] = map[string]any{
 		"baseUrl": info.BaseURL,

@@ -16,7 +16,7 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
-// ProbeContextSize queries /props on the local PQC gateway for llama.cpp's active n_ctx.
+// ProbeContextSize queries /props then /slots on the local PQC gateway for llama.cpp's active n_ctx.
 func ProbeContextSize(ctx context.Context, client *http.Client, localURL, apiKey string) int {
 	if client == nil || strings.TrimSpace(localURL) == "" {
 		return 0
@@ -24,32 +24,44 @@ func ProbeContextSize(ctx context.Context, client *http.Client, localURL, apiKey
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	base := strings.TrimRight(localURL, "/")
+	var props struct {
+		DefaultGenerationSettings struct {
+			NCtx int `json:"n_ctx"`
+		} `json:"default_generation_settings"`
+	}
+	if fetchLocalJSON(ctx, client, base+"/props", apiKey, &props) && props.DefaultGenerationSettings.NCtx > 0 {
+		return props.DefaultGenerationSettings.NCtx
+	}
+	return probeSlotContext(ctx, client, base, apiKey)
+}
+
+func probeSlotContext(ctx context.Context, client *http.Client, baseURL, apiKey string) int {
+	var slots []struct {
+		NCtx int `json:"n_ctx"`
+	}
+	if fetchLocalJSON(ctx, client, baseURL+"/slots", apiKey, &slots) && len(slots) > 0 && slots[0].NCtx > 0 {
+		return slots[0].NCtx
+	}
+	return 0
+}
+
+func fetchLocalJSON(ctx context.Context, client *http.Client, url, apiKey string, dst any) bool {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(pctx, http.MethodGet, strings.TrimRight(localURL, "/")+"/props", nil)
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, url, nil)
 	if err != nil {
-		return 0
+		return false
 	}
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0
+		return false
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0
-	}
-	var props struct {
-		DefaultGenerationSettings struct {
-			NCtx int `json:"n_ctx"`
-		} `json:"default_generation_settings"`
-	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&props) != nil {
-		return 0
-	}
-	return props.DefaultGenerationSettings.NCtx
+	return resp.StatusCode >= 200 && resp.StatusCode < 300 && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(dst) == nil
 }
 
 // PersistCATrust stores NODE_EXTRA_CA_CERTS for future shells without overwriting an unrelated path.

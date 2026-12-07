@@ -166,6 +166,20 @@ func TestE2EPiAgentConfigPropsTrustAndLaunch(t *testing.T) {
 	if got := piagent.ProbeContextSize(context.Background(), propsSrv.Client(), propsSrv.URL, "sk-pi"); got != 65536 {
 		t.Fatalf("ProbeContextSize = %d, want 65536", got)
 	}
+	slotsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/props":
+			_, _ = io.WriteString(w, `{}`)
+		case "/slots":
+			_, _ = io.WriteString(w, `[{"id":0,"n_ctx":32768}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer slotsSrv.Close()
+	if got := piagent.ProbeContextSize(context.Background(), slotsSrv.Client(), slotsSrv.URL, "sk-pi"); got != 32768 {
+		t.Fatalf("ProbeContextSize /slots fallback = %d, want 32768", got)
+	}
 
 	tmp := t.TempDir()
 	modelsPath := filepath.Join(tmp, "models.json")
@@ -197,6 +211,16 @@ func TestE2EPiAgentConfigPropsTrustAndLaunch(t *testing.T) {
 	cg := doc.Providers["colabgpu"]
 	if _, ok := doc.Providers["existing"]; !ok || cg.API != "openai-completions" || len(cg.Models) != 1 || cg.Models[0].ID != "unsloth/Qwen4-35B-A3B-GGUF" || cg.Models[0].ContextWindow != 65536 || cg.Models[0].MaxTokens != 16384 {
 		t.Fatalf("unexpected pi models.json: %+v", doc)
+	}
+
+	smallPath := filepath.Join(tmp, "small.json")
+	infoSmall := info
+	infoSmall.ContextSize = 4096
+	if _, err := piagent.Configure(smallPath, infoSmall); err != nil {
+		t.Fatalf("piagent.Configure 4096 ctx: %v", err)
+	}
+	if b, _ := os.ReadFile(smallPath); !strings.Contains(string(b), `"maxTokens": 1024`) {
+		t.Fatalf("4096 ContextSize must clamp maxTokens to 1024: %s", b)
 	}
 
 	noCtxPath := filepath.Join(tmp, "noctx.json")

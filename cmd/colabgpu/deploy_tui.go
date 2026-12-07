@@ -50,10 +50,13 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 	}
 
 	c := pqc.ClientHTTP("127.0.0.1", h.info.CACertPath, 15*time.Minute)
+	if nCtx := piagent.ProbeContextSize(sessCtx, c, h.info.LocalURL, h.info.APIKey); nCtx > 0 {
+		h.info.ContextSize = nCtx
+	}
 	envCmd := piagent.CAEnvCommand(h.info.CACertPath)
 	onPi := func() string {
-		if h.info.ContextSize == 0 {
-			h.info.ContextSize = piagent.ProbeContextSize(sessCtx, c, h.info.LocalURL, h.info.APIKey)
+		if nCtx := piagent.ProbeContextSize(sessCtx, c, h.info.LocalURL, h.info.APIKey); nCtx > 0 {
+			h.info.ContextSize = nCtx
 		}
 		path, cerr := piagent.Configure("", h.info)
 		if cerr != nil {
