@@ -31,6 +31,16 @@ func TestE2ESmartVRAMGPUOrderAndQuantPicker(t *testing.T) {
 	if got := catalog.OrderGPUsForModel(all, 94_000_000_000); !reflect.DeepEqual(got, all) {
 		t.Fatalf("94GB offload order = %v, want strongest first %v", got, all)
 	}
+	stAll := colab.AccountStatus{EligibleGPUs: all}
+	if _, cands, berr := buildAttempts("auto", stAll, 34_200_000_000); berr != nil || !reflect.DeepEqual(cands, []string{"A100", "H100", "G4"}) {
+		t.Fatalf("34.2GB auto candidates = (%v, %v), want [A100 H100 G4]", cands, berr)
+	}
+	if _, cands, berr := buildAttempts("auto", stAll, 94_000_000_000); berr != nil || !reflect.DeepEqual(cands, []string{"G4", "H100", "A100"}) {
+		t.Fatalf("94GB auto candidates = (%v, %v), want [G4 H100 A100]", cands, berr)
+	}
+	if _, cands, berr := buildAttempts("auto", stAll, 1); berr != nil || !reflect.DeepEqual(cands, []string{"T4", "L4", "A100", "H100", "G4"}) {
+		t.Fatalf("exec need=1 auto candidates = (%v, %v), want all GPUs cheapest first", cands, berr)
+	}
 
 	var requested []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -125,7 +125,7 @@ func buildAttempts(gpuMode string, st colab.AccountStatus, needBytes int64) ([]g
 	}
 	candidates := []string{primary}
 	if strings.TrimSpace(gpuMode) == "" || strings.EqualFold(gpuMode, "auto") {
-		candidates = catalog.OrderGPUsForModel(st.EligibleGPUs, needBytes)
+		candidates = filterAutoGPUs(catalog.OrderGPUsForModel(st.EligibleGPUs, needBytes), needBytes)
 	}
 	var out []gpuAttempt
 	for _, g := range candidates {
@@ -178,4 +178,22 @@ func isCapacityErr(err error) bool {
 		return false
 	}
 	return strings.Contains(s, "resource_exhausted") || strings.Contains(s, "capacity") || strings.Contains(s, "unavailable")
+}
+
+func filterAutoGPUs(ordered []string, needBytes int64) []string {
+	var fits, offload []string
+	for _, g := range ordered {
+		v := float64(catalog.ChipVRAMGB(g)) * 1e9
+		if needBytes <= 1 || v <= 0 || float64(needBytes) <= v*0.85 {
+			fits = append(fits, g)
+		} else if float64(needBytes) <= v*1.6 {
+			offload = append(offload, g)
+		}
+	}
+	for _, s := range [][]string{fits, offload, ordered[:min(1, len(ordered))]} {
+		if len(s) > 0 {
+			return s
+		}
+	}
+	return ordered
 }

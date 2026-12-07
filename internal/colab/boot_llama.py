@@ -136,7 +136,8 @@ def pick_gguf_candidates(repo, quant_filter, vram_bytes=0, mem_avail=0, free_dis
         groups = {k: v for k, v in groups.items() if max_sz < 1_000_000_000 or gsize(k) >= max_sz * 0.05}
     if not groups:
         fatal(f"no matching GGUF files in {repo}")
-    fits_vm = lambda k: (free_disk <= 0 or gsize(k) <= free_disk - 2_000_000_000) and (mem_avail <= 0 or gsize(k) <= vram_bytes + mem_avail)
+    mem_lim = max(0, vram_bytes + mem_avail - 2_000_000_000) if mem_avail > 0 else 0
+    fits_vm = lambda k: (free_disk <= 0 or gsize(k) <= free_disk - 2_000_000_000) and (mem_lim <= 0 or gsize(k) <= mem_lim)
     fit = sorted((k for k in groups if vram_bytes > 0 and gsize(k) <= vram_bytes * 0.80 and fits_vm(k)), key=gsize, reverse=True)
     q4 = sorted((k for k in groups if "q4" in k.lower() and fits_vm(k)), key=gsize)
     mem = sorted((k for k in groups if fits_vm(k)), key=gsize, reverse=True)
@@ -175,9 +176,10 @@ def main():
     stop_existing_server(port)
     vram_bytes, mem_avail, mount, free_disk = detect_hardware()
     cands = pick_gguf_candidates(repo, quant, vram_bytes, mem_avail, free_disk, hf_token)
-    fit_cands = [(fs, sz) for fs, sz in cands if sz <= free_disk - 2_000_000_000 and (mem_avail <= 0 or sz <= vram_bytes + mem_avail)]
+    mem_lim = max(0, vram_bytes + mem_avail - 2_000_000_000) if mem_avail > 0 else 0
+    fit_cands = [(fs, sz) for fs, sz in cands if sz <= free_disk - 2_000_000_000 and (mem_lim <= 0 or sz <= mem_lim)]
     if not fit_cands:
-        fatal(f"GGUF size ({cands[0][1]/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {(vram_bytes+mem_avail)/1e9:.1f} GB mem)")
+        fatal(f"GGUF size ({cands[0][1]/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {mem_lim/1e9:.1f} GB usable mem)")
     srv, libs = ensure_llama_server(mount, cache_dir)
     env = {**os.environ, **({"LD_LIBRARY_PATH": ":".join(libs) + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")} if libs else {})}
     for cidx, (files, total_size) in enumerate(fit_cands):

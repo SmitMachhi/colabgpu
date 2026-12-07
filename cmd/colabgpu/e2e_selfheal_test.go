@@ -54,7 +54,7 @@ func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {
 		t.Fatalf("decode boot_llama.py: %v", err)
 	}
 	py := string(pyBytes)
-	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:", "tar_filter", "fit_cands"} {
+	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:", "tar_filter", "fit_cands", "vram_bytes + mem_avail - 2_000_000_000", "usable mem"} {
 		if !strings.Contains(py, want) {
 			t.Fatalf("boot_llama.py missing %q", want)
 		}

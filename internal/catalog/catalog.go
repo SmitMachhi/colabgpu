@@ -68,7 +68,7 @@ func FitGrade(m Model, gpuCode string) (grade, label string) {
 	if needGB <= float64(vram)*0.85 {
 		return "good", "VRAM (fast)"
 	}
-	if needGB <= float64(vram)*2.6 {
+	if needGB <= float64(vram)*1.6 {
 		return "ok", "CPU+GPU offload"
 	}
 	return "bad", "heavy offload"
