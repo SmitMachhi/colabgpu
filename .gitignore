@@ -3,4 +3,3 @@
 *.exe
 dist/
 __pycache__/
-AGENTS.md
