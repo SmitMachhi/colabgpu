@@ -54,10 +54,13 @@ func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {
 		t.Fatalf("decode boot_llama.py: %v", err)
 	}
 	py := string(pyBytes)
-	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:"} {
+	for _, want := range []string{"is_runnable_gguf", "general.type", "-lora", "* 0.05", "Self-healing:", "tar_filter", "fit_cands"} {
 		if !strings.Contains(py, want) {
 			t.Fatalf("boot_llama.py missing %q", want)
 		}
+	}
+	if strings.Index(py, "fit_cands") > strings.Index(py, "srv, libs = ensure_llama_server(mount") {
+		t.Fatal("boot_llama.py must check fit_cands before ensure_llama_server")
 	}
 }
 
@@ -90,6 +93,7 @@ func TestE2ERustStyleDiagnosticsHumanAndAgentJSON(t *testing.T) {
 		{errors.New("repo is gated — set HF_TOKEN"), "E0301", false},
 		{errors.New("unknown model architecture: 'glm5next'"), "E0303", true},
 		{errors.New("GGUF size (157 GB) exceeds VRAM (80 GB) + RAM (50 GB)"), "E0304", true},
+		{errors.New("remote boot failed: GGUF size (34.2 GB) exceeds VM limits (253.0 GB disk, 28.6 GB mem)"), "E0304", true},
 	}
 	for _, tc := range cases {
 		got := diagnoseError(tc.err, []string{"org/m"})

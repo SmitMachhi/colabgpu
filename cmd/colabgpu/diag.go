@@ -120,7 +120,7 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 			NextCommand: serveCmd(repo+":Q4_K_M", "-g auto --serve --json"),
 		}
 	}
-	if strings.Contains(low, "exceeds vm disk") || strings.Contains(low, "exceeds vram") || strings.Contains(low, "out of memory") || strings.Contains(low, "cudamalloc") {
+	if strings.Contains(low, "exceeds vm limits") || strings.Contains(low, "exceeds vm disk") || strings.Contains(low, "exceeds vram") || strings.Contains(low, "out of memory") || strings.Contains(low, "cudamalloc") {
 		return Diagnostic{
 			Code: "E0304", Category: "oom_or_disk", ExitCode: code, Retryable: true,
 			Message: "model exceeds GPU VRAM or Colab VM memory/disk", Cause: raw,

@@ -147,14 +147,23 @@ func tailRemoteLog(ctx context.Context, client *http.Client, conn ConnectionInfo
 			fmt.Fprintln(progress, "  "+lines[i])
 		}
 		if strings.Contains(lines[i], "COLABGPU_FATAL:") || (strings.HasPrefix(lines[i], "COLABGPU_EXIT:") && lines[i] != "COLABGPU_EXIT:0") {
-			start := len(lines) - 10
-			if start < 0 {
-				start = 0
-			}
-			return len(lines), fmt.Errorf("remote boot failed:\n%s", strings.Join(lines[start:], "\n"))
+			return len(lines), fmt.Errorf("remote boot failed: %s", cleanBootError(lines))
 		}
 	}
 	return len(lines), nil
+}
+
+func cleanBootError(lines []string) string {
+	var clean []string
+	for _, l := range lines {
+		if s := strings.TrimSpace(l); s != "" && !strings.HasPrefix(s, "[colabgpu:progress]") && !strings.HasPrefix(s, "COLABGPU_EXIT:") {
+			clean = append(clean, strings.TrimPrefix(s, "COLABGPU_FATAL: "))
+		}
+	}
+	if len(clean) == 0 {
+		return "remote process exited with error"
+	}
+	return strings.Join(clean[max(0, len(clean)-10):], "\n")
 }
 
 func readRemoteContents(ctx context.Context, client *http.Client, conn ConnectionInfo, relPath string) string {
