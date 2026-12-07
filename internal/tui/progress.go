@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
@@ -119,7 +120,7 @@ func writeRunning(w io.Writer, running []colab.RunningRuntime) {
 		limit = 5
 	}
 	for _, r := range running[:limit] {
-		gpu := r.GPU
+		gpu := catalog.ChipDisplayName(r.GPU)
 		if r.Shape == "SHAPE_HIGHMEM" {
 			gpu += " High-RAM"
 		}

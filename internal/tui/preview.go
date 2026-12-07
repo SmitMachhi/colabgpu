@@ -55,14 +55,15 @@ func RenderModelPreview(w io.Writer, sum ComputeSummary, est catalog.PerfEstimat
 	var b bytes.Buffer
 	b.WriteByte('\n')
 	gpuHdr, _ := gpuHeader(sum)
-	if est.AutoPicked && est.TargetGPU != "" {
-		gpuHdr = fmt.Sprintf("Auto -> %s (%d GB)", est.TargetGPU, est.VRAMGB)
+	targetName := catalog.ChipDisplayName(est.TargetGPU)
+	if est.AutoPicked && targetName != "" {
+		gpuHdr = fmt.Sprintf("Auto -> %s (%d GB)", targetName, est.VRAMGB)
 	}
 	writeCardBox(&b, gpuHdr+" · Hardware fit", previewCardLines(est))
 	b.WriteByte('\n')
 	deployLbl := "Deploy now"
-	if est.TargetGPU != "" {
-		deployLbl = fmt.Sprintf("Deploy on %s now", est.TargetGPU)
+	if targetName != "" {
+		deployLbl = fmt.Sprintf("Deploy on %s now", targetName)
 	}
 	for i, lbl := range []string{deployLbl, "Pick a different GPU", "Edit / pick a different model"} {
 		ptr := "  "

@@ -30,7 +30,7 @@ func RouteGPU(mode string, eligible []string) (string, error) {
 	if len(eligible) == 0 {
 		return "", errors.New("no eligible GPUs reported by Colab")
 	}
-	m := strings.TrimSpace(mode)
+	m := NormalizeGPUCode(mode)
 	if m == "" || strings.EqualFold(m, "auto") {
 		return eligible[0], nil
 	}
@@ -40,6 +40,39 @@ func RouteGPU(mode string, eligible []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("GPU %q not in eligible Colab GPUs (%s)", mode, strings.Join(eligible, ", "))
+}
+
+// ChipDisplayName returns the human-familiar GPU name for a Colab accelerator code.
+func ChipDisplayName(code string) string {
+	c := strings.TrimSpace(code)
+	if strings.EqualFold(c, "G4") {
+		return "RTX PRO 6000"
+	}
+	return c
+}
+
+// NormalizeGPUCode maps familiar aliases like "rtx6000" or "RTX PRO 6000" to Colab codes.
+func NormalizeGPUCode(input string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(input)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	switch b.String() {
+	case "g4", "rtx6000", "rtxpro6000", "pro6000", "blackwell":
+		return "G4"
+	case "h100", "nvidiah100", "hopper":
+		return "H100"
+	case "a100", "nvidiaa100":
+		return "A100"
+	case "l4", "nvidial4":
+		return "L4"
+	case "t4", "nvidiat4":
+		return "T4"
+	default:
+		return strings.TrimSpace(input)
+	}
 }
 
 // ChipVRAMGB returns hardware VRAM in GB for official NVIDIA accelerator codes reported by Colab.

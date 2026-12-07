@@ -48,11 +48,12 @@ func RenderStepGPU(w io.Writer, sum ComputeSummary, cursor int, notice string, b
 }
 
 func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool, maxVRAM int) string {
+	name := catalog.ChipDisplayName(c.GPU)
 	switch c.Kind {
 	case "resume":
-		return fmt.Sprintf("\x1b[32m●\x1b[0m Resume %-6s · %s", c.GPU, truncName(c.Model, 34))
+		return fmt.Sprintf("\x1b[32m●\x1b[0m Resume %-12s · %s", name, truncName(c.Model, 34))
 	case "reuse":
-		return fmt.Sprintf("\x1b[33m◐\x1b[0m Reuse %-7s (running — pick model)", c.GPU)
+		return fmt.Sprintf("\x1b[33m◐\x1b[0m Reuse %-12s (running — pick model)", name)
 	case "auto":
 		return "Auto (best available GPU)"
 	default:
@@ -66,7 +67,7 @@ func formatStep1Row(sum ComputeSummary, c Step1Choice, busy map[string]bool, max
 		if busy[c.GPU] {
 			tag = "  \x1b[33m(busy)\x1b[0m"
 		}
-		return fmt.Sprintf("%-14s %s%s", c.GPU+hi, bar, tag)
+		return fmt.Sprintf("%-22s %s%s", name+hi, bar, tag)
 	}
 }
 
@@ -78,7 +79,11 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 		fmt.Fprintln(w)
 	}
 	if len(sum.EligibleGPUs) > 0 {
-		fmt.Fprintf(w, "  Available GPUs: %s\n", strings.Join(sum.EligibleGPUs, ", "))
+		names := make([]string, len(sum.EligibleGPUs))
+		for i, g := range sum.EligibleGPUs {
+			names[i] = catalog.ChipDisplayName(g)
+		}
+		fmt.Fprintf(w, "  Available GPUs: %s\n", strings.Join(names, ", "))
 	}
 	fmt.Fprintln(w)
 	win, _ := visibleWindow(fits, 0, 5)
@@ -116,7 +121,7 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	if cost := formatCUFuel(info.Balance, info.BurnRate); cost != "" {
 		lines = append(lines, "Cost:      "+cost)
 	}
-	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), info.GPU), lines)
+	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), catalog.ChipDisplayName(info.GPU)), lines)
 	b.WriteByte('\n')
 	opt0 := "Connect & launch pi agent"
 	if msg, ok := strings.CutPrefix(openCodeNote, "install:pi|"); ok {

@@ -21,7 +21,7 @@ func EstimatePerf(m Model, gpuMode string, eligible []string, quantLabel string,
 	if bytes <= 0 {
 		bytes = m.Q4Bytes
 	}
-	targetGPU := strings.TrimSpace(gpuMode)
+	targetGPU := NormalizeGPUCode(gpuMode)
 	autoPicked := targetGPU == "" || strings.EqualFold(targetGPU, "auto")
 	if autoPicked {
 		if ordered := OrderGPUsForModel(eligible, bytes); len(ordered) > 0 {

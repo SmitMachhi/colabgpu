@@ -72,7 +72,7 @@ func matchServingModel(active []colab.Runtime, running []colab.RunningRuntime, w
 }
 
 func gpuAllowed(actual, want string) bool {
-	w := strings.TrimSpace(want)
+	w := catalog.NormalizeGPUCode(want)
 	return w == "" || strings.EqualFold(w, "auto") || strings.EqualFold(actual, w)
 }
 

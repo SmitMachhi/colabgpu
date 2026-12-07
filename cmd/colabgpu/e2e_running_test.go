@@ -77,7 +77,7 @@ func TestE2ERunningComputeAndModels(t *testing.T) {
 	tui.RenderScreen(&statusOut, sum, []catalog.ModelFit{{Model: catalog.Model{ID: "unsloth/Qwen3.8-27B-GGUF", Q4Bytes: 14_000_000_000}}}, "", 0, false)
 
 	for name, out := range map[string]string{"step1": step1.String(), "status": statusOut.String()} {
-		for _, want := range []string{"Running now", "A100 High-RAM", "unsloth/Qwen3.8-27B-GGUF", "no AI model serving", "https://127.0.0.1:18100/v1", "G4", "T4"} {
+		for _, want := range []string{"Running now", "A100 High-RAM", "unsloth/Qwen3.8-27B-GGUF", "no AI model serving", "https://127.0.0.1:18100/v1", "RTX PRO 6000", "T4"} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("%s missing %q in:\n%s", name, want, out)
 			}

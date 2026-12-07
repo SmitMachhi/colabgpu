@@ -6,7 +6,7 @@ uv tool install colabgpu
 uvx colabgpu
 ```
 
-Run Hugging Face models, batch evals, RL loops, and fine-tuning scripts on the A100, G4, H100, L4, and T4 GPUs already in your Google AI Pro or Ultra subscription. Single zero-dependency Go binary for Windows, macOS, and Linux ([MIT](LICENSE)).
+Run Hugging Face models, batch evals, RL loops, and fine-tuning scripts on the RTX PRO 6000 (96GB), H100 (80GB), A100 (80GB), L4 (24GB), and T4 (16GB) GPUs already in your Google AI Pro or Ultra subscription. Single zero-dependency Go binary for Windows, macOS, and Linux ([MIT](LICENSE)).
 
 ![colabgpu live demo](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo.gif)
 
@@ -42,7 +42,7 @@ Other auth options:
 colabgpu
 ```
 
-1. **Step 1 (Compute):** live Compute Units balance and unlocked GPUs (`G4 96GB`, `H100 80GB`, `A100 80GB`, `L4 24GB`, `T4 16GB`), or resume a running session.
+1. **Step 1 (Compute):** live Compute Units balance and unlocked GPUs (`RTX PRO 6000 96GB`, `H100 80GB`, `A100 80GB`, `L4 24GB`, `T4 16GB`), or resume a running session.
 2. **Step 2 (Model):** browse live Hugging Face GGUF models (`Popular`, `Coding`, `Reasoning`, `Small`) with Q4 sizes and fit badges (`● VRAM`, `◐ offload`, `○ heavy`), or paste any HF repo/URL (supports `:quant` like `repo:Q4_K_M`, and gated models via `HF_TOKEN`).
 3. **Step 3 (Use):** local HTTPS endpoint, client setup, and multi-turn chat (`/bench`, `/stats`, `/system`, `/clear`, `/help`, `/quit`).
 

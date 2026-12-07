@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
@@ -49,7 +50,7 @@ func Configure(modelsPath string, info colab.ProxyInfo) (string, error) {
 	modelID := BaseModelID(info.Model)
 	entry := map[string]any{
 		"id":        modelID,
-		"name":      modelID + " (" + info.GPU + ")",
+		"name":      modelID + " (" + catalog.ChipDisplayName(info.GPU) + ")",
 		"reasoning": true,
 		"input":     []string{"text"},
 		"cost":      map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},

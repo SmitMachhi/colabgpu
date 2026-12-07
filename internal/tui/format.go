@@ -10,17 +10,8 @@ import (
 )
 
 func visibleWindow(fits []catalog.ModelFit, cursor, max int) ([]catalog.ModelFit, int) {
-	if len(fits) <= max {
-		return fits, cursor
-	}
-	start := cursor - max/2
-	if start < 0 {
-		start = 0
-	}
-	if start+max > len(fits) {
-		start = len(fits) - max
-	}
-	return fits[start : start+max], cursor - start
+	start, end := step2Window(len(fits), cursor, max)
+	return fits[start:end], cursor - start
 }
 
 type Step1Choice struct {
@@ -136,14 +127,17 @@ func formatSkeletonRow(row, tick int) string {
 }
 
 func gpuHeader(sum ComputeSummary) (hdr, gradeGPU string) {
-	hdr, gradeGPU = sum.SelectedGPU, sum.SelectedGPU
-	if strings.EqualFold(hdr, "auto") {
+	gradeGPU = sum.SelectedGPU
+	if strings.EqualFold(gradeGPU, "auto") {
 		hdr = "Auto (best available GPU)"
 		if len(sum.EligibleGPUs) > 0 {
 			gradeGPU = sum.EligibleGPUs[0]
 		}
-	} else if hasHighMem(sum.Specs, hdr) {
-		hdr += " High-RAM"
+	} else {
+		hdr = catalog.ChipDisplayName(gradeGPU)
+		if hasHighMem(sum.Specs, gradeGPU) {
+			hdr += " High-RAM"
+		}
 	}
 	return hdr, gradeGPU
 }

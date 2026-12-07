@@ -30,6 +30,23 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	defer srv.Close()
 
 	eligible := []string{"G4", "H100", "A100", "L4", "T4"}
+	if got := catalog.ChipDisplayName("G4"); got != "RTX PRO 6000" {
+		t.Fatalf("ChipDisplayName(G4) = %q, want RTX PRO 6000", got)
+	}
+	for _, alias := range []string{"rtx6000", "RTX PRO 6000"} {
+		if got, err := catalog.RouteGPU(alias, eligible); err != nil || got != "G4" {
+			t.Fatalf("RouteGPU(%q) = (%q, %v), want G4", alias, got, err)
+		}
+	}
+	var gpuListOut, g4PreviewOut bytes.Buffer
+	tui.RenderStepGPU(&gpuListOut, tui.ComputeSummary{EligibleGPUs: eligible}, 0, "", nil)
+	if !strings.Contains(gpuListOut.String(), "RTX PRO 6000") {
+		t.Fatalf("Step 1 missing RTX PRO 6000:\n%s", gpuListOut.String())
+	}
+	tui.RenderModelPreview(&g4PreviewOut, tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: eligible}, catalog.PerfEstimate{ModelID: "m", TargetGPU: "G4", AutoPicked: true, VRAMGB: 96, Quant: "Q8_0", ModelBytes: 28_000_000_000}, 0)
+	if !strings.Contains(g4PreviewOut.String(), "Auto -> RTX PRO 6000 (96 GB)") || !strings.Contains(g4PreviewOut.String(), "Deploy on RTX PRO 6000 now") {
+		t.Fatalf("G4 preview missing RTX PRO 6000:\n%s", g4PreviewOut.String())
+	}
 	fit, tGPU, qLbl, qBytes, err := hf.ResolveRepoForGPU(context.Background(), srv.Client(), srv.URL, "https://huggingface.co/org/Test-27B-GGUF", "auto", eligible, nil)
 	if err != nil || tGPU != "L4" || qLbl != "Q4_K_M" || qBytes != 14_300_000_000 {
 		t.Fatalf("auto resolve = (gpu=%q, q=%q, sz=%d, err=%v), want L4 Q4_K_M 14.3GB", tGPU, qLbl, qBytes, err)
