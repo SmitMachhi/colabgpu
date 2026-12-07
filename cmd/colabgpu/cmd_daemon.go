@@ -103,7 +103,8 @@ func wakeLazyRuntime(ctx context.Context, opts upOptions, model string, progress
 	}
 	gpu, shape, reused := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape, found
 	if !found {
-		if rt, gpu, shape, err = provisionWithFallback(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, progress, nil); err != nil {
+		wait := opts.wait || isAutoGPU(opts.gpuMode)
+		if rt, gpu, shape, err = provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, wait, 0, healthPath(), progress, nil, nil); err != nil {
 			return colab.WakeTarget{}, exitError{code: 4, err: err}
 		}
 	}

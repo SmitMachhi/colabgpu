@@ -24,6 +24,7 @@ type upOptions struct {
 	useSubpathFallback                              bool
 	OnEvent                                         func(colab.BootEvent)
 	OnStage                                         func(stage int, note string)
+	OnProvision                                     func(ProvisionEvent)
 }
 
 var errGPUBusy = errors.New("GPU busy on Google Colab")
@@ -73,7 +74,8 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if err != nil {
 		return runtimeHandles{}, err
 	}
-	rt, pickedGPU, pickedShape, err := provisionWithWait(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, opts.wait, 30*time.Second, progress, opts.OnStage)
+	wait := opts.wait || isAutoGPU(opts.gpuMode)
+	rt, pickedGPU, pickedShape, err := provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, wait, 0, healthPath(), progress, opts.OnStage, opts.OnProvision)
 	if err != nil {
 		return runtimeHandles{}, exitError{code: 4, err: err}
 	}
@@ -134,39 +136,6 @@ func buildAttempts(gpuMode string, st colab.AccountStatus, needBytes int64) ([]g
 		}
 	}
 	return out, candidates, nil
-}
-
-func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, needBytes int64, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
-	attempts, candidates, err := buildAttempts(gpuMode, st, needBytes)
-	if err != nil {
-		return colab.Runtime{}, "", "", err
-	}
-	var lastErr error
-	sawBusy := false
-	for i, a := range attempts {
-		if onStage != nil {
-			onStage(1, fmt.Sprintf("Requesting %s (%s)...", a.gpu, a.shape))
-		}
-		fmt.Fprintf(progress, "  Requesting %s (%s)...\n", a.gpu, a.shape)
-		if rt, err := cl.CreateRuntime(ctx, a.gpu, a.shape); err == nil {
-			return rt, a.gpu, a.shape, nil
-		} else {
-			lastErr = err
-			if isCapacityErr(err) {
-				sawBusy = true
-				logAttemptErr(progress, onStage, a.gpu, "busy", err, i+1 < len(attempts))
-			} else if i+1 < len(attempts) {
-				logAttemptErr(progress, onStage, a.gpu, "failed", err, true)
-			}
-		}
-	}
-	if sawBusy {
-		if len(candidates) == 1 {
-			return colab.Runtime{}, "", "", fmt.Errorf("%w: %s is at capacity on Google Colab (pick another GPU or use -g auto)", errGPUBusy, candidates[0])
-		}
-		return colab.Runtime{}, "", "", fmt.Errorf("%w: all eligible GPUs (%s) are at capacity on Google Colab", errGPUBusy, strings.Join(candidates, ", "))
-	}
-	return colab.Runtime{}, "", "", lastErr
 }
 
 func isCapacityErr(err error) bool {

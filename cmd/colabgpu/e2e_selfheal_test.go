@@ -9,12 +9,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
+	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/hf"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func TestE2EFirstPrinciplesGGUFFilterAndBootSelfHeal(t *testing.T) {
@@ -111,5 +118,105 @@ func TestE2ERustStyleDiagnosticsHumanAndAgentJSON(t *testing.T) {
 	cli := buildCLI(t)
 	if out, code := cli.run("", "status", "--json"); code != 2 || !strings.Contains(out, `"error_code":"E0101"`) || !strings.Contains(out, `"retryable":false`) {
 		t.Fatalf("live binary unauth JSON diag = (%d, %q)", code, out)
+	}
+}
+
+func TestE2EAutoProvisionSelfHealingHealthAndCountdown(t *testing.T) {
+	hp := filepath.Join(t.TempDir(), "gpu_health.json")
+	catalog.RecordGPUOutcome(hp, "A100", false)
+	catalog.RecordGPUOutcome(hp, "A100", false)
+	catalog.RecordGPUOutcome(hp, "H100", false)
+	h := catalog.LoadHealth(hp)
+	ranked := catalog.RankByHealth([]string{"A100", "H100", "G4"}, h, time.Now().UTC())
+	if !reflect.DeepEqual(ranked, []string{"G4", "H100", "A100"}) {
+		t.Fatalf("RankByHealth with streaks = %v, want [G4 H100 A100]", ranked)
+	}
+	catalog.RecordGPUOutcome(hp, "A100", true)
+	healed := catalog.RankByHealth([]string{"A100", "H100", "G4"}, catalog.LoadHealth(hp), time.Now().UTC())
+	if !reflect.DeepEqual(healed, []string{"A100", "G4", "H100"}) {
+		t.Fatalf("RankByHealth after A100 recovery = %v, want [A100 G4 H100]", healed)
+	}
+	decayed := catalog.RankByHealth([]string{"A100", "H100", "G4"}, h, time.Now().UTC().Add(16*time.Minute))
+	if !reflect.DeepEqual(decayed, []string{"A100", "H100", "G4"}) {
+		t.Fatalf("RankByHealth after decay = %v, want original fit order", decayed)
+	}
+
+	var mu sync.Mutex
+	var requested []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1beta/runtimes" {
+			var body struct {
+				RuntimeSpec colab.RuntimeSpecKey `json:"runtimeSpec"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			requested = append(requested, body.RuntimeSpec.Accelerator)
+			n := len(requested)
+			mu.Unlock()
+			if n <= 3 {
+				http.Error(w, "CreateAssignment: generic::resource_exhausted", http.StatusTooManyRequests)
+				return
+			}
+			_, _ = io.WriteString(w, `{"name":"projects/p/runtimes/r-auto","connectionInfo":{"url":"https://x.r.colab.dev","token":"t"}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	hpAuto := filepath.Join(t.TempDir(), "auto_health.json")
+	st := colab.AccountStatus{
+		EligibleGPUs: []string{"G4", "H100", "A100"},
+		Specs: []colab.UnlockedSpec{
+			{Accelerator: "G4", Shapes: []string{"SHAPE_STANDARD"}},
+			{Accelerator: "H100", Shapes: []string{"SHAPE_STANDARD"}},
+			{Accelerator: "A100", Shapes: []string{"SHAPE_STANDARD"}},
+		},
+	}
+	var events []ProvisionEvent
+	var prog bytes.Buffer
+	rt, gpu, _, err := provisionWithWaitEvents(context.Background(), &colab.Client{BaseURL: srv.URL, Token: "t", HTTP: srv.Client()}, "auto", st, 94_000_000_000, true, 10*time.Millisecond, hpAuto, &prog, nil, func(ev ProvisionEvent) {
+		events = append(events, ev)
+	})
+	if err != nil || gpu != "G4" || rt.Name != "projects/p/runtimes/r-auto" {
+		t.Fatalf("provisionWithWaitEvents = (%+v, %q, %v)", rt, gpu, err)
+	}
+	if _, err := os.Stat(hpAuto); err != nil {
+		t.Fatalf("expected health file saved at %s: %v", hpAuto, err)
+	}
+	var sawBusy, sawPause, sawAcq bool
+	var pauseEv ProvisionEvent
+	view := tui.DeployView{Model: "org/m", GPU: "auto", StartedAt: time.Now()}
+	for _, ev := range events {
+		applyProvisionMsg(&view, ev)
+		switch ev.Kind {
+		case "busy":
+			sawBusy = true
+		case "pause":
+			sawPause = true
+			pauseEv = ev
+		case "acquired":
+			sawAcq = true
+		}
+	}
+	if !sawBusy || !sawPause || !sawAcq || pauseEv.NextGPU == "" {
+		t.Fatalf("missing try/busy/pause/acquired events: %+v", events)
+	}
+
+	view.Step = 1
+	view.NextRetryAt = time.Now().Add(7 * time.Second)
+	view.PauseTotal = 8 * time.Second
+	view.NextGPU = "G4"
+	view.Round = 1
+	var frame bytes.Buffer
+	tui.RenderDeploy(&frame, view)
+	txt := frame.String()
+	for _, want := range []string{"pausing", "continuing on", "RTX PRO 6000", "round 2", "Acquired"} {
+		if !strings.Contains(txt, want) {
+			t.Fatalf("RenderDeploy missing %q:\n%s", want, txt)
+		}
+	}
+	if strings.Contains(txt, "\x1b[2J") {
+		t.Fatal("RenderDeploy emitted forbidden ESC[2J")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -22,6 +23,11 @@ type DeployView struct {
 	Done, Total, BPS   int64
 	Note               string
 	Tick               int
+	Attempts           []string
+	Round              int
+	PauseTotal         time.Duration
+	NextRetryAt        time.Time
+	NextGPU            string
 }
 
 var deployStages = []string{
@@ -45,7 +51,10 @@ func RenderLoading(w io.Writer, title, detail string, tick int) {
 // RenderDeploy draws the live multi-step deployment dashboard with byte/speed/ETA bars.
 func RenderDeploy(w io.Writer, d DeployView) {
 	var b bytes.Buffer
-	gpuLabel := d.GPU
+	gpuLabel := catalog.ChipDisplayName(d.GPU)
+	if gpuLabel == "" {
+		gpuLabel = d.GPU
+	}
 	if d.Shape != "" {
 		gpuLabel += " (" + d.Shape + ")"
 	}
@@ -64,6 +73,9 @@ func RenderDeploy(w io.Writer, d DeployView) {
 		default:
 			fmt.Fprintf(&b, "  \x1b[2m·  %s\x1b[0m\n", lbl)
 		}
+	}
+	if d.Step <= 1 && len(d.Attempts) > 0 {
+		writeAttemptTrail(&b, d.Attempts)
 	}
 	fmt.Fprintln(&b)
 	writeTransferBar(&b, d)
@@ -99,7 +111,44 @@ func writeTransferBar(b *bytes.Buffer, d DeployView) {
 		}
 		return
 	}
+	if !d.NextRetryAt.IsZero() {
+		writePauseBar(b, d)
+		return
+	}
 	fmt.Fprintf(b, "  %s  %s  \x1b[2m%s\x1b[0m\n", cometRail(d.Tick, 22), waveMeter(d.Tick), waitFlavor(d.Step, d.Tick))
+}
+
+func writeAttemptTrail(b *bytes.Buffer, attempts []string) {
+	start := 0
+	if len(attempts) > 5 {
+		start = len(attempts) - 5
+	}
+	fmt.Fprintln(b)
+	for _, line := range attempts[start:] {
+		fmt.Fprintf(b, "     %s\n", line)
+	}
+}
+
+func writePauseBar(b *bytes.Buffer, d DeployView) {
+	const width = 16
+	rem := time.Until(d.NextRetryAt)
+	if rem < 0 {
+		rem = 0
+	}
+	fill := width
+	if d.PauseTotal > 0 {
+		frac := float64(d.PauseTotal-rem) / float64(d.PauseTotal)
+		if frac < 0 {
+			frac = 0
+		}
+		fill = int(math.Round(frac * width))
+	}
+	nextName := catalog.ChipDisplayName(d.NextGPU)
+	if nextName == "" {
+		nextName = "next GPU"
+	}
+	fmt.Fprintf(b, "  %s  \x1b[33mpausing %ds\x1b[0m \x1b[2m· continuing on\x1b[0m \x1b[36m%s\x1b[0m \x1b[2m(round %d)\x1b[0m\n",
+		thinRail(fill, width, "\x1b[33m"), int(math.Ceil(rem.Seconds())), nextName, d.Round+1)
 }
 
 func formatETA(done, total, bps int64) string {

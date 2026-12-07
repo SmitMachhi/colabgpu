@@ -26,6 +26,7 @@ type bootResult struct {
 type deployMsg struct {
 	isEvent bool
 	ev      colab.BootEvent
+	prov    *ProvisionEvent
 	stage   int
 	note    string
 }
@@ -122,9 +123,10 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string) (runtimeHandles, error) {
 	msgCh, resCh := make(chan deployMsg, 32), make(chan bootResult, 1)
 	opts := upOptions{
-		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ttl: 2 * time.Hour, idle: 30 * time.Minute,
-		OnStage: func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
-		OnEvent: func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
+		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ttl: 2 * time.Hour, idle: 30 * time.Minute, wait: isAutoGPU(gpuCode),
+		OnStage:     func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
+		OnEvent:     func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
+		OnProvision: func(ev ProvisionEvent) { select { case msgCh <- deployMsg{prov: &ev}: default: } },
 	}
 	go func() {
 		h, err := bootManagedRuntime(ctx, cancelAll, opts, io.Discard)
@@ -152,6 +154,10 @@ func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.Fil
 }
 
 func applyDeployMsg(v *tui.DeployView, m deployMsg) {
+	if m.prov != nil {
+		applyProvisionMsg(v, *m.prov)
+		return
+	}
 	if !m.isEvent {
 		v.Step, v.Note = m.stage, m.note
 		return
