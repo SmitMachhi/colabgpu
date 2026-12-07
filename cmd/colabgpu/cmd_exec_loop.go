@@ -156,3 +156,21 @@ func startInterruptWatcher(ctx context.Context, cr computeRuntime, ag *colab.Exe
 		close(stopWatch)
 	}
 }
+
+func shellJoinArgs(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	if len(args) == 1 {
+		return strings.TrimSpace(args[0])
+	}
+	out := make([]string, len(args))
+	for i, a := range args {
+		if a == "" || strings.ContainsAny(a, " \t\n\r;&|()<>*?[]$'\"\\!#~`") {
+			out[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+		} else {
+			out[i] = a
+		}
+	}
+	return strings.TrimSpace(strings.Join(out, " "))
+}

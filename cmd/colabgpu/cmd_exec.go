@@ -51,7 +51,7 @@ func cmdExec(ctx context.Context, args []string, _ io.Reader, out, errOut io.Wri
 	if len(cmdArgs) == 0 {
 		cmdArgs = fs.Args()
 	}
-	cmdStr := strings.TrimSpace(strings.Join(cmdArgs, " "))
+	cmdStr := shellJoinArgs(cmdArgs)
 	if cmdStr == "" {
 		return errors.New("usage: colabgpu exec [-g GPU] [--sync .] [--pull ./out] [--max-cu N] -- <cmd>")
 	}

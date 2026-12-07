@@ -47,6 +47,13 @@ func TestE2EExecShellInitCLI(t *testing.T) {
 	if !execPlan.DryRun || execPlan.Mode != "exec" || execPlan.GPUMode != "A100" || execPlan.Sync != "." || execPlan.Pull != "./out" || execPlan.MaxCU != 15 || execPlan.Cmd != "uv run train_grpo.py --lr 1e-4" {
 		t.Fatalf("unexpected exec dry-run plan: %+v", execPlan)
 	}
+	out, code = cli.run("", "exec", "-g", "auto", "--dry-run", "--json", "--", "python3", "-c", "import torch; print(torch.cuda.get_device_name(0))")
+	if code != 0 || !strings.Contains(out, `"cmd":"python3 -c 'import torch; print(torch.cuda.get_device_name(0))'"`) {
+		t.Fatalf("exec quoting dry-run failed (%d): %s", code, out)
+	}
+	if d := diagnoseError(errGPUBusy, []string{"exec", "-g", "T4"}); d.NextCommand != "colabgpu exec -g auto" {
+		t.Fatalf("expected E0201 next_command for exec, got %q", d.NextCommand)
+	}
 
 	out, code = cli.run("", "shell", "-g", "L4", "--port", "6006", "--dry-run", "--json")
 	if code != 0 || !strings.Contains(out, `"mode":"shell"`) || !strings.Contains(out, `"port":6006`) {

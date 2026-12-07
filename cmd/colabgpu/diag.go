@@ -71,11 +71,15 @@ func diagnoseError(err error, args []string) Diagnostic {
 			Help: "upgrade the signed-in Google account to Colab Pro or Pro+",
 		}
 	case errors.Is(err, errGPUBusy) || strings.Contains(low, "at capacity") || strings.Contains(low, "resource_exhausted"):
+		nextCmd := serveCmd(repo, "-g auto --serve --json")
+		if len(args) > 0 && (args[0] == "exec" || args[0] == "shell") {
+			nextCmd = "colabgpu " + args[0] + " -g auto"
+		}
 		return Diagnostic{
 			Code: "E0201", Category: "gpu_capacity", ExitCode: 4, Retryable: true,
 			Message: "requested Colab GPU is at capacity", Cause: raw,
 			Help: "retry with `-g auto` so colabgpu picks the best available fitting GPU",
-			NextCommand: serveCmd(repo, "-g auto --serve --json"),
+			NextCommand: nextCmd,
 		}
 	case strings.Contains(low, "gated") || strings.Contains(low, "hf_token") || (strings.Contains(low, "huggingface") && (strings.Contains(low, "401") || strings.Contains(low, "403"))):
 		return Diagnostic{
