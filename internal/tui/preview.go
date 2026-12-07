@@ -38,14 +38,8 @@ func RecommendedContext(est catalog.PerfEstimate) int {
 	}
 }
 
-// ConfirmModelPreview shows estimated hardware performance and waits for Deploy, Pick GPU, Edit, or Quit.
-func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate) PreviewAction {
-	act, _ := ConfirmModelPreviewChoice(in, out, sum, est, 0)
-	return act
-}
-
-// ConfirmModelPreviewChoice puts concrete context presets directly on the preview screen, pre-selecting the recommended size.
-func ConfirmModelPreviewChoice(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate, ctxLen int) (PreviewAction, int) {
+// ConfirmModelPreview puts concrete context presets directly on the preview screen, pre-selecting the recommended size.
+func ConfirmModelPreview(in io.Reader, out io.Writer, sum ComputeSummary, est catalog.PerfEstimate, ctxLen int) (PreviewAction, int) {
 	rec := RecommendedContext(est)
 	cursor, buf := ctxOptionIndex(ctxLen, rec), make([]byte, 32)
 	for {

@@ -29,7 +29,7 @@ func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum 
 			return false, "", "", 0, false, pr.err.Error()
 		}
 		var act tui.PreviewAction
-		act, ctxLen = tui.ConfirmModelPreviewChoice(f, out, sum, pr.est, ctxLen)
+		act, ctxLen = tui.ConfirmModelPreview(f, out, sum, pr.est, ctxLen)
 		switch act {
 		case tui.PreviewDeploy:
 			if !changedGPU {

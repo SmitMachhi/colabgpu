@@ -66,7 +66,7 @@ func TestE2ESmartVRAMGPUOrderAndQuantPicker(t *testing.T) {
 		},
 	}
 	var prog bytes.Buffer
-	_, pickedGPU, _, err := provisionWithFallback(context.Background(), cl, "auto", st, 17_000_000_000, &prog, nil)
+	_, pickedGPU, _, err := provisionWithWait(context.Background(), cl, "auto", st, 17_000_000_000, false, 0, &prog, nil)
 	if err != nil || pickedGPU != "L4" || len(requested) != 1 || requested[0] != "L4" {
 		t.Fatalf("auto 17GB picked=(%q, req=%q, err=%v), want L4", pickedGPU, requested, err)
 	}

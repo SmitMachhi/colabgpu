@@ -16,7 +16,7 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/infer"
 )
 
-// FormatTPSBar formats a 14-cell color-coded speed bar + tok/s readout.
+// formatTPSBar formats a 12-cell color-coded speed bar + tok/s readout.
 func formatTPSBar(tps float64) string {
 	const width = 12
 	fill := int(math.Round((tps / 60.0) * width))

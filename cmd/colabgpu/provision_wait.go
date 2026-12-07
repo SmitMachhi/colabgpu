@@ -47,10 +47,6 @@ func adaptivePause(retryEvery time.Duration, round int) time.Duration {
 	return secs[min(max(round-1, 0), len(secs)-1)] * time.Second
 }
 
-func provisionWithFallback(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, needBytes int64, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
-	return provisionWithWaitEvents(ctx, cl, gpuMode, st, needBytes, false, 0, "", progress, onStage, nil)
-}
-
 func provisionWithWait(ctx context.Context, cl *colab.Client, gpuMode string, st colab.AccountStatus, needBytes int64, wait bool, retryEvery time.Duration, progress io.Writer, onStage func(int, string)) (colab.Runtime, string, string, error) {
 	return provisionWithWaitEvents(ctx, cl, gpuMode, st, needBytes, wait, retryEvery, "", progress, onStage, nil)
 }

@@ -115,16 +115,16 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 		t.Fatalf("RecommendedContext(T4 offload) = %d, want 8192", got)
 	}
 	var sink bytes.Buffer
-	if act, chosenCtx := tui.ConfirmModelPreviewChoice(strings.NewReader("\r"), &sink, sum, est, 0); act != tui.PreviewDeploy || chosenCtx != 32768 {
+	if act, chosenCtx := tui.ConfirmModelPreview(strings.NewReader("\r"), &sink, sum, est, 0); act != tui.PreviewDeploy || chosenCtx != 32768 {
 		t.Fatalf("Confirm Enter on L4 = (%v, %d), want (PreviewDeploy, 32768)", act, chosenCtx)
 	}
-	if act, chosenCtx := tui.ConfirmModelPreviewChoice(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, &sink, sum, est, 0); act != tui.PreviewDeploy || chosenCtx != 65536 {
+	if act, chosenCtx := tui.ConfirmModelPreview(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, &sink, sum, est, 0); act != tui.PreviewDeploy || chosenCtx != 65536 {
 		t.Fatalf("Confirm Down+Enter on L4 = (%v, %d), want (PreviewDeploy, 65536)", act, chosenCtx)
 	}
-	if act, chosenCtx := tui.ConfirmModelPreviewChoice(&sliceReader{chunks: []string{"\x1b[B", "\x1b[B", "\x1b[B", "\r"}}, &sink, sum, est, 0); act != tui.PreviewPickGPU || chosenCtx != 0 {
+	if act, chosenCtx := tui.ConfirmModelPreview(&sliceReader{chunks: []string{"\x1b[B", "\x1b[B", "\x1b[B", "\r"}}, &sink, sum, est, 0); act != tui.PreviewPickGPU || chosenCtx != 0 {
 		t.Fatalf("Confirm Pick a different GPU = (%v, %d), want (PreviewPickGPU, 0)", act, chosenCtx)
 	}
-	if act := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est); act != tui.PreviewEditModel {
+	if act, _ := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est, 0); act != tui.PreviewEditModel {
 		t.Fatalf("Confirm Esc = %v, want PreviewEditModel", act)
 	}
 	if _, fixedCmd := colab.BuildBootCommand("org/m", "", 32768); !strings.Contains(fixedCmd, " 32768 8000 fixed") {
