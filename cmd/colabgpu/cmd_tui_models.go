@@ -123,7 +123,7 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 			continue
 		}
 		if !pick.OpenManual {
-			id, pg, pr, backToPick, qm, msg := confirmModelPick(ctx, f, out, sum, pick.ModelID, searchLabel)
+			id, pg, pr, backToPick, qm, msg := confirmModelPick(ctx, f, out, sum, pick.ModelID)
 			if qm {
 				return "", "", "", false, true, nil
 			}
@@ -146,10 +146,7 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 	}
 }
 
-func confirmModelPick(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, modelID, searchLabel string) (id, pg, pr string, retry, quit bool, notice string) {
-	if searchLabel == "" {
-		return modelID, "", "", false, false, ""
-	}
+func confirmModelPick(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, modelID string) (id, pg, pr string, retry, quit bool, notice string) {
 	dep, pg, pr, qm, errMsg := resolveAndPreviewModel(ctx, f, out, sum, modelID)
 	if qm {
 		return "", "", "", false, true, ""

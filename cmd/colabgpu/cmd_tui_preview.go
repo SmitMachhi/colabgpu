@@ -1,4 +1,4 @@
-// cmd_tui_preview.go resolves live HF quant metadata and runs the pre-deploy TPS/TTFT preview.
+// cmd_tui_preview.go resolves live HF quant metadata and runs the pre-deploy hardware fit preview.
 package main
 
 import (
@@ -22,6 +22,7 @@ type previewResult struct {
 }
 
 func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string) (deploy bool, pickedGPU, pickedRT string, quit bool, errMsg string) {
+	changedGPU := false
 	for {
 		pr := fetchPreviewEstimate(ctx, out, sum, rawModel)
 		if pr.err != nil {
@@ -29,11 +30,14 @@ func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum 
 		}
 		switch tui.ConfirmModelPreview(f, out, sum, pr.est) {
 		case tui.PreviewDeploy:
+			if !changedGPU {
+				return true, "", "", false, ""
+			}
 			return true, sum.SelectedGPU, pickedRT, false, ""
 		case tui.PreviewPickGPU:
 			c, cancel, perr := tui.PickGPU(f, out, sum, 0, "Pick hardware for "+pr.est.ModelID, nil)
 			if perr == nil && !cancel {
-				sum.SelectedGPU, pickedRT = c.GPU, c.RuntimeName
+				sum.SelectedGPU, pickedRT, changedGPU = c.GPU, c.RuntimeName, true
 			}
 		case tui.PreviewEditModel:
 			return false, "", "", false, ""
