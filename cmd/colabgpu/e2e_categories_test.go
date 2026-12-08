@@ -36,20 +36,27 @@ func TestE2ECategoryBrowseDedupeAndScroll(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fits, err := hf.SearchCategory(context.Background(), srv.Client(), srv.URL+"/models", "trending", "", []string{"L4"}, nil, 15)
+	fits, fams, err := hf.FetchTrendingWithFamilies(context.Background(), srv.Client(), srv.URL+"/models", []string{"L4"}, nil, 15, 4)
 	if err != nil {
-		t.Fatalf("SearchCategory trending: %v", err)
+		t.Fatalf("FetchTrendingWithFamilies: %v", err)
 	}
-	if len(fits) != 7 {
-		t.Fatalf("want 7 deduped clean models, got %d (%+v)", len(fits), fits)
+	if len(fits) != 8 {
+		t.Fatalf("want 8 deduped clean trending models, got %d (%+v)", len(fits), fits)
 	}
-	for _, cat := range []string{"coding", "reasoning", "vision", "chat"} {
-		if _, err := hf.SearchCategory(context.Background(), srv.Client(), srv.URL+"/models", cat, "", nil, nil, 5); err != nil {
-			t.Fatalf("SearchCategory %s: %v", cat, err)
+	if len(fams) != 4 || fams[0].Label != "Qwen" || fams[1].Label != "DeepSeek" || fams[2].Label != "Kimi" || fams[3].Label != "Gemma" {
+		t.Fatalf("unexpected extracted live families: %+v", fams)
+	}
+	qwenForks, err := hf.SearchCategory(context.Background(), srv.Client(), srv.URL+"/models", fams[0].ID, "", nil, nil, 15)
+	if err != nil || len(qwenForks) < 3 {
+		t.Fatalf("family:Qwen should list multiple forks without dedupe/uncensored blocking: got %+v, err=%v", qwenForks, err)
+	}
+	for _, f := range qwenForks {
+		if strings.Contains(strings.ToLower(f.Model.ID), "lora") || f.Model.Downloads == 0 {
+			t.Fatalf("family fork list must skip LoRA/0-DL: %+v", f)
 		}
 	}
 	unc, err := hf.SearchCategory(context.Background(), srv.Client(), srv.URL+"/models", "trending", "uncensored", nil, nil, 15)
-	if err != nil || len(unc) == 0 || !strings.Contains(strings.ToLower(unc[0].Model.ID), "uncensored") {
+	if err != nil || len(unc) < 2 || !strings.Contains(strings.ToLower(unc[1].Model.ID), "uncensored") {
 		t.Fatalf("explicit search should include uncensored: got %+v, err=%v", unc, err)
 	}
 	assertCategoryQueries(t, &mu, queries)
@@ -64,17 +71,18 @@ func TestE2ECategoryBrowseDedupeAndScroll(t *testing.T) {
 		t.Fatalf("Right decode = %v, want KeyRight", k)
 	}
 	var out, outPos bytes.Buffer
-	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: categoryLabels(), ActiveCategory: 0}
+	tabs := []string{"Trending", "Qwen", "DeepSeek", "Kimi", "Gemma"}
+	sum := tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: tabs, ActiveCategory: 0}
 	tui.RenderStepModel(&out, sum, fits, "", "", 0)
 	tui.RenderStepModel(&outPos, sum, fits, "", "", 1)
 	txt := out.String()
-	for _, want := range []string{"Enter manually", "\x1b[1;4;97mTrending\x1b[0m", "Coding", "Reasoning", "Vision", "Chat", "(7 models)", "────"} {
+	for _, want := range []string{"Enter manually", "\x1b[1;4;97mTrending\x1b[0m", "Qwen", "DeepSeek", "Kimi", "Gemma", "(8 models)", "────"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("Step 2 missing %q:\n%s", want, txt)
 		}
 	}
-	if !strings.Contains(outPos.String(), "(1/7)") || strings.Contains(txt, "> _") || strings.Contains(txt, fits[6].Model.ID) || strings.Contains(txt, "\x1b[2J") {
-		t.Fatalf("Step 2 must cap 5 visible rows, show (1/7), & avoid floating cursor / ESC[2J:\n%s", txt)
+	if !strings.Contains(outPos.String(), "(1/8)") || strings.Contains(txt, "> _") || strings.Contains(txt, fits[6].Model.ID) || strings.Contains(txt, "\x1b[2J") {
+		t.Fatalf("Step 2 must cap 5 visible rows, show (1/8), & avoid floating cursor / ESC[2J:\n%s", txt)
 	}
 }
 
@@ -99,10 +107,10 @@ func TestE2EManualGGUFScreenAndURLParse(t *testing.T) {
 	if !strings.Contains(kwOut.String(), "Will search Hugging Face") {
 		t.Fatalf("manual keyword preview broken:\n%s", kwOut.String())
 	}
-	sum = tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: categoryLabels(), ActiveCategory: 1}
+	sum = tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"L4"}, Categories: []string{"Trending", "Qwen", "DeepSeek", "Kimi", "Gemma"}, ActiveCategory: 1}
 	var loadOut bytes.Buffer
 	tui.RenderStepModelLoading(&loadOut, sum, 2)
-	if !strings.Contains(loadOut.String(), "\x1b[1;4;97mCoding\x1b[0m") || !strings.Contains(loadOut.String(), "loading...") || !strings.Contains(loadOut.String(), "━") || strings.Contains(loadOut.String(), "\x1b[2J") {
+	if !strings.Contains(loadOut.String(), "\x1b[1;4;97mQwen\x1b[0m") || !strings.Contains(loadOut.String(), "loading...") || !strings.Contains(loadOut.String(), "━") || strings.Contains(loadOut.String(), "\x1b[2J") {
 		t.Fatalf("in-place shimmer screen broken:\n%s", loadOut.String())
 	}
 	var sink bytes.Buffer
@@ -127,31 +135,37 @@ func assertCategoryQueries(t *testing.T, mu *sync.Mutex, queries []url.Values) {
 	t.Helper()
 	mu.Lock()
 	defer mu.Unlock()
-	if len(queries) < 6 {
-		t.Fatalf("expected 6 category/search calls, got %d", len(queries))
+	if len(queries) < 3 {
+		t.Fatalf("expected >= 3 HF calls, got %d", len(queries))
 	}
-	if queries[0].Get("sort") != "trendingScore" {
-		t.Fatalf("trending sort = %q, want trendingScore", queries[0].Get("sort"))
+	for i, q := range queries {
+		if q.Get("sort") != "trendingScore" {
+			t.Fatalf("query[%d] sort = %q, want trendingScore", i, q.Get("sort"))
+		}
 	}
-	if queries[1].Get("filter") != "gguf,code" || queries[2].Get("filter") != "gguf,reasoning" {
-		t.Fatalf("bad coding/reasoning filters: %v / %v", queries[1], queries[2])
+	if queries[0].Get("limit") != "100" {
+		t.Fatalf("trending limit = %q, want 100", queries[0].Get("limit"))
 	}
-	if queries[3].Get("pipeline_tag") != "image-text-to-text" || queries[4].Get("pipeline_tag") != "text-generation" {
-		t.Fatalf("bad vision/chat pipeline tags: %v / %v", queries[3], queries[4])
+	if queries[1].Get("search") != "Qwen" || queries[2].Get("search") != "uncensored" {
+		t.Fatalf("unexpected search params: q1=%v q2=%v", queries[1], queries[2])
 	}
 }
 
 func mockCategoryCatalogJSON() string {
 	return `[
-		{"id":"org/Uncensored-Test-GGUF","pipeline_tag":"text-generation","downloads":999},
+		{"id":"unsloth/Qwen4-35B-A3B-GGUF","pipeline_tag":"text-generation","downloads":999},
+		{"id":"AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF","pipeline_tag":"text-generation","downloads":888},
+		{"id":"bartowski/Qwen4-35B-A3B-Strata","pipeline_tag":"text-generation","downloads":777},
+		{"id":"bad/Qwen4-LoRA","pipeline_tag":"text-generation","downloads":666},
 		{"id":"org/Zero-DL-GGUF","pipeline_tag":"text-generation","downloads":0},
-		{"id":"unsloth/Model-A-GGUF","pipeline_tag":"text-generation","downloads":500},
-		{"id":"mirror/Model-A-Strata","pipeline_tag":"text-generation","downloads":400},
-		{"id":"org/Model-B-GGUF","pipeline_tag":"text-generation","downloads":350},
-		{"id":"org/Model-C-GGUF","pipeline_tag":"text-generation","downloads":300},
-		{"id":"org/Model-D-GGUF","pipeline_tag":"text-generation","downloads":250},
-		{"id":"org/Model-E-GGUF","pipeline_tag":"text-generation","downloads":200},
-		{"id":"org/Model-F-GGUF","pipeline_tag":"text-generation","downloads":150},
-		{"id":"org/Model-G-GGUF","pipeline_tag":"text-generation","downloads":100}
+		{"id":"mradermacher/DeepSeek-V4-GGUF","pipeline_tag":"text-generation","downloads":500},
+		{"id":"bartowski/DeepSeek-V4-GGUF","pipeline_tag":"text-generation","downloads":450},
+		{"id":"unsloth/Kimi-K2-GGUF","pipeline_tag":"text-generation","downloads":400},
+		{"id":"bartowski/Kimi-K2-GGUF","pipeline_tag":"text-generation","downloads":350},
+		{"id":"unsloth/medgemma-2-E4B-it-GGUF","pipeline_tag":"image-text-to-text","downloads":300},
+		{"id":"bartowski/gemma-4-26B-it-GGUF","pipeline_tag":"text-generation","downloads":250},
+		{"id":"org/Alpha-GGUF","pipeline_tag":"text-generation","downloads":200},
+		{"id":"org/Beta-GGUF","pipeline_tag":"text-generation","downloads":150},
+		{"id":"org/Gamma-GGUF","pipeline_tag":"text-generation","downloads":100}
 	]`
 }

@@ -28,7 +28,7 @@ colabgpu
 ```
 
 1. Check your live Compute Units balance, resume a running GPU, or pick `Auto`.
-2. Browse Hugging Face tabs (`Trending`, `Coding`, `Reasoning`, `Vision`, `Chat`) or paste any GGUF repo (`repo:Q4_K_M`, with `HF_TOKEN` for gated models).
+2. Browse live Hugging Face `Trending` models or tab across top trending families (`Qwen`, `Inkling`, `MiniCPM`, `DeepSeek`, `Kimi`, etc.) to inspect all community forks, or paste any GGUF repo (`repo:Q4_K_M`, with `HF_TOKEN` for gated models).
 3. Review the Hardware fit card and pick a concrete context size (`8K`, `32K`, `64K`, or `128K`). The cursor pre-selects the largest window fitting your free VRAM and flags sizes apt to OOM.
 4. Select `Connect & launch pi agent (vanilla)` to write `~/.pi/agent/models.json`, trust the local CA via `NODE_EXTRA_CA_CERTS`, and start `pi --no-extensions --no-skills --no-prompt-templates --thinking off` (or press Enter again to install `pi` from `pi.dev`). You can also chat right inside the terminal (`/bench`, `/stats`, `/system`, `/clear`, `/quit`).
 

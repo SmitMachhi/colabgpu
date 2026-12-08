@@ -7,70 +7,12 @@ import (
 	"io"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/hf"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
-
-type categoryStore struct {
-	mu   sync.Mutex
-	ch   map[string]<-chan hfResult
-	done map[string]hfResult
-}
-
-func newCategoryStore(ctx context.Context) *categoryStore {
-	s := &categoryStore{
-		ch:   make(map[string]<-chan hfResult),
-		done: make(map[string]hfResult),
-	}
-	for _, cat := range hf.Categories() {
-		s.ch[cat.ID] = startHFCategory(ctx, "", cat.ID, "", 15)
-	}
-	return s
-}
-
-func (s *categoryStore) lookup(catID string) (hfResult, <-chan hfResult, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if r, ok := s.done[catID]; ok {
-		return r, nil, true
-	}
-	ch := s.ch[catID]
-	select {
-	case r := <-ch:
-		s.done[catID] = r
-		return r, nil, true
-	default:
-		return hfResult{}, ch, false
-	}
-}
-
-func (s *categoryStore) save(catID string, res hfResult) {
-	s.mu.Lock()
-	s.done[catID] = res
-	s.mu.Unlock()
-}
-
-func startHFCategory(ctx context.Context, gpu, category, query string, limit int) <-chan hfResult {
-	ch := make(chan hfResult, 1)
-	go func() {
-		fits, err := fetchModelsForCategory(ctx, gpu, category, query, limit)
-		ch <- hfResult{fits, err}
-	}()
-	return ch
-}
-
-func categoryLabels() []string {
-	cats := hf.Categories()
-	labels := make([]string, len(cats))
-	for i, c := range cats {
-		labels[i] = c.Label
-	}
-	return labels
-}
 
 func waitCategoryInPlace(f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore, catID string) (hfResult, bool) {
 	res, ch, ok := store.lookup(catID)
@@ -103,20 +45,17 @@ type modelSelection struct {
 }
 
 func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, store *categoryStore) (sel modelSelection, goBack, quit bool, err error) {
-	cats, activeIdx, notice, searchLabel := hf.Categories(), 0, "", ""
-	sum.Categories = categoryLabels()
+	activeIdx, notice, searchLabel := 0, "", ""
 	var customFits []catalog.ModelFit
 	for {
-		sum.ActiveCategory = activeIdx
+		cats := store.categories()
+		if activeIdx >= len(cats) {
+			activeIdx = 0
+		}
+		sum.Categories, sum.ActiveCategory = store.labels(), activeIdx
 		fits := customFits
 		if fits == nil && searchLabel == "" {
-			if res, ready := waitCategoryInPlace(f, out, sum, store, cats[activeIdx].ID); ready {
-				if res.err != nil {
-					notice = res.err.Error()
-				} else {
-					fits = cloneWithBench(res.fits, sum)
-				}
-			}
+			fits, notice = resolveStep2CategoryFits(f, out, &sum, store, cats[activeIdx].ID, notice)
 		}
 		pick, merr := tui.PickModel(f, out, sum, fits, searchLabel, notice)
 		if merr != nil || pick.GoBack || pick.Quit {
@@ -129,26 +68,32 @@ func pickModelStep(ctx context.Context, f *os.File, out io.Writer, sum tui.Compu
 		}
 		if !pick.OpenManual {
 			s, backToPick, qm, msg := confirmModelPick(ctx, f, out, sum, pick.ModelID)
-			if qm {
-				return modelSelection{}, false, true, nil
+			if qm || !backToPick {
+				return s, false, qm, nil
 			}
-			if backToPick {
-				notice = msg
-				continue
-			}
-			return s, false, false, nil
+			notice = msg
+			continue
 		}
 		s, found, qLabel, qm := runManualGGUFStep(ctx, f, out, sum, pick.ManualSeed)
-		if qm {
-			return modelSelection{}, false, true, nil
-		}
-		if s.modelID != "" {
-			return s, false, false, nil
+		if qm || s.modelID != "" {
+			return s, false, qm, nil
 		}
 		if len(found) > 0 {
 			customFits, searchLabel, notice = found, qLabel, ""
 		}
 	}
+}
+
+func resolveStep2CategoryFits(f *os.File, out io.Writer, sum *tui.ComputeSummary, store *categoryStore, catID, curNotice string) ([]catalog.ModelFit, string) {
+	res, ready := waitCategoryInPlace(f, out, *sum, store, catID)
+	sum.Categories = store.labels()
+	if !ready {
+		return nil, curNotice
+	}
+	if res.err != nil {
+		return nil, res.err.Error()
+	}
+	return cloneWithBench(res.fits, *sum), curNotice
 }
 
 func confirmModelPick(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, modelID string) (sel modelSelection, retry, quit bool, notice string) {

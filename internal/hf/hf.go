@@ -5,16 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
-	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
 const DefaultAPIURL = "https://huggingface.co/api/models"
@@ -34,88 +28,54 @@ type apiModel struct {
 	} `json:"siblings"`
 }
 
-// ResolveToken reads a Hugging Face token from HF_TOKEN, HUGGING_FACE_HUB_TOKEN, or ~/.cache/huggingface/token.
-func ResolveToken() string {
-	for _, k := range []string{"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"} {
-		if t := strings.TrimSpace(os.Getenv(k)); t != "" {
-			return t
-		}
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if raw, err := os.ReadFile(filepath.Join(home, ".cache", "huggingface", "token")); err == nil {
-			return strings.TrimSpace(string(raw))
-		}
-	}
-	return ""
-}
-
-// SearchCategory queries a live Hugging Face GGUF category, deduplicating forks when browsing.
+// SearchCategory queries a live Hugging Face category, family fork list, or explicit search.
 func SearchCategory(ctx context.Context, client *http.Client, apiURL, categoryID, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
-	apiURL, client, limit = normalizeArgs(apiURL, client, limit)
-	raw, err := getJSON(ctx, client, categoryQueryURL(apiURL, categoryID, query))
+	items, apiURL, client, limit, err := fetchCategoryItems(ctx, client, apiURL, categoryID, query, limit)
 	if err != nil {
 		return nil, err
 	}
-	var items []apiModel
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, fmt.Errorf("decode huggingface response: %w", err)
-	}
-	fits := filterLLMs(items, eligible, bench, limit, strings.TrimSpace(query) == "")
+	mode := resolveFilterMode(categoryID, query)
+	fits := filterLLMs(items, eligible, bench, limit, mode)
 	enrichQ4Sizes(ctx, client, apiURL, fits)
 	return fits, nil
 }
 
-func enrichQ4Sizes(ctx context.Context, client *http.Client, apiURL string, fits []catalog.ModelFit) {
-	var wg sync.WaitGroup
-	for i := range fits {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			if full, err := FetchRepo(ctx, client, apiURL, fits[idx].Model.ID, fits[idx].BestGPU, nil); err == nil {
-				fits[idx].Model.Q4Bytes = full.Model.Q4Bytes
-			}
-		}(i)
+// FetchTrendingWithFamilies fetches live trending GGUFs, discovers top model families, and dedupes Trending.
+func FetchTrendingWithFamilies(ctx context.Context, client *http.Client, apiURL string, eligible []string, bench map[string]float64, limit, maxFamilies int) ([]catalog.ModelFit, []Category, error) {
+	items, apiURL, client, limit, err := fetchCategoryItems(ctx, client, apiURL, "trending", "", limit)
+	if err != nil {
+		return nil, nil, err
 	}
-	wg.Wait()
+	families := extractTrendingFamilies(items, maxFamilies)
+	fits := filterLLMs(items, eligible, bench, limit, "trending")
+	enrichQ4Sizes(ctx, client, apiURL, fits)
+	return fits, families, nil
 }
 
-func normalizeArgs(apiURL string, client *http.Client, limit int) (string, *http.Client, int) {
-	if apiURL == "" {
-		apiURL = DefaultAPIURL
+func fetchCategoryItems(ctx context.Context, client *http.Client, apiURL, categoryID, query string, limit int) ([]apiModel, string, *http.Client, int, error) {
+	apiURL, client, limit = normalizeArgs(apiURL, client, limit)
+	raw, err := getJSON(ctx, client, categoryQueryURL(apiURL, categoryID, query))
+	if err != nil {
+		return nil, "", nil, 0, err
 	}
-	if client == nil {
-		client = pqc.ClientHTTP("", "", 12*time.Second)
+	var items []apiModel
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, "", nil, 0, fmt.Errorf("decode huggingface response: %w", err)
 	}
-	if limit <= 0 {
-		limit = 12
-	}
-	return apiURL, client, limit
+	return items, apiURL, client, limit, nil
 }
 
-func getJSON(ctx context.Context, client *http.Client, u string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
+func resolveFilterMode(categoryID, query string) string {
+	if strings.TrimSpace(query) != "" {
+		return "search"
 	}
-	if tok := ResolveToken(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	if strings.HasPrefix(strings.TrimSpace(categoryID), "family:") {
+		return "family"
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read huggingface: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("huggingface HTTP %d", resp.StatusCode)
-	}
-	return body, nil
+	return "trending"
 }
 
-func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, limit int, browse bool) []catalog.ModelFit {
+func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, limit int, mode string) []catalog.ModelFit {
 	gpu := ""
 	if len(eligible) > 0 {
 		gpu = eligible[0]
@@ -126,12 +86,14 @@ func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, l
 		if !isLLM(it) {
 			continue
 		}
-		if browse {
+		if mode == "trending" {
 			k := dedupeKey(it.ID)
 			if isBrowseNoise(it) || seen[k] {
 				continue
 			}
 			seen[k] = true
+		} else if mode == "family" && isAdapterOrEmpty(it) {
+			continue
 		}
 		m := toCatalogModel(it)
 		out = append(out, catalog.ModelFit{Model: m, BestGPU: gpu, MeasuredTPS: bench[it.ID+"@"+gpu]})

@@ -1,4 +1,4 @@
-// category.go defines live Hugging Face GGUF categories, browse noise filtering, and family deduplication.
+// category.go discovers live trending Hugging Face model families and builds fork-browse queries.
 package hf
 
 import (
@@ -11,42 +11,110 @@ type Category struct {
 	Label string
 }
 
-// Categories returns the 5 live Hugging Face model categories shown in Step 2.
-func Categories() []Category {
-	return []Category{
-		{ID: "trending", Label: "Trending"},
-		{ID: "coding", Label: "Coding"},
-		{ID: "reasoning", Label: "Reasoning"},
-		{ID: "vision", Label: "Vision"},
-		{ID: "chat", Label: "Chat"},
-	}
-}
+// Categories returns the initial live Hugging Face Trending tab before families resolve.
+func Categories() []Category { return []Category{{ID: "trending", Label: "Trending"}} }
 
 func categoryQueryURL(apiURL, categoryID, query string) string {
-	base := strings.TrimRight(apiURL, "/") + "?direction=-1&limit=50&expand[]=gguf&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag"
+	base := strings.TrimRight(apiURL, "/") + "?direction=-1&expand[]=gguf&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag"
 	if q := strings.TrimSpace(query); q != "" {
-		return base + "&filter=gguf&sort=downloads&search=" + url.QueryEscape(q)
+		return base + "&limit=50&filter=gguf&sort=trendingScore&search=" + url.QueryEscape(q)
 	}
-	switch strings.ToLower(strings.TrimSpace(categoryID)) {
-	case "coding":
-		return base + "&filter=gguf,code&sort=downloads"
-	case "reasoning":
-		return base + "&filter=gguf,reasoning&sort=downloads"
-	case "vision":
-		return base + "&filter=gguf&pipeline_tag=image-text-to-text&sort=downloads"
-	case "chat":
-		return base + "&filter=gguf&pipeline_tag=text-generation&sort=downloads"
-	default:
-		return base + "&filter=gguf&sort=trendingScore"
+	if fam, ok := strings.CutPrefix(strings.TrimSpace(categoryID), "family:"); ok && fam != "" {
+		return base + "&limit=50&filter=gguf&sort=trendingScore&search=" + url.QueryEscape(fam)
 	}
+	return base + "&limit=100&filter=gguf&sort=trendingScore"
 }
 
-func isBrowseNoise(it apiModel) bool {
+func extractTrendingFamilies(items []apiModel, maxFamilies int) []Category {
+	if maxFamilies <= 0 {
+		return nil
+	}
+	counts := map[string]int{}
+	labels := map[string]string{}
+	var order []string
+	for _, it := range items {
+		if !isLLM(it) || isAdapterOrEmpty(it) {
+			continue
+		}
+		fam := extractFamilyName(it.ID)
+		if fam == "" {
+			continue
+		}
+		k := strings.ToLower(fam)
+		if counts[k] == 0 {
+			labels[k] = fam
+			order = append(order, k)
+		}
+		counts[k]++
+	}
+	return pickTopFamilies(order, counts, labels, maxFamilies)
+}
+
+func pickTopFamilies(order []string, counts map[string]int, labels map[string]string, maxFamilies int) []Category {
+	var out []Category
+	used := map[string]bool{}
+	for _, minCount := range []int{2, 1} {
+		for _, k := range order {
+			if len(out) >= maxFamilies {
+				return out
+			}
+			if used[k] || counts[k] < minCount {
+				continue
+			}
+			used[k] = true
+			out = append(out, Category{ID: "family:" + labels[k], Label: labels[k]})
+		}
+	}
+	return out
+}
+
+func extractFamilyName(repoID string) string {
+	name := strings.TrimSpace(repoID)
+	if i := strings.Index(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	for _, p := range []string{"nvidia-", "huihui-", "ternary-", "looped-", "meta-", "google-", "mistralai-"} {
+		if len(name) > len(p)+2 && strings.HasPrefix(strings.ToLower(name), p) {
+			name = name[len(p):]
+			break
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(name), "medgemma") {
+		name = name[3:]
+	}
+	end := 0
+	for end < len(name) && ((name[end] >= 'A' && name[end] <= 'Z') || (name[end] >= 'a' && name[end] <= 'z')) {
+		end++
+	}
+	tok := name[:end]
+	if len(tok) < 2 || skipFamilyToken[strings.ToLower(tok)] {
+		return ""
+	}
+	if tok == strings.ToLower(tok) {
+		return strings.ToUpper(tok[:1]) + tok[1:]
+	}
+	return tok
+}
+
+var skipFamilyToken = map[string]bool{
+	"gguf": true, "the": true, "my": true, "test": true, "fine": true,
+	"chat": true, "model": true, "base": true, "instruct": true, "lora": true, "open": true,
+}
+
+func isAdapterOrEmpty(it apiModel) bool {
 	if it.Downloads <= 0 {
 		return true
 	}
 	low := strings.ToLower(it.ID)
-	for _, k := range []string{"abliterated", "uncensored", "obliterated", "heretic", "-lora", "_lora"} {
+	return strings.Contains(low, "-lora") || strings.Contains(low, "_lora")
+}
+
+func isBrowseNoise(it apiModel) bool {
+	if isAdapterOrEmpty(it) {
+		return true
+	}
+	low := strings.ToLower(it.ID)
+	for _, k := range []string{"abliterated", "uncensored", "obliterated", "heretic"} {
 		if strings.Contains(low, k) {
 			return true
 		}
