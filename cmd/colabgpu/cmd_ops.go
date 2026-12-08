@@ -44,6 +44,7 @@ func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		_ = colab.RemoveLease(jPath, *rtName)
+		removeExecSessionFor(auth.DefaultDir(), *rtName)
 		fmt.Fprintf(out, "Deleted runtime %s\n", *rtName)
 		return nil
 	}
@@ -51,7 +52,7 @@ func cmdStop(ctx context.Context, args []string, out io.Writer) error {
 	if n == 0 {
 		fmt.Fprintln(out, "No active colabgpu runtimes.")
 	} else {
-		removeExecSession(auth.DefaultDir())
+		clearExecSessions(auth.DefaultDir())
 		fmt.Fprintf(out, "Stopped %d runtime(s).\n", n)
 	}
 	return nil

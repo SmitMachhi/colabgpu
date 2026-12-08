@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,12 +27,34 @@ type envList []string
 func (e *envList) String() string     { return strings.Join(*e, ",") }
 func (e *envList) Set(v string) error { *e = append(*e, v); return nil }
 
-func cmdExec(ctx context.Context, args []string, _ io.Reader, out, errOut io.Writer) error {
+func cmdExec(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
+	opts, specs, dryRun, jsonMode, err := parseExecArgs(args)
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		if len(specs) > 1 {
+			return writeFleetDryRun(specs, opts, jsonMode, out)
+		}
+		return writeExecDryRun(opts, jsonMode, out)
+	}
+	if len(specs) > 1 {
+		if opts.rtName != "" || opts.rport > 0 {
+			return errors.New("--runtime and --port only support single-GPU exec")
+		}
+		return executeFleetJob(ctx, opts, specs, in, errOut)
+	}
+	return executeRemoteJob(ctx, opts, out, errOut)
+}
+
+func parseExecArgs(args []string) (execJobOpts, []string, bool, bool, error) {
 	flagArgs, cmdArgs := splitAtDoubleDash(args)
 	fs := flag.NewFlagSet("exec", flag.ContinueOnError)
-	vFlags := map[string]bool{"g": true, "gpu": true, "sync": true, "pull": true, "max-cu": true, "port": true, "runtime": true, "e": true, "oauth-config": true, "project": true}
-	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
+	vFlags := map[string]bool{"g": true, "gpu": true, "n": true, "workers": true, "sync": true, "pull": true, "max-cu": true, "port": true, "runtime": true, "e": true, "oauth-config": true, "project": true}
+	gpu := fs.String("g", "auto", "GPU spec (e.g. A100, rtx6000, 2xrtx6000,1xA100, or auto)")
 	gpuLong := fs.String("gpu", "", "Alias for -g")
+	workers := fs.Int("n", 1, "Run cmd concurrently across N fresh GPUs (1..8)")
+	workersLong := fs.Int("workers", 0, "Alias for -n")
 	syncDir := fs.String("sync", "", "Sync local directory to /content/work before run")
 	pullSpec := fs.String("pull", "", "Mirror remote checkpoints/outputs to local dir (e.g. ./out or /tmp/run:./out)")
 	maxCU := fs.Float64("max-cu", 0, "Auto-stop gracefully when CU spent reaches limit (polled every 60s)")
@@ -43,33 +64,45 @@ func cmdExec(ctx context.Context, args []string, _ io.Reader, out, errOut io.Wri
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	keep := fs.Bool("keep", false, "Keep Colab GPU warm after job exits")
 	wait := fs.Bool("wait", false, "Retry every 30s when Colab GPUs are at capacity")
+	forceNew := fs.Bool("new", false, "Provision a fresh GPU instead of reusing a warm runtime")
 	jsonMode := fs.Bool("json", false, "JSON output for --dry-run")
 	dryRun := fs.Bool("dry-run", false, "Print resolved execution plan")
 	var envs envList
 	fs.Var(&envs, "e", "Set remote env var KEY=VAL or forward local KEY")
 	if err := fs.Parse(reorderBeforePositional(flagArgs, vFlags)); err != nil {
-		return err
+		return execJobOpts{}, nil, false, false, err
 	}
 	if len(cmdArgs) == 0 {
 		cmdArgs = fs.Args()
 	}
 	cmdStr := shellJoinArgs(cmdArgs)
 	if cmdStr == "" {
-		return errors.New("usage: colabgpu exec [-g GPU] [--sync .] [--pull ./out] [--max-cu N] -- <cmd>")
+		return execJobOpts{}, nil, false, false, errors.New("usage: colabgpu exec [-g GPU] [-n N] [--new] [--sync .] [--pull ./out] [--max-cu N] -- <cmd>")
+	}
+	n := *workers
+	if *workersLong > 0 {
+		n = *workersLong
 	}
 	gpuMode := firstNonEmpty(*gpuLong, *gpu)
-	if *dryRun {
-		return writeExecDryRun(gpuMode, cmdStr, *syncDir, *pullSpec, *maxCU, *rport, *keep, *wait, *jsonMode, out)
+	specs, err := parseGPUSpec(gpuMode, n)
+	if err != nil {
+		return execJobOpts{}, nil, false, false, err
 	}
-	return executeRemoteJob(ctx, execJobOpts{gpuMode, cmdStr, *syncDir, *pullSpec, *rtName, *oauthPath, *project, *maxCU, *rport, *keep, *wait, parseEnvPairs(envs)}, out, errOut)
+	rawMode := specs[0]
+	if len(specs) > 1 {
+		rawMode = gpuMode
+	}
+	opts := execJobOpts{rawMode, cmdStr, *syncDir, *pullSpec, *rtName, *oauthPath, *project, *maxCU, *rport, *keep, *wait, *forceNew, parseEnvPairs(envs), 0}
+	return opts, specs, *dryRun, *jsonMode, nil
 }
 
 type execJobOpts struct {
 	gpuMode, cmdStr, syncDir, pullSpec, rtName, oauthPath, project string
 	maxCU                                                          float64
 	rport                                                          int
-	keep, wait                                                     bool
+	keep, wait, forceNew                                           bool
 	env                                                            map[string]string
+	retryWait                                                      time.Duration
 }
 
 func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer) error {
@@ -104,7 +137,7 @@ func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer)
 }
 
 func prepareExecAgent(ctx context.Context, o execJobOpts, errOut io.Writer) (computeRuntime, *colab.ExecAgent, context.CancelFunc, error) {
-	cr, err := acquireComputeRuntime(ctx, computeOpts{o.gpuMode, o.rtName, o.oauthPath, o.project, "exec", o.wait}, errOut)
+	cr, err := acquireComputeRuntime(ctx, computeOpts{o.gpuMode, o.rtName, o.oauthPath, o.project, "exec", o.wait, o.forceNew}, errOut)
 	if err != nil {
 		return computeRuntime{}, nil, nil, err
 	}
@@ -155,28 +188,4 @@ func parsePullSpec(spec, workdir string) (remotePath, localDst string) {
 		return strings.TrimSpace(s[:split]), strings.TrimSpace(s[split+1:])
 	}
 	return path.Join(workdir, strings.TrimPrefix(filepath.ToSlash(s), "./")), s
-}
-
-func writeExecDryRun(gpuMode, cmdStr, syncDir, pullSpec string, maxCU float64, port int, keep, wait, asJSON bool, out io.Writer) error {
-	if asJSON {
-		return json.NewEncoder(out).Encode(map[string]any{
-			"dry_run": true, "mode": "exec", "gpu_mode": gpuMode, "cmd": cmdStr,
-			"sync": syncDir, "pull": pullSpec, "max_cu": maxCU, "port": port, "keep": keep, "wait": wait,
-		})
-	}
-	fmt.Fprintf(out, "[DRY RUN] colabgpu exec\n  GPU: %s\n  Cmd: %s\n", gpuMode, cmdStr)
-	if wait {
-		fmt.Fprintln(out, "  Wait: retry every 30s if busy")
-	}
-	if syncDir != "" {
-		fmt.Fprintf(out, "  Sync: %s -> /content/work\n", syncDir)
-	}
-	if pullSpec != "" {
-		rPath, lDst := parsePullSpec(pullSpec, "/content/work")
-		fmt.Fprintf(out, "  Pull: %s -> %s (mid-run 2m delta + exit)\n", rPath, lDst)
-	}
-	if maxCU > 0 {
-		fmt.Fprintf(out, "  Budget: max %.1f CU (60s poll -> SIGINT -> pull -> delete)\n", maxCU)
-	}
-	return nil
 }

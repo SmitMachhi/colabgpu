@@ -3,12 +3,10 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -17,60 +15,20 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
-type execSession struct {
-	RuntimeName string    `json:"runtime_name"`
-	GPU         string    `json:"gpu"`
-	Shape       string    `json:"shape,omitempty"`
-	AgentToken  string    `json:"agent_token"`
-	AgentPort   int       `json:"agent_port"`
-	UseSubpath  bool      `json:"use_subpath,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-}
-
 type computeOpts struct {
 	gpuMode, runtimeName, oauthPath, project, label string
-	wait                                            bool
+	wait, forceNew                                  bool
 }
 
 type computeRuntime struct {
-	cl             *colab.Client
-	rt             colab.Runtime
-	gpu, shape     string
-	agentToken     string
-	startCU, rate  float64
-	reused         bool
-	deleteFn       func()
-	detachFn       func()
-}
-
-func execSessionPath(dir string) string { return filepath.Join(dir, "exec_session.json") }
-
-func saveExecSession(dir string, s execSession) {
-	if dir == "" {
-		return
-	}
-	_ = os.MkdirAll(dir, 0700)
-	if b, err := json.MarshalIndent(s, "", "  "); err == nil {
-		_ = os.WriteFile(execSessionPath(dir), b, 0600)
-	}
-}
-
-func loadExecSession(dir string) (execSession, bool) {
-	raw, err := os.ReadFile(execSessionPath(dir))
-	if err != nil {
-		return execSession{}, false
-	}
-	var s execSession
-	if json.Unmarshal(raw, &s) != nil || s.RuntimeName == "" {
-		return execSession{}, false
-	}
-	return s, true
-}
-
-func removeExecSession(dir string) {
-	if dir != "" {
-		_ = os.Remove(execSessionPath(dir))
-	}
+	cl            *colab.Client
+	rt            colab.Runtime
+	gpu, shape    string
+	agentToken    string
+	startCU, rate float64
+	reused        bool
+	deleteFn      func()
+	detachFn      func()
 }
 
 func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writer) (computeRuntime, error) {
@@ -89,7 +47,7 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	if st.Tier == "FREE" {
 		return computeRuntime{}, exitError{code: 3, err: errors.New("paid Google AI Pro / Colab Pro subscription required")}
 	}
-	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, opts.runtimeName, opts.gpuMode)
+	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, opts.runtimeName, opts.gpuMode, opts.forceNew)
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
 	if !reused {
 		rt, gpu, shape, err = provisionWithWait(ctx, cl, opts.gpuMode, st, 1, opts.wait, 30*time.Second, errOut, nil)
@@ -99,7 +57,9 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	} else {
 		fmt.Fprintf(errOut, "  Reusing active %s (%s)...\n", catalog.ChipDisplayName(gpu), shape)
 	}
-	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.label, CreatedAt: time.Now()})
+	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{
+		RuntimeName: rt.Name, GPU: gpu, Model: opts.label, PID: os.Getpid(), CreatedAt: time.Now(),
+	})
 	cr := computeRuntime{cl: cl, rt: rt, gpu: gpu, shape: shape, agentToken: tok, reused: reused}
 	if st.CCU != nil {
 		cr.startCU, cr.rate = st.CCU.CurrentBalance, st.CCU.ConsumptionRateHourly
@@ -109,33 +69,47 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 		defer cancel()
 		_ = cl.DeleteRuntime(cctx, rt.Name)
 		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
-		removeExecSession(auth.DefaultDir())
+		removeExecSessionFor(auth.DefaultDir(), rt.Name)
 	}
 	cr.detachFn = func() { _ = colab.MarkDetached(colab.DefaultJournalPath(), rt.Name) }
 	return cr, nil
 }
 
-func matchWarmCompute(active []colab.Runtime, wantName, wantGPU string) (colab.Runtime, string, bool) {
-	saved, hasSaved := loadExecSession(auth.DefaultDir())
+func matchWarmCompute(active []colab.Runtime, wantName, wantGPU string, forceNew bool) (colab.Runtime, string, bool) {
+	dir, jPath := auth.DefaultDir(), colab.DefaultJournalPath()
+	return matchWarmComputePaths(active, wantName, wantGPU, forceNew, dir, jPath)
+}
+
+func matchWarmComputePaths(active []colab.Runtime, wantName, wantGPU string, forceNew bool, dir, jPath string) (colab.Runtime, string, bool) {
+	if forceNew && wantName == "" {
+		return colab.Runtime{}, "", false
+	}
 	if wantName != "" {
 		for _, r := range active {
 			if r.Name == wantName {
-				if hasSaved && saved.RuntimeName == r.Name {
-					return r, saved.AgentToken, true
+				if s, ok := loadExecSessionFor(dir, r.Name); ok {
+					return r, s.AgentToken, true
 				}
 				return r, "", true
 			}
 		}
 	}
-	if hasSaved {
+	self := os.Getpid()
+	latest, hasLatest := loadLatestExecSession(dir)
+	if hasLatest {
 		for _, r := range active {
-			if r.Name == saved.RuntimeName && gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) {
-				return r, saved.AgentToken, true
+			owner := colab.ActiveLeasePID(jPath, r.Name)
+			if r.Name == latest.RuntimeName && gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) && (owner == 0 || owner == self) {
+				return r, latest.AgentToken, true
 			}
 		}
 	}
 	for _, r := range active {
-		if gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) {
+		owner := colab.ActiveLeasePID(jPath, r.Name)
+		if gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) && (owner == 0 || owner == self) {
+			if s, ok := loadExecSessionFor(dir, r.Name); ok {
+				return r, s.AgentToken, true
+			}
 			return r, "", true
 		}
 	}

@@ -95,7 +95,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  colabgpu <hf-repo> [prompt]           Auto-warm prompt, stdin pipe, or JSONL batch")
 	fmt.Fprintln(w, "  colabgpu <hf-repo> --serve [--json]   Deploy PQC HTTPS API + --pi setup")
 	fmt.Fprintln(w, "  colabgpu daemon [hf-repo]             Always-on PQC daemon (0 CU until first prompt)")
-	fmt.Fprintln(w, "  colabgpu exec [-g GPU] -- <cmd>       Run remote training/RL job with sync, pull & CU guard")
+	fmt.Fprintln(w, "  colabgpu exec [-g GPU] [-n N] -- <cmd> Run single or multi-GPU training/eval jobs")
 	fmt.Fprintln(w, "  colabgpu shell [-g GPU] [--port N]    Interactive remote GPU PTY shell + PQC port forward")
 	fmt.Fprintln(w, "  colabgpu init <grpo|sft|eval>         Create hackable PEP 723 starter script (SIGINT safe)")
 	fmt.Fprintln(w, "  colabgpu status [query] [--json]      Live CU balance, unlocked GPUs, & LLM fit table")

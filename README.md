@@ -62,6 +62,7 @@ colabgpu stop [--all]
 ```sh
 colabgpu init grpo
 colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 --wait -- uv run train_grpo.py
+colabgpu exec -g 2xrtx6000,1xA100 --sync . --pull ./out --max-cu 40 --wait -- uv run train_grpo.py
 colabgpu exec -g A100 --keep -- uv run eval_model.py
 colabgpu shell -g A100 --sync . --port 6006
 ```
@@ -70,7 +71,8 @@ colabgpu shell -g A100 --sync . --port 6006
 
 | Flag | Effect |
 |---|---|
-| `-g, --gpu <name>` | Pick `rtx6000` (`G4`), `H100`, `A100`, `L4`, `T4`, or `auto` |
+| `-g, --gpu <spec>` | Pick `rtx6000` (`G4`), `H100`, `A100`, `L4`, `T4`, `auto`, or fleet (`2xrtx6000,1xA100`) |
+| `-n <N>` / `--new` | Run across `N` concurrent fresh GPUs (with `COLABGPU_RANK` & Fleet Cockpit) / force fresh VM |
 | `--sync <dir>` | Upload `<dir>` to `/content/work` without `.git`, venvs, `node_modules`, or caches |
 | `--pull <dir\|remote:local>` | Mirror updated outputs back on a 2-minute interval and on exit |
 | `--max-cu <N>` | Poll CU balance on a 60s timer, stop the script, pull outputs, and delete the GPU at `N` CU |

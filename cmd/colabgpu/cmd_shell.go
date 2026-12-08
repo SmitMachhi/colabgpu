@@ -31,17 +31,18 @@ func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 	project := fs.String("project", "", "Google Cloud quota project ID")
 	keep := fs.Bool("keep", false, "Keep Colab GPU warm after exiting shell")
 	wait := fs.Bool("wait", false, "Retry every 30s when Colab GPUs are at capacity")
+	forceNew := fs.Bool("new", false, "Provision a fresh GPU instead of reusing a warm runtime")
 	jsonMode := fs.Bool("json", false, "JSON output for --dry-run")
 	dryRun := fs.Bool("dry-run", false, "Print resolved shell plan")
 	if err := fs.Parse(reorderFlags(args, vFlags)); err != nil {
 		return err
 	}
 	if *dryRun {
-		return writeShellDryRun(firstNonEmpty(*gpuLong, *gpu), *syncDir, *rport, *keep, *wait, *jsonMode, out)
+		return writeShellDryRun(firstNonEmpty(*gpuLong, *gpu), *syncDir, *rport, *keep, *wait, *forceNew, *jsonMode, out)
 	}
 	runCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stopSig()
-	cr, err := acquireComputeRuntime(runCtx, computeOpts{firstNonEmpty(*gpuLong, *gpu), *rtName, *oauthPath, *project, "shell", *wait}, errOut)
+	cr, err := acquireComputeRuntime(runCtx, computeOpts{firstNonEmpty(*gpuLong, *gpu), *rtName, *oauthPath, *project, "shell", *wait, *forceNew}, errOut)
 	if err != nil {
 		return err
 	}
@@ -107,10 +108,10 @@ func syncWorkspace(ctx context.Context, cr computeRuntime, dir string, errOut io
 	return nil
 }
 
-func writeShellDryRun(gpuMode, syncDir string, port int, keep, wait, asJSON bool, out io.Writer) error {
+func writeShellDryRun(gpuMode, syncDir string, port int, keep, wait, forceNew, asJSON bool, out io.Writer) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{
-			"dry_run": true, "mode": "shell", "gpu_mode": gpuMode, "sync": syncDir, "port": port, "keep": keep, "wait": wait,
+			"dry_run": true, "mode": "shell", "gpu_mode": gpuMode, "sync": syncDir, "port": port, "keep": keep, "wait": wait, "new": forceNew,
 		})
 	}
 	fmt.Fprintf(out, "[DRY RUN] colabgpu shell\n  GPU: %s\n  Workdir: /content/work\n", gpuMode)
