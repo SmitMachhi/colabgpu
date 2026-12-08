@@ -21,7 +21,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config git curl ca-certificates \
+            cmake ninja-build pkg-config git curl ca-certificates binutils \
             libjpeg-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
             libhwloc-dev liburing-dev libcurl4-openssl-dev
       - name: Clone pinned Neroued/ninfer commit
@@ -33,19 +33,54 @@ jobs:
           git -C ninfer-src rev-parse HEAD > ninfer_commit.txt
       - name: Build rtx5090-release (portable x86-64-v3)
         run: |
+          mkdir -p /tmp/cuda-stubs
+          ln -sf /usr/local/cuda-13.0/targets/x86_64-linux/lib/stubs/libcuda.so /tmp/cuda-stubs/libcuda.so.1
           cmake -S ninfer-src --preset rtx5090-release \
-            -DCMAKE_CXX_FLAGS="-march=x86-64-v3" -DCMAKE_C_FLAGS="-march=x86-64-v3"
-          cmake --build ninfer-src/build/rtx5090-release -j"$(nproc)"
+            -DCMAKE_CXX_FLAGS="-march=x86-64-v3" \
+            -DCMAKE_C_FLAGS="-march=x86-64-v3" \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath-link,/tmp/cuda-stubs" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath-link,/tmp/cuda-stubs"
+          cmake --build ninfer-src/build/rtx5090-release --target ninfer-serve -j"$(nproc)"
       - name: Package portable tarball and SHA256
         run: |
+          set -euo pipefail
           mkdir -p pkg/apps pkg/lib
           cp -L ninfer-src/build/rtx5090-release/apps/ninfer-serve pkg/apps/
           if [ -d ninfer-src/build/rtx5090-release/lib ]; then
             cp -a ninfer-src/build/rtx5090-release/lib/. pkg/lib/
           fi
-          if LD_LIBRARY_PATH=pkg/lib ldd pkg/apps/ninfer-serve | grep "not found"; then
+
+          skip_rx='^(linux-vdso\.so|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libgcc_s\.so|libstdc\+\+\.so|libcuda\.so|libnvidia)'
+          changed=1
+          while [ "$changed" -eq 1 ]; do
+            changed=0
+            while read -r soname arrow resolved _; do
+              [ "$arrow" = "=>" ] || continue
+              [ -e "$resolved" ] || continue
+              if echo "$soname" | grep -qE "$skip_rx"; then
+                continue
+              fi
+              if [ ! -e "pkg/lib/$soname" ]; then
+                cp -L "$resolved" "pkg/lib/$soname"
+                changed=1
+              fi
+            done < <(LD_LIBRARY_PATH="pkg/lib:/usr/local/cuda-13.0/targets/x86_64-linux/lib" ldd pkg/apps/ninfer-serve pkg/lib/*.so* 2>/dev/null)
+          done
+
+          if ls pkg/lib | grep -qE '^(libcuda\.so|libnvidia)'; then
+            echo "ERROR: host GPU driver library must not be bundled in pkg/lib"
             exit 1
           fi
+          if readelf -d pkg/apps/ninfer-serve pkg/lib/*.so* | grep -q "/tmp/cuda-stubs"; then
+            echo "ERROR: /tmp/cuda-stubs leaked into RPATH/RUNPATH"
+            exit 1
+          fi
+          if LD_LIBRARY_PATH=pkg/lib ldd pkg/apps/ninfer-serve pkg/lib/*.so* | grep "not found" | grep -vE 'libcuda\.so\.1 => not found'; then
+            echo "ERROR: missing non-driver shared library in pkg/lib"
+            exit 1
+          fi
+          LD_LIBRARY_PATH=pkg/lib:/tmp/cuda-stubs pkg/apps/ninfer-serve --help >/dev/null
+
           cp ninfer_commit.txt pkg/NINFER_COMMIT
           tar -C pkg -czf ninfer-serve-linux-x64-sm120a.tar.gz .
           sha256sum ninfer-serve-linux-x64-sm120a.tar.gz > SHA256SUMS.txt
