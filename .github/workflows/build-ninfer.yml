@@ -142,6 +142,7 @@ jobs:
           name: ninfer-serve-linux-x64-sm120a
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
+          make_latest: "false"
           files: |
             ninfer-serve-linux-x64-sm120a.tar.gz
             SHA256SUMS.txt
