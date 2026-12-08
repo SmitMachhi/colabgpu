@@ -118,13 +118,12 @@ func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote,
 	b.WriteByte('\n')
 	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), catalog.ChipDisplayName(info.GPU)), deployedCardLines(info))
 	b.WriteByte('\n')
-	opt0 := "Connect & launch pi agent (vanilla)"
+	opt0 := "Launch agent > (pi · claude · codex)"
 	if msg, ok := strings.CutPrefix(openCodeNote, "install:pi|"); ok {
 		fmt.Fprintf(&b, "  \x1b[32mConnected:\x1b[0m %s\n  \x1b[32mTrust CA:\x1b[0m  %s\n  \x1b[33mPress Enter again to install pi now (pi.dev)\x1b[0m\n\n", msg, envCmd)
 		opt0 = "Install & launch pi agent now"
 	} else if openCodeNote != "" {
-		modelID, _, _ := strings.Cut(strings.TrimSpace(info.Model), ":")
-		fmt.Fprintf(&b, "  \x1b[32mConnected:\x1b[0m %s\n  \x1b[32mTrust CA:\x1b[0m  %s\n  \x1b[33mRun: pi --no-extensions --no-skills --no-prompt-templates --thinking off --provider colabgpu --model %s\x1b[0m\n\n", openCodeNote, envCmd, modelID)
+		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", openCodeNote)
 	}
 	opts := []string{opt0, "Chat right here", "Switch model on this GPU", "Close app & keep GPU warm", "Stop & delete GPU"}
 	for i, lbl := range opts {

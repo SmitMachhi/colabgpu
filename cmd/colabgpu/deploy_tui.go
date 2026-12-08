@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -59,19 +58,7 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 		if nCtx := piagent.ProbeContextSize(sessCtx, c, h.info.LocalURL, h.info.APIKey); nCtx > 0 {
 			h.info.ContextSize = nCtx
 		}
-		path, cerr := piagent.Configure("", h.info)
-		if cerr != nil {
-			return "error: " + cerr.Error()
-		}
-		_, trustNote := piagent.PersistCATrust(h.info.CACertPath)
-		if piagent.HasPi() {
-			return "launch:pi"
-		}
-		note := "install:pi|pi (" + path + ") · pi not installed"
-		if trustNote != "" {
-			note += " · " + trustNote
-		}
-		return note + " (" + piagent.InstallCommand() + ")"
+		return ""
 	}
 	onTPS := func(tps float64) {
 		h.info.LastTPS = tps
@@ -81,43 +68,8 @@ func deployInteractiveView(ctx context.Context, f *os.File, out io.Writer, stopS
 		}
 		catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
 	}
-	return runDeployedMenu(sessCtx, f, out, stopScreen, c, h, envCmd, onPi, onTPS)
-}
-
-func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), c *http.Client, h runtimeHandles, envCmd string, onOC func() string, onTPS func(float64)) error {
-	for {
-		switch tui.WaitDeployedAction(f, out, h.info, envCmd, onOC) {
-		case tui.ActionPi:
-			if perr := piagent.LaunchPi(h.info, f, out, os.Stderr); perr != nil {
-				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
-			}
-		case tui.ActionInstallPi:
-			if ierr := piagent.InstallPi(f, out, os.Stderr); ierr != nil {
-				fmt.Fprintf(os.Stderr, "\n  pi install failed: %v\n", ierr)
-			} else if perr := piagent.LaunchPi(h.info, f, out, os.Stderr); perr != nil {
-				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
-			}
-		case tui.ActionSwitch:
-			h.detachFn()
-			if s, serr := tui.BeginScreen(f, out); serr == nil {
-				*stopScreen = s
-			}
-			return errSwitchModel{gpu: h.info.GPU, runtimeName: h.info.RuntimeName}
-		case tui.ActionDetach:
-			h.detachFn()
-			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabgpu  |  Stop billing: colabgpu stop\n", catalog.ChipDisplayName(h.info.GPU), h.info.Model)
-			return nil
-		case tui.ActionStop:
-			h.deleteFn()
-			fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", catalog.ChipDisplayName(h.info.GPU))
-			return nil
-		case tui.ActionChat:
-			if err := tui.ChatLoop(ctx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, onTPS); err != nil || ctx.Err() != nil {
-				h.deleteFn()
-				return err
-			}
-		}
-	}
+	_ = onPi
+	return runDeployedMenu(sessCtx, f, out, stopScreen, c, h, envCmd, nil, onTPS)
 }
 
 func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.File, out io.Writer, modelID, gpuCode, runtimeName string, ctxLen int, waitBusy bool) (runtimeHandles, error) {

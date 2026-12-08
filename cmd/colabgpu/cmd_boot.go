@@ -24,6 +24,7 @@ type upOptions struct {
 	ttl, idle                                       time.Duration
 	jsonOut, dryRun, connectPi, keepWarm, wait      bool
 	useSubpathFallback                              bool
+	launchAgent                                     AgentKind
 	artifact                                        *hf.ArtifactInfo
 	OnEvent                                         func(colab.BootEvent)
 	OnStage                                         func(stage int, note string)

@@ -1,0 +1,114 @@
+// agent_run.go builds child-process argv and env for Pi, Claude Code, and Codex with zero global config mutation.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+
+	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/piagent"
+)
+
+type AgentKind string
+
+const (
+	AgentPi     AgentKind = "pi"
+	AgentClaude AgentKind = "claude"
+	AgentCodex  AgentKind = "codex"
+)
+
+type AgentRun struct {
+	Bin  string
+	Argv []string
+	Env  []string
+	Note string
+}
+
+func buildAgentRun(kind AgentKind, info colab.ProxyInfo) (AgentRun, error) {
+	modelID := piagent.BaseModelID(info.Model)
+	baseEnv := scrubAgentEnv(os.Environ())
+	ca := strings.TrimSpace(info.CACertPath)
+	switch kind {
+	case AgentPi:
+		if _, err := piagent.Configure("", info); err != nil {
+			return AgentRun{}, err
+		}
+		return AgentRun{
+			Bin:  "pi",
+			Argv: []string{"--no-extensions", "--no-skills", "--no-prompt-templates", "--thinking", "off", "--provider", "colabgpu", "--model", modelID},
+			Env:  envSet(baseEnv, "NODE_EXTRA_CA_CERTS", ca),
+		}, nil
+	case AgentClaude:
+		env := envSet(baseEnv, "ANTHROPIC_BASE_URL", info.LocalURL)
+		env = envSet(env, "ANTHROPIC_AUTH_TOKEN", info.APIKey)
+		env = envSet(env, "ANTHROPIC_MODEL", modelID)
+		env = envSet(env, "ANTHROPIC_SMALL_FAST_MODEL", modelID)
+		env = envSet(env, "NODE_EXTRA_CA_CERTS", ca)
+		env = envSet(env, "SSL_CERT_FILE", ca)
+		return AgentRun{Bin: "claude", Argv: []string{"--model", modelID}, Env: env}, nil
+	case AgentCodex:
+		prov := fmt.Sprintf(`model_providers.colabgpu={name="colabgpu",base_url=%q,env_key="OPENAI_API_KEY",wire_api="responses"}`, info.BaseURL)
+		env := envSet(baseEnv, "OPENAI_API_KEY", info.APIKey)
+		env = envSet(env, "SSL_CERT_FILE", ca)
+		env = envSet(env, "CODEX_CA_CERTIFICATE", ca)
+		env = envSet(env, "NODE_EXTRA_CA_CERTS", ca)
+		return AgentRun{Bin: "codex", Argv: []string{"-c", prov, "-c", `model_provider="colabgpu"`, "-m", modelID}, Env: env}, nil
+	default:
+		return AgentRun{}, fmt.Errorf("unknown agent %q", kind)
+	}
+}
+
+func launchAgentChild(kind AgentKind, info colab.ProxyInfo, in io.Reader, out, errOut io.Writer) error {
+	run, err := buildAgentRun(kind, info)
+	if err != nil {
+		return err
+	}
+	bin, err := exec.LookPath(run.Bin)
+	if err != nil {
+		return fmt.Errorf("%s not found in PATH", run.Bin)
+	}
+	cmd := exec.Command(bin, run.Argv...)
+	cmd.Env = run.Env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, errOut
+	return cmd.Run()
+}
+
+func formatAgentEnv(info colab.ProxyInfo) string {
+	id := piagent.BaseModelID(info.Model)
+	return strings.Join([]string{
+		"Claude: ANTHROPIC_BASE_URL=" + info.LocalURL + " ANTHROPIC_AUTH_TOKEN=" + info.APIKey + " ANTHROPIC_MODEL=" + id,
+		"Codex:  OPENAI_BASE_URL=" + info.BaseURL + " OPENAI_API_KEY=" + info.APIKey + " -m " + id,
+		"Trust:  NODE_EXTRA_CA_CERTS=" + info.CACertPath + " SSL_CERT_FILE=" + info.CACertPath,
+	}, "\n  ")
+}
+
+func scrubAgentEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		k, _, _ := strings.Cut(e, "=")
+		u := strings.ToUpper(strings.TrimSpace(k))
+		if u == "COLABGPU_ACCESS_TOKEN" || u == "GOOGLE_OAUTH_ACCESS_TOKEN" || u == "CLAUDE_API_KEY" {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func envSet(env []string, key, val string) []string {
+	if strings.TrimSpace(val) == "" {
+		return env
+	}
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, e := range env {
+		if len(e) >= len(prefix) && strings.EqualFold(e[:len(prefix)], prefix) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(out, prefix+val)
+}

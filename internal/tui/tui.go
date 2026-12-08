@@ -98,6 +98,7 @@ type DeployedAction int
 
 const (
 	ActionChat DeployedAction = iota
+	ActionAgentMenu
 	ActionPi
 	ActionInstallPi
 	ActionSwitch
@@ -105,7 +106,33 @@ const (
 	ActionStop
 )
 
-// WaitDeployedAction runs Step 3 of 3: Connect/Launch/Install pi, Chat, Switch model, Keep Warm, or Stop.
+func handleDeployedEnter(cursor int, offerInstall *bool, note *string, onOpenCode func() string) (DeployedAction, bool) {
+	switch cursor {
+	case 0:
+		if *offerInstall {
+			return ActionInstallPi, true
+		}
+		if onOpenCode == nil {
+			return ActionAgentMenu, true
+		}
+		*note = onOpenCode()
+		if *note == "launch:pi" {
+			return ActionPi, true
+		}
+		*offerInstall = strings.HasPrefix(*note, "install:pi|")
+		return 0, false
+	case 1:
+		return ActionChat, true
+	case 2:
+		return ActionSwitch, true
+	case 3:
+		return ActionDetach, true
+	default:
+		return ActionStop, true
+	}
+}
+
+// WaitDeployedAction runs Step 3 of 3: Launch agent, Chat, Switch model, Keep Warm, or Stop.
 func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) DeployedAction {
 	restore, err := BeginScreen(in, out)
 	if err != nil {
@@ -127,24 +154,8 @@ func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd
 		case KeyDown:
 			cursor = (cursor + 1) % 5
 		case KeyEnter:
-			switch cursor {
-			case 0:
-				if offerInstall {
-					return ActionInstallPi
-				}
-				note = onOpenCode()
-				if note == "launch:pi" {
-					return ActionPi
-				}
-				offerInstall = strings.HasPrefix(note, "install:pi|")
-			case 1:
-				return ActionChat
-			case 2:
-				return ActionSwitch
-			case 3:
-				return ActionDetach
-			default:
-				return ActionStop
+			if act, done := handleDeployedEnter(cursor, &offerInstall, &note, onOpenCode); done {
+				return act
 			}
 		case KeyEsc:
 			return ActionDetach

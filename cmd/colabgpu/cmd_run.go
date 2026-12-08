@@ -40,6 +40,8 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	keep := fs.Bool("keep", false, "Keep Colab GPU warm after exiting")
 	wait := fs.Bool("wait", false, "Retry every 30s when Colab GPUs are at capacity")
 	piFlag := fs.Bool("pi", false, "Configure pi agent provider")
+	claudeFlag := fs.Bool("claude", false, "Launch Claude Code connected to local endpoint")
+	codexFlag := fs.Bool("codex", false, "Launch Codex connected to local endpoint")
 	jsonMode := fs.Bool("json", false, "JSON output / JSONL batch")
 	dryRun := fs.Bool("dry-run", false, "Print resolved boot plan")
 	if err := fs.Parse(reorderFlags(args, vFlags)); err != nil {
@@ -50,11 +52,15 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	if model == "" && len(pos) > 0 {
 		model, pos = hf.NormalizeRepoInput(pos[0]), pos[1:]
 	}
-	if *serve {
+	agentKind := resolveFlagAgent(*claudeFlag, *codexFlag)
+	if (*piFlag || agentKind != "") && *ctxLen == 0 {
+		*ctxLen = 65536
+	}
+	if *serve || agentKind != "" {
 		if model == "" {
 			return errors.New("usage: colabgpu <hf-repo> --serve")
 		}
-		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, connectPi: *piFlag, port: *port, ctxLen: *ctxLen, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, keepWarm: *keep, wait: *wait}, out)
+		return runServe(ctx, upOptions{model: model, gpuMode: gpuMode, oauthPath: *oauthPath, project: *project, connectPi: *piFlag, launchAgent: agentKind, port: *port, ctxLen: *ctxLen, ttl: *ttl, idle: *idle, jsonOut: *jsonMode, dryRun: *dryRun, keepWarm: *keep, wait: *wait}, out)
 	}
 	prompt := strings.TrimSpace(strings.Join(pos, " "))
 	if *dryRun {
@@ -145,6 +151,17 @@ func ensureRunEndpoint(ctx context.Context, s runSpec, errOut io.Writer) (colab.
 		cancelAll()
 		stopSig()
 	}, nil
+}
+
+func resolveFlagAgent(claude, codex bool) AgentKind {
+	switch {
+	case claude:
+		return AgentClaude
+	case codex:
+		return AgentCodex
+	default:
+		return ""
+	}
 }
 
 func firstNonEmpty(a, b string) string {

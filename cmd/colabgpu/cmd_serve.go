@@ -30,6 +30,9 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 		if !warmMatches(warm, opts.model, opts.gpuMode) {
 			return fmt.Errorf("port %d is already serving %s on %s (run \"colabgpu stop\" or pass --port)", opts.port, warm.Model, catalog.ChipDisplayName(warm.GPU))
 		}
+		if opts.launchAgent != "" {
+			return launchAgentChild(opts.launchAgent, warm, os.Stdin, out, os.Stderr)
+		}
 		return printServeReady(out, warm, opts.jsonOut, opts.connectPi)
 	}
 	sessCtx, stopSig := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
@@ -45,7 +48,12 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := printServeReady(out, h.info, opts.jsonOut, opts.connectPi); err != nil {
+	if opts.launchAgent != "" {
+		err = launchAgentChild(opts.launchAgent, h.info, os.Stdin, out, os.Stderr)
+	} else if err = printServeReady(out, h.info, opts.jsonOut, opts.connectPi); err == nil {
+		<-sessCtx.Done()
+	}
+	if err != nil {
 		if opts.keepWarm || h.reused {
 			h.detachFn()
 		} else {
@@ -53,7 +61,6 @@ func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
 		}
 		return err
 	}
-	<-sessCtx.Done()
 	if opts.keepWarm || h.reused {
 		h.detachFn()
 		fmt.Fprintf(progress, "\n  Kept %s warm with %s on Colab.\n  Resume: colabgpu  |  Stop: colabgpu stop\n", catalog.ChipDisplayName(h.info.GPU), h.info.Model)
