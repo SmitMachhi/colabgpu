@@ -1,0 +1,52 @@
+name: Build NInfer Blackwell Binary
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "ninfer-v*"
+
+jobs:
+  build-sm120a:
+    runs-on: ubuntu-24.04
+    container:
+      image: nvidia/cuda:13.0.0-devel-ubuntu24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Install NInfer build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config git curl ca-certificates \
+            libjpeg-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
+            libhwloc-dev liburing-dev libcurl4-openssl-dev
+      - name: Clone Neroued/ninfer
+        run: |
+          git clone --depth 1 https://github.com/Neroued/ninfer.git ninfer-src
+          git -C ninfer-src rev-parse HEAD > ninfer_commit.txt
+      - name: Build rtx5090-release (portable x86-64-v3)
+        run: |
+          cmake -S ninfer-src --preset rtx5090-release \
+            -DCMAKE_CXX_FLAGS="-march=x86-64-v3" -DCMAKE_C_FLAGS="-march=x86-64-v3"
+          cmake --build ninfer-src/build/rtx5090-release -j"$(nproc)"
+      - name: Package portable tarball and SHA256
+        run: |
+          mkdir -p pkg/apps pkg/lib
+          cp -L ninfer-src/build/rtx5090-release/apps/ninfer-serve pkg/apps/
+          cp -a ninfer-src/build/rtx5090-release/lib/. pkg/lib/ 2>/dev/null || true
+          cp ninfer_commit.txt pkg/NINFER_COMMIT
+          tar -C pkg -czf ninfer-serve-linux-x64-sm120a.tar.gz .
+          sha256sum ninfer-serve-linux-x64-sm120a.tar.gz > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ninfer-serve-linux-x64-sm120a
+          path: |
+            ninfer-serve-linux-x64-sm120a.tar.gz
+            SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/ninfer-v')
+        with:
+          files: |
+            ninfer-serve-linux-x64-sm120a.tar.gz
+            SHA256SUMS.txt

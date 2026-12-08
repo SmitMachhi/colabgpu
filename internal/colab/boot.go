@@ -19,6 +19,9 @@ var bootFetchPy []byte
 //go:embed boot_llama.py
 var bootLlamaPy []byte
 
+//go:embed boot_ninfer.py
+var bootNinferPy []byte
+
 type BootConfig struct {
 	HTTP         *http.Client
 	PortConn     ConnectionInfo
@@ -62,6 +65,8 @@ func bootSource(p LaunchPlan) (string, error) {
 	switch p.Engine {
 	case EngineLlama:
 		engine = bootLlamaPy
+	case EngineNinfer:
+		engine = bootNinferPy
 	default:
 		return "", fmt.Errorf("launch plan: unknown engine %q", p.Engine)
 	}
