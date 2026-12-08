@@ -41,6 +41,7 @@ type lazyState struct {
 	cancelAll  context.CancelFunc
 	baseInfo   ProxyInfo
 	warm       bool
+	inFlight   int
 	target     WakeTarget
 	wakeCancel context.CancelFunc
 	connPtr    atomic.Pointer[ConnectionInfo]

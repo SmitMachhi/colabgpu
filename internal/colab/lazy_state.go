@@ -27,21 +27,23 @@ func (s *lazyState) handleProxy(rp *httputil.ReverseProxy, w http.ResponseWriter
 		}
 	}
 	reqModel := peekModelFromBody(r)
-	if err := s.ensureWarm(r.Context(), reqModel); err != nil {
+	if err := s.acquireWarm(r.Context(), reqModel); err != nil {
 		http.Error(w, "lazy wake failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.lastAct.Store(time.Now().UnixNano())
+	defer s.releaseWarm()
 	rp.ServeHTTP(w, r)
 }
 
-func (s *lazyState) ensureWarm(ctx context.Context, wantModel string) error {
+func (s *lazyState) acquireWarm(ctx context.Context, wantModel string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if wantModel == "" {
 		wantModel = s.baseInfo.Model
 	}
 	if s.warm && strings.EqualFold(s.target.Info.Model, wantModel) {
+		s.inFlight++
+		s.lastAct.Store(time.Now().UnixNano())
 		return nil
 	}
 	if s.cfg.OnStatus != nil {
@@ -57,6 +59,7 @@ func (s *lazyState) ensureWarm(ctx context.Context, wantModel string) error {
 	wt.Info.LocalURL, wt.Info.BaseURL = s.baseInfo.LocalURL, s.baseInfo.BaseURL
 	wt.Info.APIKey, wt.Info.CACertPath, wt.Info.PQCGroup = s.baseInfo.APIKey, s.baseInfo.CACertPath, s.baseInfo.PQCGroup
 	s.target, s.warm = wt, true
+	s.inFlight++
 	s.connPtr.Store(&wt.Conn)
 	wCtx, wCancel := context.WithCancel(s.rootCtx)
 	s.wakeCancel = wCancel
@@ -64,6 +67,15 @@ func (s *lazyState) ensureWarm(ctx context.Context, wantModel string) error {
 	saveSession(s.cfg.StateDir, wt.Info)
 	s.lastAct.Store(time.Now().UnixNano())
 	return nil
+}
+
+func (s *lazyState) releaseWarm() {
+	s.mu.Lock()
+	if s.inFlight > 0 {
+		s.inFlight--
+	}
+	s.lastAct.Store(time.Now().UnixNano())
+	s.mu.Unlock()
 }
 
 func (s *lazyState) sleepLocked() {
@@ -108,7 +120,7 @@ func (s *lazyState) reapLoop(ctx context.Context, srv *http.Server) {
 				continue
 			}
 			s.mu.Lock()
-			if s.warm && time.Since(time.Unix(0, s.lastAct.Load())) >= s.cfg.Idle {
+			if s.warm && s.inFlight == 0 && time.Since(time.Unix(0, s.lastAct.Load())) >= s.cfg.Idle {
 				s.sleepLocked()
 			}
 			s.mu.Unlock()
@@ -120,17 +132,43 @@ func peekModelFromBody(r *http.Request) string {
 	if r.Body == nil || r.Method != http.MethodPost {
 		return ""
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
-	_ = r.Body.Close()
-	r.Body = io.NopCloser(bytes.NewReader(raw))
-	if err != nil || len(raw) == 0 {
+	body := r.Body
+	head, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), body), body}
+	if err != nil || len(head) == 0 {
 		return ""
 	}
-	var payload struct {
-		Model string `json:"model"`
+	return extractModelKey(head)
+}
+
+func extractModelKey(head []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(head))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return ""
 	}
-	if json.Unmarshal(raw, &payload) == nil && strings.Contains(payload.Model, "/") {
-		return strings.TrimSpace(payload.Model)
+	for dec.More() {
+		kTok, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		key, ok := kTok.(string)
+		if !ok {
+			return ""
+		}
+		var val any
+		if dec.Decode(&val) != nil {
+			return ""
+		}
+		if key == "model" {
+			if s, ok := val.(string); ok && strings.Contains(s, "/") {
+				return strings.TrimSpace(s)
+			}
+			return ""
+		}
 	}
 	return ""
 }

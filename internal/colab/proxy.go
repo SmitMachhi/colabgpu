@@ -65,14 +65,14 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 
 	var connPtr atomic.Pointer[ConnectionInfo]
 	connPtr.Store(&rt.ConnectionInfo)
-	var lastAct atomic.Int64
+	var lastAct, inFlight atomic.Int64
 	lastAct.Store(time.Now().UnixNano())
 
-	mux := buildProxyMux(&connPtr, &lastAct, info, cancelAll)
+	mux := buildProxyMux(&connPtr, &lastAct, &inFlight, info, cancelAll)
 	srv := &http.Server{Handler: secureMiddleware(apiKey, mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(tls.NewListener(ln, pqc.ServerTLSConfig(leaf))) }()
 	go refreshLoop(ctx, client, rt.Name, info.RemotePort, info.UseSubpathProxy, &connPtr)
-	go watchDeadlines(ctx, srv, stateDir, &lastAct, idle, ttl, cancelAll)
+	go watchDeadlines(ctx, srv, stateDir, &lastAct, &inFlight, idle, ttl, cancelAll)
 	return info, nil
 }
 
@@ -90,12 +90,11 @@ func secureMiddleware(apiKey string, next http.Handler) http.Handler {
 	})
 }
 
-func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int64, info ProxyInfo, cancelAll context.CancelFunc) http.Handler {
+func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct, inFlight *atomic.Int64, info ProxyInfo, cancelAll context.CancelFunc) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Transport:     envTransport(),
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			lastAct.Store(time.Now().UnixNano())
 			cur := connPtr.Load()
 			pURL, err := resolveTargetURL(cur.URL, info.RemotePort, info.UseSubpathProxy)
 			if err != nil {
@@ -126,7 +125,15 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct *atomic.Int6
 			cancelAll()
 		}
 	})
-	mux.Handle("/", rp)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		inFlight.Add(1)
+		lastAct.Store(time.Now().UnixNano())
+		defer func() {
+			lastAct.Store(time.Now().UnixNano())
+			inFlight.Add(-1)
+		}()
+		rp.ServeHTTP(w, r)
+	})
 	return mux
 }
 
@@ -167,7 +174,7 @@ func refreshDelay(expireRFC3339 string) time.Duration {
 	return 45 * time.Minute
 }
 
-func watchDeadlines(ctx context.Context, srv *http.Server, stateDir string, lastAct *atomic.Int64, idle, ttl time.Duration, cancelAll context.CancelFunc) {
+func watchDeadlines(ctx context.Context, srv *http.Server, stateDir string, lastAct, inFlight *atomic.Int64, idle, ttl time.Duration, cancelAll context.CancelFunc) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	start := time.Now()
@@ -184,7 +191,7 @@ func watchDeadlines(ctx context.Context, srv *http.Server, stateDir string, last
 				cancelAll()
 			}
 			last := time.Unix(0, lastAct.Load())
-			if idle > 0 && time.Since(last) >= idle && cancelAll != nil {
+			if idle > 0 && inFlight.Load() == 0 && time.Since(last) >= idle && cancelAll != nil {
 				cancelAll()
 			}
 		}
