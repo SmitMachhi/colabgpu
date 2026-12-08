@@ -13,8 +13,20 @@ import (
 	"time"
 )
 
+//go:embed boot_fetch.py
+var bootFetchPy []byte
+
 //go:embed boot_llama.py
 var bootLlamaPy []byte
+
+// CombinedBootLlamaPy returns the concatenated boot_fetch.py + boot_llama.py runner script.
+func CombinedBootLlamaPy() []byte {
+	out := make([]byte, 0, len(bootFetchPy)+1+len(bootLlamaPy))
+	out = append(out, bootFetchPy...)
+	out = append(out, '\n')
+	out = append(out, bootLlamaPy...)
+	return out
+}
 
 type BootConfig struct {
 	HTTP         *http.Client
@@ -33,7 +45,7 @@ func BuildBootCommand(modelID, hfToken string, ctxLen int) (remoteModel, cmd str
 		ctxLen, fixedSuffix = 131072, ""
 	}
 	id := strings.TrimSpace(modelID)
-	b64 := base64.StdEncoding.EncodeToString(bootLlamaPy)
+	b64 := base64.StdEncoding.EncodeToString(CombinedBootLlamaPy())
 	escID := strings.ReplaceAll(id, "'", `'"'"'`)
 	prefix := ""
 	if tok := strings.TrimSpace(hfToken); tok != "" {
