@@ -72,7 +72,7 @@ func gatherLS(ctx context.Context, oauthPath, project, hfQuery string, port int)
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); st, stErr = cl.FetchAccountStatus(ctx) }()
-	go func() { defer wg.Done(); fits, hfErr = fetchModelsForQuery(ctx, "", hfQuery) }()
+	go func() { defer wg.Done(); fits, hfErr = fetchModelsForQuery(ctx, "G4", hfQuery) }()
 	wg.Wait()
 	if stErr != nil {
 		return lsPayload{}, stErr
@@ -80,6 +80,7 @@ func gatherLS(ctx context.Context, oauthPath, project, hfQuery string, port int)
 	if hfErr != nil {
 		return lsPayload{}, hfErr
 	}
+	fits = filterStatusFits(fits, st.EligibleGPUs, hfQuery)
 	if len(st.EligibleGPUs) > 0 {
 		applyBenchGPU(fits, st.EligibleGPUs[0])
 	}
@@ -98,6 +99,24 @@ func gatherLS(ctx context.Context, oauthPath, project, hfQuery string, port int)
 	}, nil
 }
 
+func filterStatusFits(fits []catalog.ModelFit, eligible []string, query string) []catalog.ModelFit {
+	if query != "" {
+		return fits
+	}
+	allowNinfer := hasGPUCode(eligible, "G4")
+	out := make([]catalog.ModelFit, 0, min(len(fits), 5))
+	for _, f := range fits {
+		if f.Model.IsNinfer && !allowNinfer {
+			continue
+		}
+		out = append(out, f)
+		if len(out) >= 5 {
+			break
+		}
+	}
+	return out
+}
+
 func applyBenchGPU(fits []catalog.ModelFit, gpu string) {
 	bench := catalog.LoadBench(benchPath())
 	for i := range fits {
@@ -107,7 +126,11 @@ func applyBenchGPU(fits []catalog.ModelFit, gpu string) {
 }
 
 func fetchModelsForQuery(ctx context.Context, gpu, query string) ([]catalog.ModelFit, error) {
-	return fetchModelsForCategory(ctx, gpu, "trending", query, 5)
+	limit := 5
+	if strings.TrimSpace(query) == "" {
+		limit = 8
+	}
+	return fetchModelsForCategory(ctx, gpu, "trending", query, limit)
 }
 
 func fetchModelsForCategory(ctx context.Context, gpu, category, query string, limit int) ([]catalog.ModelFit, error) {
