@@ -97,6 +97,9 @@ func TestE2EExecShellInitCLI(t *testing.T) {
 		if tc.kind != "eval" && !strings.Contains(txt, "signal.SIGINT") {
 			t.Fatalf("%s template missing SIGINT handler", tc.kind)
 		}
+		if tc.kind == "eval" && (!strings.Contains(txt, "COLABGPU_RANK") || !strings.Contains(txt, "COLABGPU_WORLD_SIZE")) {
+			t.Fatalf("eval template missing rank sharding env vars:\n%s", txt)
+		}
 	}
 	grpoFile := filepath.Join(tmpDir, "train_grpo.py")
 	if out, code = cli.run("", "init", "grpo", "--out", grpoFile); code == 0 || !strings.Contains(out, "already exists") {

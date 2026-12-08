@@ -7,6 +7,7 @@ from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 MODEL = os.environ.get("MODEL", "Qwen/Qwen2.5-0.5B-Instruct")
+RANK, WORLD = int(os.environ.get("COLABGPU_RANK", "0")), max(1, int(os.environ.get("COLABGPU_WORLD_SIZE", "1")))
 ADAPTER = "./out"
 OUT_FILE = "./out/eval_results.jsonl"
 
@@ -24,6 +25,8 @@ if os.path.isfile(os.path.join(ADAPTER, "adapter_config.json")):
 os.makedirs("./out", exist_ok=True)
 with open(OUT_FILE, "w", encoding="utf-8") as out_f:
     for i, prompt in enumerate(load_prompts()):
+        if i % WORLD != RANK:
+            continue
         inputs = tok(prompt, return_tensors="pt").to(model.device)
         with torch.no_grad():
             ids = model.generate(**inputs, max_new_tokens=96)
