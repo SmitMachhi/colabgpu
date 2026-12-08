@@ -193,7 +193,7 @@ func verifyFleetTUIRender(t *testing.T) {
 	if strings.Contains(out, "G4") || !strings.Contains(out, "RTX PRO 6000") || !strings.Contains(out, "Fleet (3 GPUs)") {
 		t.Fatalf("bad chip labels or header in RenderFleet:\n%s", out)
 	}
-	if !strings.Contains(summary.String(), "Fleet complete") {
-		t.Fatalf("missing summary card:\n%s", summary.String())
+	if !strings.Contains(summary.String(), "Fleet complete") || !strings.Contains(summary.String(), "step 10 loss=0.41") {
+		t.Fatalf("missing summary card or final log line:\n%s", summary.String())
 	}
 }

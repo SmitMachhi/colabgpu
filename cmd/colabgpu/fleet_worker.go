@@ -18,11 +18,7 @@ import (
 func runFleetWorker(ctx context.Context, cl *colab.Client, st colab.AccountStatus, o execJobOpts, idx int, wantGPU string, world int, fs *fleetState) error {
 	start, id := time.Now(), fmt.Sprintf("w%d", idx+1)
 	logW := fs.logWriter(idx)
-	retryWait := o.retryWait
-	if retryWait <= 0 {
-		retryWait = 30 * time.Second
-	}
-	rt, gpu, shape, err := provisionWithWaitEvents(ctx, cl, wantGPU, st, 1, o.wait, retryWait, healthPath(), logW, nil, func(ev ProvisionEvent) {
+	rt, gpu, shape, err := provisionWithWaitEvents(ctx, cl, wantGPU, st, 1, o.wait, o.retryWait, healthPath(), logW, nil, func(ev ProvisionEvent) {
 		fs.applyProv(idx, ev)
 	})
 	if err != nil {

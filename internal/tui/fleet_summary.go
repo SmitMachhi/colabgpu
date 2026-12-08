@@ -30,12 +30,14 @@ func RenderFleetSummary(w io.Writer, fv FleetView) {
 }
 
 func formatFleetSummaryLine(wk FleetWorker) string {
-	icon, st, pull := fleetStateIcon(wk.State, "·"), wk.State, ""
+	icon, st, note := fleetStateIcon(wk.State, "·"), wk.State, ""
 	if wk.State == "failed" {
 		st = fmt.Sprintf("exit %d (%s)", wk.ExitCode, sanitizeFleetLine(wk.Detail, 24))
+	} else if len(wk.Logs) > 0 {
+		note = fmt.Sprintf(" \x1b[2m· %s\x1b[0m", sanitizeFleetLine(wk.Logs[len(wk.Logs)-1], 32))
 	}
 	if wk.PullDst != "" {
-		pull = fmt.Sprintf(" · %d file(s) -> %s", wk.PulledFiles, truncName(wk.PullDst, 22))
+		note += fmt.Sprintf(" · %d file(s) -> %s", wk.PulledFiles, truncName(wk.PullDst, 22))
 	}
-	return fmt.Sprintf("%s %-3s %-13s %-8s %s%s", icon, wk.ID, truncName(fleetChipName(wk), 13), st, formatElapsed(wk.Duration), pull)
+	return fmt.Sprintf("%s %-3s %-13s %-8s %s%s", icon, wk.ID, truncName(fleetChipName(wk), 13), st, formatElapsed(wk.Duration), note)
 }
