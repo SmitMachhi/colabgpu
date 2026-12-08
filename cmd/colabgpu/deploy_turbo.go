@@ -2,10 +2,10 @@
 package main
 
 import (
-	"path"
 	"strings"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func hasGPUCode(eligible []string, want string) bool {
@@ -33,12 +33,5 @@ func defaultMaxParallel(isNinfer bool, gpu string) int {
 }
 
 func ninferBaseSearchQuery(repo string) string {
-	base := path.Base(strings.TrimSpace(repo))
-	for _, suf := range []string{"-NInfer-v3", "-NInfer-V3", "-NInfer", "-ninfer", "_NInfer", "_ninfer"} {
-		if strings.HasSuffix(base, suf) {
-			base = strings.TrimSuffix(base, suf)
-			break
-		}
-	}
-	return strings.TrimSpace(base)
+	return tui.TrimNinferSuffix(repo)
 }

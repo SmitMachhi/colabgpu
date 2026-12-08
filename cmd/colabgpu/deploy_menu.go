@@ -19,8 +19,9 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 	cancelWarmup := func() {}
 	if h.info.LastTPS == 0 {
 		h.info.Warming = true
+		model, gpu := h.info.Model, h.info.GPU
 		updates, cancelWarmup = startBackgroundWarmup(ctx, c, h.info, func(tps float64) {
-			catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
+			catalog.SaveBench(benchPath(), model, gpu, tps)
 		})
 	}
 	defer cancelWarmup()
@@ -28,6 +29,13 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 	for {
 		var act tui.DeployedAction
 		act, h.info = tui.WaitDeployedActionWithUpdates(f, out, h.info, envCmd, onOC, updates)
+		select {
+		case u, ok := <-updates:
+			if ok && u.LastTPS > 0 {
+				h.info.LastTPS, h.info.TPSHistory = u.LastTPS, u.TPSHistory
+			}
+		default:
+		}
 		updates = nil
 		cancelWarmup()
 		h.info.Warming = false
@@ -38,15 +46,23 @@ func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen 
 	}
 }
 
+func refreshContextSize(ctx context.Context, c *http.Client, h *runtimeHandles) {
+	if nCtx := piagent.ProbeContextSize(ctx, c, h.info.LocalURL, h.info.APIKey); nCtx > 0 {
+		h.info.ContextSize = nCtx
+	}
+}
+
 func execDeployedAction(ctx context.Context, act tui.DeployedAction, f *os.File, out io.Writer, stopScreen *func(), c *http.Client, h *runtimeHandles, onTPS func(float64)) (bool, error) {
 	switch act {
 	case tui.ActionAgentMenu:
-		runAgentSubmenu(ctx, f, out, c, *h)
+		runAgentSubmenu(ctx, f, out, c, h)
 	case tui.ActionPi:
+		refreshContextSize(ctx, c, h)
 		if perr := launchAgentChild(AgentPi, h.info, f, out, os.Stderr); perr != nil {
 			fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
 		}
 	case tui.ActionInstallPi:
+		refreshContextSize(ctx, c, h)
 		if ierr := piagent.InstallPi(f, out, os.Stderr); ierr != nil {
 			fmt.Fprintf(os.Stderr, "\n  pi install failed: %v\n", ierr)
 		} else if perr := launchAgentChild(AgentPi, h.info, f, out, os.Stderr); perr != nil {
@@ -89,10 +105,8 @@ func recordTPS(info *colab.ProxyInfo, tps float64) {
 	}
 }
 
-func runAgentSubmenu(ctx context.Context, f *os.File, out io.Writer, c *http.Client, h runtimeHandles) {
-	if nCtx := piagent.ProbeContextSize(ctx, c, h.info.LocalURL, h.info.APIKey); nCtx > 0 {
-		h.info.ContextSize = nCtx
-	}
+func runAgentSubmenu(ctx context.Context, f *os.File, out io.Writer, c *http.Client, h *runtimeHandles) {
+	refreshContextSize(ctx, c, h)
 	restore, err := tui.BeginScreen(f, out)
 	if err != nil {
 		return

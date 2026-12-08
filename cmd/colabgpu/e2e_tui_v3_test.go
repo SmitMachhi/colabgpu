@@ -86,6 +86,15 @@ func TestE2ETurboBadgeAndPreviewLadder(t *testing.T) {
 	if act := tui.PickNonG4NinferSheet(&sliceReader{chunks: []string{"\x1b[B", "\r"}}, io.Discard, "org/M-NInfer", "L4", true); act != tui.TurboSearchGGUF {
 		t.Fatalf("PickNonG4NinferSheet Down+Enter = %v, want TurboSearchGGUF", act)
 	}
+	if act := tui.PickNonG4NinferSheet(strings.NewReader("\x03"), io.Discard, "org/M-NInfer", "L4", true); act != tui.TurboQuit {
+		t.Fatalf("PickNonG4NinferSheet Ctrl+C = %v, want TurboQuit", act)
+	}
+	if got := ninferBaseSearchQuery("WaveCut/Qwen4-35B-NInfer-v3"); got != "Qwen4-35B" {
+		t.Fatalf("ninferBaseSearchQuery = %q, want Qwen4-35B", got)
+	}
+	if got := ninferBaseSearchQuery(""); got != "" {
+		t.Fatalf("ninferBaseSearchQuery(\"\") = %q, want empty", got)
+	}
 }
 
 func TestE2EHoverPrefetchStaleDrop(t *testing.T) {
@@ -106,6 +115,7 @@ func TestE2EHoverPrefetchStaleDrop(t *testing.T) {
 	pf.Hover("A", "org/A")
 	time.Sleep(80 * time.Millisecond) // let A start in-flight
 	pf.Hover("B", "org/B")
+	pf.Hover("B", "org/B") // re-hovering same key must not cancel pending fetch
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		if res, ok := pf.Get("B"); ok && res.targetGPU == "org/B" {

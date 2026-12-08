@@ -40,8 +40,11 @@ func ChatMessagesStats(ctx context.Context, client *http.Client, baseURL, apiKey
 // WarmupStreamStats runs a quiet bounded-token warmup stream that preserves proxy idle timers.
 func WarmupStreamStats(ctx context.Context, client *http.Client, baseURL, apiKey, model string, maxTokens int) (StreamStats, error) {
 	payload := map[string]any{
-		"model": model, "stream": true, "max_tokens": maxTokens,
+		"model": model, "stream": true,
 		"messages": []Message{{Role: "user", Content: "Count from 1 to 64."}},
+	}
+	if maxTokens > 0 {
+		payload["max_tokens"] = maxTokens
 	}
 	return streamChatPayload(ctx, client, baseURL, apiKey, "warmup", payload, io.Discard, false)
 }

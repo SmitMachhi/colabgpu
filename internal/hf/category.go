@@ -3,6 +3,7 @@ package hf
 
 import (
 	"net/url"
+	"path"
 	"strings"
 )
 
@@ -33,8 +34,12 @@ func hasBlackwell(eligible []string) bool {
 }
 
 func isNinferID(id string) bool {
-	low := strings.ToLower(id)
-	return strings.Contains(low, "-ninfer") || strings.Contains(low, "ninfer-")
+	s := strings.TrimSpace(id)
+	if s == "" {
+		return false
+	}
+	low := strings.ToLower(path.Base(s))
+	return strings.HasSuffix(low, "-ninfer") || strings.Contains(low, "-ninfer-") || strings.Contains(low, "_ninfer") || strings.HasPrefix(low, "ninfer-")
 }
 
 // Categories returns the initial live Hugging Face Trending tab before families resolve.
@@ -64,7 +69,7 @@ func ninferQueryURL(apiURL, categoryID, query string) string {
 	if term == "" {
 		return ""
 	}
-	return strings.TrimRight(apiURL, "/") + "?direction=-1&limit=15&sort=trendingScore&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag&search=" + url.QueryEscape(term)
+	return strings.TrimRight(apiURL, "/") + "?direction=-1&limit=15&sort=trendingScore&expand[]=gguf&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag&search=" + url.QueryEscape(term)
 }
 
 func extractTrendingFamilies(items []apiModel, maxFamilies int) []Category {

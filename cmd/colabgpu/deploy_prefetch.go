@@ -9,14 +9,15 @@ import (
 )
 
 type previewPrefetcher struct {
-	root     context.Context
-	debounce time.Duration
-	fetch    func(context.Context, string) previewResult
-	mu       sync.Mutex
-	cache    map[string]previewResult
-	seq      atomic.Uint64
-	timer    *time.Timer
-	cancel   context.CancelFunc
+	root       context.Context
+	debounce   time.Duration
+	fetch      func(context.Context, string) previewResult
+	mu         sync.Mutex
+	cache      map[string]previewResult
+	pendingKey string
+	seq        atomic.Uint64
+	timer      *time.Timer
+	cancel     context.CancelFunc
 }
 
 func newPreviewPrefetcher(ctx context.Context, debounce time.Duration, fetch func(context.Context, string) previewResult) *previewPrefetcher {
@@ -38,8 +39,16 @@ func (p *previewPrefetcher) Hover(key, rawModel string) {
 	if p == nil || p.fetch == nil || key == "" {
 		return
 	}
-	mySeq := p.seq.Add(1)
 	p.mu.Lock()
+	if _, cached := p.cache[key]; cached {
+		p.mu.Unlock()
+		return
+	}
+	if p.pendingKey == key {
+		p.mu.Unlock()
+		return
+	}
+	mySeq := p.seq.Add(1)
 	if p.timer != nil {
 		p.timer.Stop()
 		p.timer = nil
@@ -48,10 +57,7 @@ func (p *previewPrefetcher) Hover(key, rawModel string) {
 		p.cancel()
 		p.cancel = nil
 	}
-	if _, cached := p.cache[key]; cached {
-		p.mu.Unlock()
-		return
-	}
+	p.pendingKey = key
 	p.timer = time.AfterFunc(p.debounce, func() {
 		if p.seq.Load() != mySeq || p.root.Err() != nil {
 			return
@@ -68,12 +74,12 @@ func (p *previewPrefetcher) Hover(key, rawModel string) {
 		res := p.fetch(fCtx, rawModel)
 		aborted := fCtx.Err() != nil
 		cancel()
-		if p.seq.Load() != mySeq || aborted || res.err != nil {
-			return
-		}
 		p.mu.Lock()
 		if p.seq.Load() == mySeq {
-			p.cache[key] = res
+			p.pendingKey = ""
+			if !aborted && res.err == nil {
+				p.cache[key] = res
+			}
 		}
 		p.mu.Unlock()
 	})
@@ -96,6 +102,7 @@ func (p *previewPrefetcher) Close() {
 	}
 	p.seq.Add(1)
 	p.mu.Lock()
+	p.pendingKey = ""
 	if p.timer != nil {
 		p.timer.Stop()
 		p.timer = nil

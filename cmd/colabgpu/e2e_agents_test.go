@@ -24,7 +24,7 @@ func TestE2EAgentLauncherSubmenuAndZeroGlobalMutation(t *testing.T) {
 import ("encoding/json"; "os")
 func main() {
 	env := map[string]string{}
-	for _, k := range []string{"ANTHROPIC_BASE_URL","ANTHROPIC_AUTH_TOKEN","ANTHROPIC_MODEL","OPENAI_API_KEY","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE","CODEX_CA_CERTIFICATE","COLABGPU_ACCESS_TOKEN"} {
+	for _, k := range []string{"ANTHROPIC_BASE_URL","ANTHROPIC_AUTH_TOKEN","ANTHROPIC_MODEL","ANTHROPIC_API_KEY","OPENAI_API_KEY","NODE_EXTRA_CA_CERTS","SSL_CERT_FILE","CODEX_CA_CERTIFICATE","COLABGPU_ACCESS_TOKEN"} {
 		if v, ok := os.LookupEnv(k); ok { env[k] = v }
 	}
 	b, _ := json.Marshal(map[string]any{"args": os.Args[1:], "env": env})
@@ -65,9 +65,13 @@ func main() {
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Dir(claudeCfg))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("COLABGPU_ACCESS_TOKEN", "ya29.secret-oauth-should-never-leak")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-secret-should-never-leak")
 
 	caPath := filepath.Join(work, "ca.pem")
+	sysCAPath := filepath.Join(work, "sys.pem")
 	_ = os.WriteFile(caPath, []byte("CERT"), 0600)
+	_ = os.WriteFile(sysCAPath, []byte("SYS"), 0600)
+	t.Setenv("SSL_CERT_FILE", sysCAPath)
 	info := colab.ProxyInfo{
 		Model: "org/Qwen4-35B:Q4_K_M", GPU: "G4",
 		LocalURL: "https://127.0.0.1:18100", BaseURL: "https://127.0.0.1:18100/v1",
@@ -102,6 +106,9 @@ func main() {
 		if _, leaked := out.Env["COLABGPU_ACCESS_TOKEN"]; leaked {
 			t.Fatalf("%s child inherited COLABGPU_ACCESS_TOKEN!", kind)
 		}
+		if _, leaked := out.Env["ANTHROPIC_API_KEY"]; leaked {
+			t.Fatalf("%s child inherited ANTHROPIC_API_KEY!", kind)
+		}
 		return out
 	}
 
@@ -110,14 +117,20 @@ func main() {
 		t.Fatalf("bad pi launch: %+v", piOut)
 	}
 	clOut := runOne(AgentClaude)
-	if clOut.Env["ANTHROPIC_BASE_URL"] != info.LocalURL || clOut.Env["ANTHROPIC_AUTH_TOKEN"] != info.APIKey || clOut.Env["ANTHROPIC_MODEL"] != "org/Qwen4-35B" || clOut.Env["SSL_CERT_FILE"] != caPath {
+	if clOut.Env["SSL_CERT_FILE"] != sysCAPath || clOut.Env["ANTHROPIC_BASE_URL"] != info.LocalURL || clOut.Env["ANTHROPIC_AUTH_TOKEN"] != info.APIKey || clOut.Env["ANTHROPIC_MODEL"] != "org/Qwen4-35B" || clOut.Env["NODE_EXTRA_CA_CERTS"] != caPath {
 		t.Fatalf("bad claude launch: %+v", clOut)
 	}
 	cxOut := runOne(AgentCodex)
-	if cxOut.Env["OPENAI_API_KEY"] != info.APIKey || cxOut.Env["CODEX_CA_CERTIFICATE"] != caPath || !strings.Contains(strings.Join(cxOut.Args, " "), `wire_api="responses"`) {
+	if cxOut.Env["SSL_CERT_FILE"] != sysCAPath || cxOut.Env["OPENAI_API_KEY"] != info.APIKey || cxOut.Env["CODEX_CA_CERTIFICATE"] != caPath || !strings.Contains(strings.Join(cxOut.Args, " "), `wire_api="responses"`) {
 		t.Fatalf("bad codex launch: %+v", cxOut)
 	}
 	if hashOf(claudeCfg) != claudeBefore || hashOf(codexCfg) != codexBefore {
 		t.Fatal("Claude or Codex global config file was mutated!")
+	}
+	if _, err := buildAgentRun(AgentClaude, colab.ProxyInfo{LocalURL: "https://127.0.0.1:18100"}); err == nil {
+		t.Fatal("expected buildAgentRun to fail when APIKey is empty")
+	}
+	if _, err := buildAgentRun(AgentCodex, colab.ProxyInfo{APIKey: "sk-1", BaseURL: "https://127.0.0.1:18100/v1\ninject"}); err == nil {
+		t.Fatal("expected buildAgentRun(Codex) to reject newline in BaseURL")
 	}
 }

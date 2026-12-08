@@ -42,13 +42,18 @@ func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum 
 			return previewOutcome{errMsg: pr.err.Error()}
 		}
 		if pr.art.IsNinfer && !strings.EqualFold(pr.targetGPU, "G4") {
-			act := tui.PickNonG4NinferSheet(f, out, pr.est.ModelID, pr.targetGPU, hasGPUCode(sum.EligibleGPUs, "G4"))
-			switch act {
+			hasG4 := hasGPUCode(sum.EligibleGPUs, "G4")
+			switch tui.PickNonG4NinferSheet(f, out, pr.est.ModelID, pr.targetGPU, hasG4) {
 			case tui.TurboSwitchG4:
+				if !hasG4 {
+					return previewOutcome{}
+				}
 				sum.SelectedGPU, changedGPU = "G4", true
 				continue
 			case tui.TurboSearchGGUF:
 				return previewOutcome{searchGGUF: ninferBaseSearchQuery(pr.est.ModelID)}
+			case tui.TurboQuit:
+				return previewOutcome{quit: true}
 			default:
 				return previewOutcome{}
 			}
@@ -58,8 +63,8 @@ func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum 
 		switch act {
 		case tui.PreviewDeploy:
 			gpuOut := ""
-			if changedGPU {
-				gpuOut = sum.SelectedGPU
+			if changedGPU || (pr.art.IsNinfer && (sum.SelectedGPU == "" || strings.EqualFold(sum.SelectedGPU, "auto"))) {
+				gpuOut = pr.targetGPU
 			}
 			return previewOutcome{deploy: true, pickedGPU: gpuOut, ctxLen: ctxLen}
 		case tui.PreviewPickGPU:

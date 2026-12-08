@@ -113,7 +113,10 @@ def detect_hardware():
     with contextlib.suppress(Exception), open("/proc/meminfo") as f:
         mem_avail = next((int(l.split()[1]) * 1024 for l in f if l.startswith("MemAvailable:")), 0)
     mounts = [p for p in ("/content", "/tmp", os.getcwd()) if os.path.isdir(p)]
-    best_mount = os.environ.get("COLABGPU_MOUNT", "").strip() or max(mounts, key=lambda p: shutil.disk_usage(p).free)
+    override = os.environ.get("COLABGPU_MOUNT", "").strip()
+    if override and not os.path.isdir(override):
+        fatal(f"COLABGPU_MOUNT {override} is not a directory")
+    best_mount = override or max(mounts, key=lambda p: shutil.disk_usage(p).free)
     free_disk = shutil.disk_usage(best_mount).free
     emit("hardware", gpu=gpu_name, vram_gb=round(vram_bytes/1e9, 1), ram_gb=round(mem_avail/1e9, 1), disk_gb=round(free_disk/1e9, 1))
     return vram_bytes, mem_avail, best_mount, free_disk
@@ -129,7 +132,8 @@ def kill_old_boot():
 
 def stop_existing_server(port, pid_file, bin_name="llama-server"):
     killed = subprocess.call(["pkill", "-f", f"{bin_name}.*--port {port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0 if shutil.which("pkill") else False
-    with contextlib.suppress(OSError, ValueError):
-        os.kill(int(pathlib.Path(pid_file).read_text().strip()), signal.SIGTERM); killed = True
-    with contextlib.suppress(OSError): os.remove(pid_file)
+    for pf in {pid_file, "/tmp/colabgpu_llama.pid", "/tmp/colabgpu_ninfer.pid"}:
+        with contextlib.suppress(OSError, ValueError):
+            os.kill(int(pathlib.Path(pf).read_text().strip()), signal.SIGTERM); killed = True
+        with contextlib.suppress(OSError): os.remove(pf)
     if killed: time.sleep(0.5)

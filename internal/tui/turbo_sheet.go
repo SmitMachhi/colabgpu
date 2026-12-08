@@ -17,13 +17,25 @@ const (
 	TurboSwitchG4 TurboSheetAction = iota
 	TurboSearchGGUF
 	TurboBack
+	TurboQuit
 )
 
-func turboSheetOptions(modelID string, hasG4 bool) ([]string, []TurboSheetAction) {
-	base := path.Base(modelID)
-	for _, suf := range []string{"-NInfer-v3", "-NInfer-V3", "-NInfer", "-ninfer", "_NInfer", "_ninfer"} {
-		base = strings.TrimSuffix(base, suf)
+// TrimNinferSuffix returns the base model name from a repo ID, stripping any -NInfer suffix case-insensitively.
+func TrimNinferSuffix(repo string) string {
+	s := strings.TrimSpace(repo)
+	if s == "" {
+		return ""
 	}
+	base := path.Base(s)
+	low := strings.ToLower(base)
+	if idx := strings.LastIndex(low, "ninfer"); idx > 0 && (base[idx-1] == '-' || base[idx-1] == '_') {
+		base = strings.TrimRight(base[:idx], "-_")
+	}
+	return strings.TrimSpace(base)
+}
+
+func turboSheetOptions(modelID string, hasG4 bool) ([]string, []TurboSheetAction) {
+	base := TrimNinferSuffix(modelID)
 	var opts []string
 	var acts []TurboSheetAction
 	if hasG4 {
@@ -81,7 +93,9 @@ func PickNonG4NinferSheet(in io.Reader, out io.Writer, modelID, currentGPU strin
 			cursor = (cursor + 1) % total
 		case KeyEnter:
 			return acts[cursor]
-		case KeyEsc, KeyLeft, KeyQuit:
+		case KeyQuit:
+			return TurboQuit
+		case KeyEsc, KeyLeft:
 			return TurboBack
 		}
 	}

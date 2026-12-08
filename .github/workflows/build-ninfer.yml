@@ -6,13 +6,16 @@ on:
     tags:
       - "ninfer-v*"
 
+env:
+  NINFER_COMMIT: "dc60e8e94c3562386389b3ded024223e7000ffd1"
+
 jobs:
   build-sm120a:
     runs-on: ubuntu-24.04
     container:
       image: nvidia/cuda:13.0.0-devel-ubuntu24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Install NInfer build dependencies
         run: |
@@ -21,9 +24,12 @@ jobs:
             cmake ninja-build pkg-config git curl ca-certificates \
             libjpeg-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
             libhwloc-dev liburing-dev libcurl4-openssl-dev
-      - name: Clone Neroued/ninfer
+      - name: Clone pinned Neroued/ninfer commit
         run: |
-          git clone --depth 1 https://github.com/Neroued/ninfer.git ninfer-src
+          git init ninfer-src
+          git -C ninfer-src fetch --depth 1 https://github.com/Neroued/ninfer.git "$NINFER_COMMIT"
+          git -C ninfer-src checkout FETCH_HEAD
+          test "$(git -C ninfer-src rev-parse HEAD)" = "$NINFER_COMMIT"
           git -C ninfer-src rev-parse HEAD > ninfer_commit.txt
       - name: Build rtx5090-release (portable x86-64-v3)
         run: |
@@ -34,18 +40,33 @@ jobs:
         run: |
           mkdir -p pkg/apps pkg/lib
           cp -L ninfer-src/build/rtx5090-release/apps/ninfer-serve pkg/apps/
-          cp -a ninfer-src/build/rtx5090-release/lib/. pkg/lib/ 2>/dev/null || true
+          if [ -d ninfer-src/build/rtx5090-release/lib ]; then
+            cp -a ninfer-src/build/rtx5090-release/lib/. pkg/lib/
+          fi
+          if LD_LIBRARY_PATH=pkg/lib ldd pkg/apps/ninfer-serve | grep "not found"; then
+            exit 1
+          fi
           cp ninfer_commit.txt pkg/NINFER_COMMIT
           tar -C pkg -czf ninfer-serve-linux-x64-sm120a.tar.gz .
           sha256sum ninfer-serve-linux-x64-sm120a.tar.gz > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ninfer-serve-linux-x64-sm120a
           path: |
             ninfer-serve-linux-x64-sm120a.tar.gz
             SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/ninfer-v')
+
+  release:
+    needs: build-sm120a
+    if: startsWith(github.ref, 'refs/tags/ninfer-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ninfer-serve-linux-x64-sm120a
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           files: |
             ninfer-serve-linux-x64-sm120a.tar.gz
