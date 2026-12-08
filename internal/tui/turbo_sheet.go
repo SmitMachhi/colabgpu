@@ -100,3 +100,20 @@ func PickNonG4NinferSheet(in io.Reader, out io.Writer, modelID, currentGPU strin
 		}
 	}
 }
+
+var ninferDeployStages = []string{
+	"Preflight Hugging Face model",
+	"Provision Colab GPU",
+	"Prepare NInfer Turbo runtime",
+	"Download NInfer weights",
+	"Start ninfer-serve & PQC API",
+}
+
+func deployStagesFor(d DeployView) []string {
+	trimmed := strings.TrimSpace(d.Model)
+	isNinfer := (trimmed != "" && TrimNinferSuffix(trimmed) != path.Base(trimmed)) || strings.Contains(strings.ToLower(d.File), ".ninfer")
+	if isNinfer {
+		return ninferDeployStages
+	}
+	return deployStages
+}

@@ -66,7 +66,7 @@ func RenderDeploy(w io.Writer, d DeployView) {
 		fmt.Fprintf(&b, "  \x1b[2m%s\x1b[0m\n\n", d.VMHW)
 	}
 	spin := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}[d.Tick%10]
-	for i, lbl := range deployStages {
+	for i, lbl := range deployStagesFor(d) {
 		switch {
 		case i < d.Step:
 			fmt.Fprintf(&b, "  \x1b[32m✓\x1b[0m  %s\n", lbl)

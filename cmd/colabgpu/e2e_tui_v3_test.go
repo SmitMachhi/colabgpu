@@ -110,6 +110,18 @@ func TestE2ETurboBadgeAndPreviewLadder(t *testing.T) {
 	if got := ninferBaseSearchQuery(""); got != "" {
 		t.Fatalf("ninferBaseSearchQuery(\"\") = %q, want empty", got)
 	}
+
+	var ninferDep, ggufDep bytes.Buffer
+	tui.RenderDeploy(&ninferDep, tui.DeployView{Model: "WaveCut/Qwen4-35B-A3B-NInfer-v3", GPU: "G4", Step: 1})
+	for _, want := range []string{"Prepare NInfer Turbo runtime", "Download NInfer weights", "Start ninfer-serve & PQC API"} {
+		if !strings.Contains(ninferDep.String(), want) {
+			t.Fatalf("NInfer deploy screen missing %q:\n%s", want, ninferDep.String())
+		}
+	}
+	tui.RenderDeploy(&ggufDep, tui.DeployView{Model: "unsloth/Qwen4-35B-A3B-GGUF", GPU: "L4", Step: 1})
+	if !strings.Contains(ggufDep.String(), "Prepare llama.cpp runtime") {
+		t.Fatalf("GGUF deploy screen missing llama.cpp label:\n%s", ggufDep.String())
+	}
 }
 
 func TestE2EHoverPrefetchStaleDrop(t *testing.T) {
