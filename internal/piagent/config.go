@@ -61,11 +61,15 @@ func Configure(modelsPath string, info colab.ProxyInfo) (string, error) {
 
 func colabgpuProviderConfig(info colab.ProxyInfo) map[string]any {
 	modelID := BaseModelID(info.Model)
+	input := []string{"text"}
+	if info.Vision {
+		input = []string{"text", "image"}
+	}
 	entry := map[string]any{
 		"id":        modelID,
 		"name":      modelID + " (" + catalog.ChipDisplayName(info.GPU) + ")",
 		"reasoning": true,
-		"input":     []string{"text"},
+		"input":     input,
 		"cost":      map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
 	}
 	if info.ContextSize > 0 {

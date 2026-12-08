@@ -14,6 +14,7 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/auth"
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
 	"github.com/SmitMachhi/colabgpu/internal/colab"
+	"github.com/SmitMachhi/colabgpu/internal/hf"
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
@@ -100,4 +101,22 @@ func printPiNotes(w io.Writer, info colab.ProxyInfo, piPath string) {
 	if !piagent.HasPi() {
 		fmt.Fprintf(w, "  \x1b[2mInstall pi: %s\x1b[0m\n", piagent.InstallCommand())
 	}
+}
+
+func buildBootForOptions(opts upOptions, gpu string) (string, string, colab.LaunchPlan, error) {
+	tok := hf.ResolveToken()
+	if opts.artifact != nil && len(opts.artifact.Files) > 0 {
+		art := colab.Artifact{
+			Repo: opts.model, Files: opts.artifact.Files, MMProj: opts.artifact.MMProj,
+			Bytes: opts.artifact.Bytes, Vision: opts.artifact.Vision, Spec: opts.artifact.Spec, DraftToks: opts.artifact.DraftToks,
+		}
+		plan, err := colab.NewLaunchPlan(art, gpu, opts.ctxLen)
+		if err != nil {
+			return "", "", colab.LaunchPlan{}, err
+		}
+		rm, cmd, err := colab.BuildPlanCommand(plan, tok)
+		return rm, cmd, plan, err
+	}
+	rm, cmd := colab.BuildBootCommand(opts.model, tok, opts.ctxLen)
+	return rm, cmd, colab.LaunchPlan{Engine: colab.EngineLlama, Parallel: 1}, nil
 }

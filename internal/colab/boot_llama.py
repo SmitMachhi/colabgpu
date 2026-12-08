@@ -5,7 +5,7 @@ AUX_SUBS = ("mmproj", "imatrix", "/mtp", "mtp-", "draft", "vocab", "-lora", "_lo
 
 def find_llama_bin(bin_root):
     hits = [(r, fn) for r, _, fs in os.walk(bin_root) for fn in fs]
-    return next((os.path.join(r, fn) for r, fn in hits if fn == "llama-server"), None), sorted({r for r, fn in hits if ".so" in fn})
+    return next((os.path.join(r, fn) for r, fn in hits if fn in ("llama-server", "llama-server.exe")), None), sorted({r for r, fn in hits if ".so" in fn})
 
 def ensure_llama_server(mount, cache_dir="", gh_base="https://api.github.com"):
     bin_root = os.path.join(mount, "colabgpu_bin")
@@ -58,11 +58,33 @@ def is_runnable_gguf(path):
     with open(path, "rb") as f: head = f.read(8192)
     return head[:4] == b"GGUF" and not any(t in head for t in (b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00adapter", b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00imatrix"))
 
-def start_llama_server(srv, pid_file, model_path, model_id, ctx_len, port, parallel, total_size, vram_bytes, env, fixed=False):
+def supports_flag(srv, env, flag):
+    with contextlib.suppress(Exception):
+        r = subprocess.run([srv, "--help"], env=env, capture_output=True, text=True, timeout=10)
+        return flag in (r.stdout or "") + (r.stderr or "")
+    return False
+
+def resolve_mmproj(repo, plan_mmproj, hf_token, hf_base):
+    if plan_mmproj:
+        return plan_mmproj
+    meta = http_json(f"{hf_base.rstrip('/')}/api/models/{repo}?blobs=true", hf_token)
+    hits = [s["rfilename"] for s in meta.get("siblings", []) if s.get("size", 0) > 0 and "mmproj" in s.get("rfilename", "").lower() and s.get("rfilename", "").lower().endswith(".gguf")]
+    for pref in ("bf16", "f16", "q8_0"):
+        for h in sorted(hits):
+            if pref in h.lower(): return h
+    return sorted(hits)[0] if hits else ""
+
+def start_llama_server(srv, pid_file, model_path, model_id, ctx_len, port, parallel, total_size, vram_bytes, env, fixed=False, mmproj_path=""):
     emit("load", detail="Loading model weights into GPU...")
     base = [srv, "-m", model_path, "--alias", model_id, "--host", "127.0.0.1", "--port", str(port), "--jinja", "-np", str(max(1, parallel))]
-    kv = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
-    profiles = (lambda ps: [ps[1]] if fixed else ps)([["-ngl", "999", "-c", "0"] + kv, ["-ngl", "999", "-c", str(ctx_len)] + kv, ["-ngl", "999", "-c", "65536"] + kv, ["-ngl", "999", "-c", "32768"] + kv, ["-ngl", "999", "-c", "8192"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "0"] + kv, ["-ngl", "999", "--cpu-moe", "-c", str(ctx_len)] + kv, ["-ngl", "999", "--cpu-moe", "-c", "65536"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "32768"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "8192"], ["-ngl", "0", "-c", "4096"]])
+    if mmproj_path:
+        base += ["--mmproj", mmproj_path]
+    if supports_flag(srv, env, "--cache-reuse"):
+        base += ["--cache-reuse", "256"]
+    use_f16_kv = vram_bytes > 0 and (vram_bytes - total_size) >= max(8_000_000_000, ctx_len * max(1, parallel) * 200_000)
+    kv = ["-fa", "on"] if use_f16_kv else ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
+    kv_q8 = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
+    profiles = (lambda ps: [ps[1]] if fixed else ps)([["-ngl", "999", "-c", "0"] + kv, ["-ngl", "999", "-c", str(ctx_len)] + kv, ["-ngl", "999", "-c", "65536"] + kv_q8, ["-ngl", "999", "-c", "32768"] + kv_q8, ["-ngl", "999", "-c", "8192"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "0"] + kv_q8, ["-ngl", "999", "--cpu-moe", "-c", str(ctx_len)] + kv_q8, ["-ngl", "999", "--cpu-moe", "-c", "65536"] + kv_q8, ["-ngl", "999", "--cpu-moe", "-c", "32768"] + kv_q8, ["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "8192"], ["-ngl", "0", "-c", "4096"]])
     rc, tail, bad_file = 1, collections.deque(maxlen=40), False
     for idx, extra in enumerate(profiles):
         if idx > 0:
@@ -96,6 +118,10 @@ def boot(plan_json):
         fatal(f"GGUF size ({cands[0][1]/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {mem_lim/1e9:.1f} GB usable mem)")
     srv, libs = ensure_llama_server(mount, cache_dir, gh_base)
     env = {**os.environ, **({"LD_LIBRARY_PATH": ":".join(libs) + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")} if libs else {})}
+    mm_fn, mm_path = resolve_mmproj(repo, plan.get("mmproj") or "", hf_token, hf_base), ""
+    if mm_fn:
+        mm_path = os.path.join(mount, "colabgpu_models", mm_fn)
+        download_file(f"{hf_base.rstrip('/')}/{repo}/resolve/main/" + urllib.parse.quote(mm_fn, safe="/"), mm_path, 0, hf_token, "download", 1, 1, cache_dir)
     for cidx, (files, total_size) in enumerate(fit_cands):
         more = not quant and cidx + 1 < len(fit_cands)
         emit("select", file=files[0][0], total=total_size, of=len(files))
@@ -105,7 +131,7 @@ def boot(plan_json):
         if not is_runnable_gguf(local_files[0]):
             if more: emit("load", detail=f"Self-healing: skipping non-model GGUF {os.path.basename(local_files[0])}, trying next..."); continue
             fatal(f"{os.path.basename(local_files[0])} is not a runnable LLM GGUF")
-        rc, tail, bad_file = start_llama_server(srv, PID_FILE, local_files[0], repo_arg, ctx_len, port, parallel, total_size, vram_bytes, env, fixed)
+        rc, tail, bad_file = start_llama_server(srv, PID_FILE, local_files[0], repo_arg, ctx_len, port, parallel, total_size, vram_bytes, env, fixed, mm_path)
         if rc == 0: return
         if bad_file and more: emit("load", detail=f"Self-healing: {os.path.basename(local_files[0])} failed to load, trying next quant..."); continue
         fatal("llama-server exited " + str(rc) + "\n" + "\n".join(tail), rc)

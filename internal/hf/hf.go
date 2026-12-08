@@ -13,6 +13,11 @@ import (
 
 const DefaultAPIURL = "https://huggingface.co/api/models"
 
+type apiSibling struct {
+	RFilename string `json:"rfilename"`
+	Size      int64  `json:"size"`
+}
+
 type apiModel struct {
 	ID          string `json:"id"`
 	PipelineTag string `json:"pipeline_tag"`
@@ -22,10 +27,7 @@ type apiModel struct {
 	GGUF        *struct {
 		Total int64 `json:"total"`
 	} `json:"gguf"`
-	Siblings []struct {
-		RFilename string `json:"rfilename"`
-		Size      int64  `json:"size"`
-	} `json:"siblings"`
+	Siblings []apiSibling `json:"siblings"`
 }
 
 // SearchCategory queries a live Hugging Face category, family fork list, or explicit search.

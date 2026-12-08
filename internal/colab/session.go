@@ -14,6 +14,30 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
+type ProxyInfo struct {
+	Model           string     `json:"model"`
+	RemoteModel     string     `json:"remote_model"`
+	Engine          EngineKind `json:"engine,omitempty"`
+	GPU             string     `json:"gpu"`
+	Shape           string     `json:"shape,omitempty"`
+	RuntimeName     string     `json:"runtime_name"`
+	LocalURL        string     `json:"local_url"`
+	BaseURL         string     `json:"base_url,omitempty"`
+	APIKey          string     `json:"api_key,omitempty"`
+	CACertPath      string     `json:"ca_cert_path,omitempty"`
+	PQCGroup        string     `json:"pqc_group,omitempty"`
+	ContextSize     int        `json:"context_size,omitempty"`
+	Parallel        int        `json:"parallel,omitempty"`
+	Vision          bool       `json:"vision,omitempty"`
+	UseSubpathProxy bool       `json:"use_subpath_proxy,omitempty"`
+	RemotePort      int        `json:"remote_port,omitempty"`
+	LastTPS         float64    `json:"last_tps,omitempty"`
+	TPSHistory      []float64  `json:"tps_history,omitempty"`
+	Balance         float64    `json:"ccu_balance,omitempty"`
+	BurnRate        float64    `json:"ccu_burn_rate,omitempty"`
+	StartedAt       time.Time  `json:"started_at"`
+}
+
 func sessionPath(dir string) string {
 	return filepath.Join(dir, "session.json")
 }

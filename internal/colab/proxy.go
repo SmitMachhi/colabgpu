@@ -16,27 +16,6 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
-type ProxyInfo struct {
-	Model           string    `json:"model"`
-	RemoteModel     string    `json:"remote_model"`
-	GPU             string    `json:"gpu"`
-	Shape           string    `json:"shape,omitempty"`
-	RuntimeName     string    `json:"runtime_name"`
-	LocalURL        string    `json:"local_url"`
-	BaseURL         string    `json:"base_url,omitempty"`
-	APIKey          string    `json:"api_key,omitempty"`
-	CACertPath      string    `json:"ca_cert_path,omitempty"`
-	PQCGroup        string    `json:"pqc_group,omitempty"`
-	ContextSize     int       `json:"context_size,omitempty"`
-	UseSubpathProxy bool      `json:"use_subpath_proxy,omitempty"`
-	RemotePort      int       `json:"remote_port,omitempty"`
-	LastTPS         float64   `json:"last_tps,omitempty"`
-	TPSHistory      []float64 `json:"tps_history,omitempty"`
-	Balance         float64   `json:"ccu_balance,omitempty"`
-	BurnRate        float64   `json:"ccu_burn_rate,omitempty"`
-	StartedAt       time.Time `json:"started_at"`
-}
-
 // StartProxy listens on 127.0.0.1 with TLS 1.3 PQC (X25519MLKEM768) + Bearer auth.
 func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo, stateDir string, port int, idle, ttl time.Duration, cancelAll context.CancelFunc) (ProxyInfo, error) {
 	if port < 0 {

@@ -24,6 +24,7 @@ type upOptions struct {
 	ttl, idle                                       time.Duration
 	jsonOut, dryRun, connectPi, keepWarm, wait      bool
 	useSubpathFallback                              bool
+	artifact                                        *hf.ArtifactInfo
 	OnEvent                                         func(colab.BootEvent)
 	OnStage                                         func(stage int, note string)
 	OnProvision                                     func(ProvisionEvent)
@@ -72,10 +73,14 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if opts.OnStage != nil {
 		opts.OnStage(0, "Checking Hugging Face model...")
 	}
-	fit, err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken())
+	fit, art, _, err := hf.ResolveArtifact(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, opts.gpuMode, st.EligibleGPUs, nil)
 	if err != nil {
 		return runtimeHandles{}, err
 	}
+	if fit.Model.Gated && strings.TrimSpace(hf.ResolveToken()) == "" {
+		return runtimeHandles{}, fmt.Errorf("%s is gated on Hugging Face: set HF_TOKEN", fit.Model.ID)
+	}
+	opts.artifact = &art
 	wait := opts.wait || isAutoGPU(opts.gpuMode)
 	rt, pickedGPU, pickedShape, err := provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, wait, 0, healthPath(), progress, opts.OnStage, opts.OnProvision)
 	if err != nil {
@@ -86,12 +91,15 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 
 func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer, reused bool) (runtimeHandles, error) {
 	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, PID: os.Getpid(), CreatedAt: time.Now()})
-	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), opts.ctxLen)
+	rModel, bootCmd, plan, err := buildBootForOptions(opts, gpu)
+	if err != nil {
+		return runtimeHandles{}, err
+	}
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	if opts.OnStage != nil {
 		opts.OnStage(2, fmt.Sprintf("Launching on %s (%s)...", catalog.ChipDisplayName(gpu), shape))
 	}
-	fmt.Fprintf(progress, "  Deploying %s (llama.cpp) on %s (%s)...\n", opts.model, catalog.ChipDisplayName(gpu), shape)
+	fmt.Fprintf(progress, "  Deploying %s (%s) on %s (%s)...\n", opts.model, plan.Engine, catalog.ChipDisplayName(gpu), shape)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, WantModel: rModel, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
 		if !reused {
@@ -106,8 +114,8 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 		rt.ConnectionInfo = portConn
 	}
 	info := colab.ProxyInfo{
-		Model: opts.model, RemoteModel: rModel, GPU: gpu, Shape: shape,
-		RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),
+		Model: opts.model, RemoteModel: rModel, Engine: plan.Engine, GPU: gpu, Shape: shape,
+		Parallel: plan.Parallel, Vision: plan.Vision, RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),
 	}
 	fillLiveCCU(ctx, cl, &info)
 	if opts.OnStage != nil {
@@ -175,9 +183,8 @@ func isAutoGPU(mode string) bool {
 }
 
 func healthPath() string {
-	dir := auth.DefaultDir()
-	if dir == "" {
-		return ""
+	if dir := auth.DefaultDir(); strings.TrimSpace(dir) != "" {
+		return filepath.Join(dir, "gpu_health.json")
 	}
-	return filepath.Join(dir, "gpu_health.json")
+	return ""
 }
