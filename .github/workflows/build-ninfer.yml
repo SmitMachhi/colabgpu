@@ -44,14 +44,48 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath-link,/tmp/cuda-stubs" \
             -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-rpath-link,/tmp/cuda-stubs"
           cmake --build ninfer-src/build/rtx5090-release --target ninfer-serve -j"$(nproc)"
+      - name: Stage raw build tarball
+        run: |
+          set -euo pipefail
+          mkdir -p raw/apps raw/lib
+          cp -L ninfer-src/build/rtx5090-release/apps/ninfer-serve raw/apps/
+          if [ -d ninfer-src/build/rtx5090-release/lib ]; then
+            cp -a ninfer-src/build/rtx5090-release/lib/. raw/lib/
+          fi
+          cp ninfer_commit.txt raw/NINFER_COMMIT
+          tar -C raw -cf ninfer-raw.tar .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ninfer-raw
+          retention-days: 7
+          path: ninfer-raw.tar
+
+  package-sm120a:
+    needs: build-sm120a
+    runs-on: ubuntu-24.04
+    container:
+      image: nvidia/cuda:13.0.0-devel-ubuntu24.04
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      contents: read
+    steps:
+      - name: Install runtime bundling dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            binutils libjpeg-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
+            libhwloc-dev liburing-dev libcurl4-openssl-dev
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ninfer-raw
       - name: Package portable tarball and SHA256
         run: |
           set -euo pipefail
-          mkdir -p pkg/apps pkg/lib
-          cp -L ninfer-src/build/rtx5090-release/apps/ninfer-serve pkg/apps/
-          if [ -d ninfer-src/build/rtx5090-release/lib ]; then
-            cp -a ninfer-src/build/rtx5090-release/lib/. pkg/lib/
-          fi
+          mkdir -p pkg /tmp/cuda-stubs
+          tar -C pkg -xf ninfer-raw.tar
+          ln -sf /usr/local/cuda-13.0/targets/x86_64-linux/lib/stubs/libcuda.so /tmp/cuda-stubs/libcuda.so.1
 
           skip_rx='^(linux-vdso\.so|ld-linux|libc\.so|libm\.so|libdl\.so|librt\.so|libpthread\.so|libresolv\.so|libgcc_s\.so|libstdc\+\+\.so|libcuda\.so|libnvidia)'
           changed=1
@@ -87,7 +121,6 @@ jobs:
             exit 1
           fi
 
-          cp ninfer_commit.txt pkg/NINFER_COMMIT
           tar -C pkg -czf ninfer-serve-linux-x64-sm120a.tar.gz .
           sha256sum ninfer-serve-linux-x64-sm120a.tar.gz > SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -98,7 +131,7 @@ jobs:
             SHA256SUMS.txt
 
   release:
-    needs: build-sm120a
+    needs: package-sm120a
     if: startsWith(github.ref, 'refs/tags/ninfer-v')
     runs-on: ubuntu-24.04
     permissions:
