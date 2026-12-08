@@ -69,6 +69,13 @@ func runFleetWithClient(ctx context.Context, cl *colab.Client, st colab.AccountS
 		}(i, gpuWant)
 	}
 	wg.Wait()
+	if st.CCU != nil {
+		qctx, qcancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if ccu, qerr := cl.FetchCCUInfo(qctx); qerr == nil {
+			fs.setLiveCCU(ccu)
+		}
+		qcancel()
+	}
 	stopUI()
 	tui.RenderFleetSummary(errOut, fs.snapshot())
 	return firstFleetErr(errs)
@@ -92,7 +99,12 @@ func watchFleetControl(ctx context.Context, cl *colab.Client, st colab.AccountSt
 	var stopOnce sync.Once
 	triggerAll := func() {
 		stopOnce.Do(func() {
+			hadRunning := fs.hasRunningWorkers()
 			fs.stopAllWorkers()
+			if !hadRunning {
+				cancelAll()
+				return
+			}
 			time.AfterFunc(10*time.Second, cancelAll)
 		})
 	}

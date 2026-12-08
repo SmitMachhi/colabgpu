@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -34,6 +35,9 @@ func findReusableRuntime(ctx context.Context, cl *colab.Client, active []colab.R
 		return rt, true, true
 	}
 	for _, r := range active {
+		if owner := colab.ActiveLeasePID(colab.DefaultJournalPath(), r.Name); owner > 0 && owner != os.Getpid() {
+			continue
+		}
 		if gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) {
 			return r, false, true
 		}
@@ -107,7 +111,7 @@ func attachLiveRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *co
 	} else if opts.useSubpathFallback {
 		subpath = true
 	}
-	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, CreatedAt: time.Now()})
+	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, PID: os.Getpid(), CreatedAt: time.Now()})
 	info := colab.ProxyInfo{
 		Model: opts.model, RemoteModel: opts.model, GPU: gpu, Shape: shape,
 		RuntimeName: rt.Name, UseSubpathProxy: subpath, StartedAt: time.Now(),

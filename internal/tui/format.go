@@ -28,7 +28,7 @@ func BuildStep1Choices(sum ComputeSummary) []Step1Choice {
 	for _, r := range sum.Running {
 		if len(r.Models) > 0 {
 			out = append(out, Step1Choice{Kind: "resume", GPU: r.GPU, RuntimeName: r.RuntimeName, Model: r.Models[0], BaseURL: r.BaseURL})
-		} else {
+		} else if r.ActiveJob == "" {
 			out = append(out, Step1Choice{Kind: "reuse", GPU: r.GPU, RuntimeName: r.RuntimeName})
 		}
 	}

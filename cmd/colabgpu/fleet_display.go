@@ -48,14 +48,15 @@ func startFleetDisplay(ctx context.Context, st *fleetState, in io.Reader, errOut
 	if err != nil {
 		return func() {}
 	}
-	done, stopCh := make(chan struct{}), make(chan struct{})
-	go readFleetKeys(inFile, stopCh, st, onStopAll)
+	done, keyDone, stopCh := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go readFleetKeys(inFile, stopCh, keyDone, st, onStopAll)
 	go renderFleetLoop(ctx, stopCh, done, st, errOut)
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			close(stopCh)
 			<-done
+			<-keyDone
 			endScreen()
 		})
 	}
@@ -80,30 +81,38 @@ func renderFleetLoop(ctx context.Context, stopCh <-chan struct{}, done chan<- st
 	}
 }
 
-func readFleetKeys(inFile *os.File, stopCh <-chan struct{}, st *fleetState, onStopAll func()) {
+func readFleetKeys(inFile *os.File, stopCh <-chan struct{}, keyDone chan<- struct{}, st *fleetState, onStopAll func()) {
+	defer close(keyDone)
 	var buf [32]byte
 	for {
 		select {
 		case <-stopCh:
 			return
-		default:
+		case <-time.After(40 * time.Millisecond):
+		}
+		if !tui.HasQueuedInput(inFile) {
+			continue
 		}
 		n, err := inFile.Read(buf[:])
 		if err != nil {
 			return
 		}
-		k, raw := tui.DecodeInput(buf[:n])
-		switch {
-		case k == tui.KeyUp:
-			st.moveSelection(-1, -1)
-		case k == tui.KeyDown:
-			st.moveSelection(1, -1)
-		case k == tui.KeyQuit:
-			go onStopAll()
-		case k == tui.KeyChar && len(raw) == 1 && raw[0] >= '1' && raw[0] <= '8':
-			st.moveSelection(0, int(raw[0]-'1'))
-		case k == tui.KeyChar && len(raw) == 1 && (raw[0] == 'k' || raw[0] == 'K'):
-			st.stopSelected()
-		}
+		handleFleetKey(buf[:n], st, onStopAll)
+	}
+}
+
+func handleFleetKey(b []byte, st *fleetState, onStopAll func()) {
+	k, raw := tui.DecodeInput(b)
+	switch {
+	case k == tui.KeyUp:
+		st.moveSelection(-1, -1)
+	case k == tui.KeyDown:
+		st.moveSelection(1, -1)
+	case k == tui.KeyQuit:
+		go onStopAll()
+	case k == tui.KeyChar && len(raw) == 1 && raw[0] >= '1' && raw[0] <= '8':
+		st.moveSelection(0, int(raw[0]-'1'))
+	case k == tui.KeyChar && len(raw) == 1 && (raw[0] == 'k' || raw[0] == 'K'):
+		st.stopSelected()
 	}
 }

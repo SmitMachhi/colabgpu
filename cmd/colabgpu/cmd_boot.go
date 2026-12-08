@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -34,7 +35,7 @@ func warmMatches(warm colab.ProxyInfo, wantModel, wantGPU string) bool {
 	if m := strings.TrimSpace(wantModel); m != "" && !strings.EqualFold(warm.Model, m) {
 		return false
 	}
-	if g := strings.TrimSpace(wantGPU); g != "" && !strings.EqualFold(g, "auto") && !strings.EqualFold(warm.GPU, g) {
+	if !gpuAllowed(warm.GPU, wantGPU) {
 		return false
 	}
 	return true
@@ -84,7 +85,7 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 }
 
 func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, cl *colab.Client, rt colab.Runtime, opts upOptions, gpu, shape string, httpClient *http.Client, progress io.Writer, reused bool) (runtimeHandles, error) {
-	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, CreatedAt: time.Now()})
+	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, PID: os.Getpid(), CreatedAt: time.Now()})
 	rModel, bootCmd := colab.BuildBootCommand(opts.model, hf.ResolveToken(), opts.ctxLen)
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	if opts.OnStage != nil {

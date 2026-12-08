@@ -185,6 +185,8 @@ func writeRunning(w io.Writer, running []colab.RunningRuntime) {
 		state := "\x1b[33m◐\x1b[0m no AI model serving"
 		if len(r.Models) > 0 {
 			state = "\x1b[32m●\x1b[0m " + truncName(strings.Join(r.Models, ", "), 38)
+		} else if r.ActiveJob != "" {
+			state = "\x1b[36m●\x1b[0m running " + truncName(r.ActiveJob, 34)
 		}
 		if r.BaseURL != "" {
 			state += " \x1b[36m(" + r.BaseURL + ")\x1b[0m"

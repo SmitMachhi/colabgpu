@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -34,10 +35,23 @@ func formatFleetSummaryLine(wk FleetWorker) string {
 	if wk.State == "failed" {
 		st = fmt.Sprintf("exit %d (%s)", wk.ExitCode, sanitizeFleetLine(wk.Detail, 24))
 	} else if len(wk.Logs) > 0 {
-		note = fmt.Sprintf(" \x1b[2m· %s\x1b[0m", sanitizeFleetLine(wk.Logs[len(wk.Logs)-1], 32))
+		maxW := 32
+		if wk.PullDst != "" {
+			maxW = 24
+		}
+		note = fmt.Sprintf(" \x1b[2m· %s\x1b[0m", sanitizeFleetLine(wk.Logs[len(wk.Logs)-1], maxW))
 	}
 	if wk.PullDst != "" {
 		note += fmt.Sprintf(" · %d file(s) -> %s", wk.PulledFiles, truncName(wk.PullDst, 22))
 	}
 	return fmt.Sprintf("%s %-3s %-13s %-8s %s%s", icon, wk.ID, truncName(fleetChipName(wk), 13), st, formatElapsed(wk.Duration), note)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

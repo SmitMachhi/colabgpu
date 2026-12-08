@@ -80,11 +80,26 @@ func checkAuthAndAPI(ctx context.Context, cfg auth.Config) []doctorCheck {
 
 func checkLocalEnv(ctx context.Context, port int) []doctorCheck {
 	checks := []doctorCheck{checkGcloudStatus(), checkPQCCAStatus(), checkPortStatus(ctx, port)}
-	leases := colab.ReadLeases(colab.DefaultJournalPath())
+	return append(checks, checkLeaseHealth(colab.DefaultJournalPath(), 0))
+}
+
+func checkLeaseHealth(jPath string, localPort int) doctorCheck {
+	leases := colab.ReadLeases(jPath)
 	if len(leases) == 0 {
-		return append(checks, doctorCheck{Name: "leases", Status: "ok", Detail: "0 tracked runtimes"})
+		return doctorCheck{Name: "leases", Status: "ok", Detail: "0 tracked runtimes"}
 	}
-	return append(checks, doctorCheck{Name: "leases", Status: "warn", Detail: fmt.Sprintf("%d active/stale lease(s)", len(leases)), Fix: "colabgpu stop"})
+	live, stale := 0, 0
+	for _, l := range leases {
+		if l.Detached || colab.ProcessAlive(l.PID) || (l.Port > 0 && l.Port == localPort) {
+			live++
+		} else {
+			stale++
+		}
+	}
+	if stale > 0 {
+		return doctorCheck{Name: "leases", Status: "warn", Detail: fmt.Sprintf("%d stale, %d live lease(s)", stale, live), Fix: "colabgpu stop"}
+	}
+	return doctorCheck{Name: "leases", Status: "ok", Detail: fmt.Sprintf("%d active/kept runtime(s)", live)}
 }
 
 func checkGcloudStatus() doctorCheck {

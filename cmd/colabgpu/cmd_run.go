@@ -27,7 +27,7 @@ func cmdDirect(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	fs := flag.NewFlagSet("colabgpu", flag.ContinueOnError)
 	vFlags := map[string]bool{"m": true, "g": true, "gpu": true, "port": true, "ctx": true, "j": true, "ttl": true, "idle": true, "oauth-config": true, "project": true}
 	modelFlag := fs.String("m", "", "Hugging Face GGUF repo")
-	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
+	gpu := fs.String("g", "auto", "GPU mode or code (auto, rtx6000, H100, A100, L4, T4)")
 	gpuLong := fs.String("gpu", "", "Alias for -g")
 	port := fs.Int("port", 18100, "Local PQC HTTPS port")
 	ctxLen := fs.Int("ctx", 0, "Context window tokens (0 = auto, recommended)")

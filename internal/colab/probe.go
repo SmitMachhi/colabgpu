@@ -15,6 +15,7 @@ type RunningRuntime struct {
 	RuntimeName string   `json:"runtime_name"`
 	GPU         string   `json:"gpu"`
 	Shape       string   `json:"shape,omitempty"`
+	ActiveJob   string   `json:"active_job,omitempty"`
 	Models      []string `json:"models,omitempty"`
 	LocalURL    string   `json:"local_url,omitempty"`
 	BaseURL     string   `json:"base_url,omitempty"`
@@ -40,6 +41,12 @@ func ProbeRunningRuntimes(ctx context.Context, cl *Client, runtimes []Runtime, w
 	}
 	wg.Wait()
 
+	jobsByRT := activeJobMap()
+	for i := range out {
+		if len(out[i].Models) == 0 {
+			out[i].ActiveJob = jobsByRT[out[i].RuntimeName]
+		}
+	}
 	if warm != nil && !hasMatchedWarm(out, warm.RuntimeName) {
 		var models []string
 		if warm.Model != "" {
@@ -49,6 +56,16 @@ func ProbeRunningRuntimes(ctx context.Context, cl *Client, runtimes []Runtime, w
 			RuntimeName: warm.RuntimeName, GPU: warm.GPU, Shape: warm.Shape,
 			Models: models, LocalURL: warm.LocalURL, BaseURL: warm.BaseURL,
 		})
+	}
+	return out
+}
+
+func activeJobMap() map[string]string {
+	out := map[string]string{}
+	for _, l := range ReadLeases(DefaultJournalPath()) {
+		if !l.Detached && l.Port == 0 && l.Model != "" && ProcessAlive(l.PID) {
+			out[l.RuntimeName] = l.Model
+		}
 	}
 	return out
 }

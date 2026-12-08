@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
@@ -17,11 +18,22 @@ import (
 
 func runFleetWorker(ctx context.Context, cl *colab.Client, st colab.AccountStatus, o execJobOpts, idx int, wantGPU string, world int, fs *fleetState) error {
 	start, id := time.Now(), fmt.Sprintf("w%d", idx+1)
+	wctx, cancelWorker := context.WithCancel(ctx)
+	defer cancelWorker()
+	var userStopped atomic.Bool
+	fs.setStopFn(idx, func() {
+		userStopped.Store(true)
+		cancelWorker()
+	})
 	logW := fs.logWriter(idx)
-	rt, gpu, shape, err := provisionWithWaitEvents(ctx, cl, wantGPU, st, 1, o.wait, o.retryWait, healthPath(), logW, nil, func(ev ProvisionEvent) {
+	rt, gpu, shape, err := provisionWithWaitEvents(wctx, cl, wantGPU, st, 1, o.wait, o.retryWait, healthPath(), logW, nil, func(ev ProvisionEvent) {
 		fs.applyProv(idx, ev)
 	})
 	if err != nil {
+		if userStopped.Load() {
+			fs.finish(idx, "stopped", "stopped", 130, time.Since(start))
+			return nil
+		}
 		fs.finish(idx, "failed", err.Error(), 4, time.Since(start))
 		return exitError{code: 4, err: fmt.Errorf("%s: %w", id, err)}
 	}
@@ -30,38 +42,49 @@ func runFleetWorker(ctx context.Context, cl *colab.Client, st colab.AccountStatu
 	})
 	defer teardownFleetWorker(cl, rt.Name, gpu, o.keep, fs, idx)
 
+	ag, ok, aerr := setupFleetWorkerAgent(wctx, cl, rt, o.syncDir, gpu, shape, logW, idx, fs)
+	if aerr != nil {
+		if userStopped.Load() {
+			fs.finish(idx, "stopped", "stopped", 130, time.Since(start))
+			return nil
+		}
+		fs.finish(idx, "failed", aerr.Error(), 1, time.Since(start))
+		return aerr
+	}
+	_ = ok
+	return runFleetCommand(wctx, cl, rt, ag, o, idx, id, gpu, world, start, logW, fs, &userStopped)
+}
+
+func setupFleetWorkerAgent(ctx context.Context, cl *colab.Client, rt colab.Runtime, syncDir, gpu, shape string, logW io.Writer, idx int, fs *fleetState) (*colab.ExecAgent, bool, error) {
 	tok, err := pqc.NewAPIKey()
 	if err != nil {
-		fs.finish(idx, "failed", err.Error(), 1, time.Since(start))
-		return err
+		return nil, false, err
 	}
 	ag, _, err := colab.EnsureExecAgent(ctx, cl, rt, colab.DefaultAgentPort, tok, logW)
 	if err != nil {
-		fs.finish(idx, "failed", err.Error(), 1, time.Since(start))
-		return err
+		return nil, false, err
 	}
 	saveExecSession(auth.DefaultDir(), execSession{
 		RuntimeName: rt.Name, GPU: gpu, Shape: shape, AgentToken: tok, AgentPort: colab.DefaultAgentPort, UseSubpath: ag.UseSubpath, CreatedAt: time.Now(),
 	})
-	if o.syncDir != "" {
-		n, serr := ag.SyncDir(ctx, o.syncDir, "/content/work")
+	if syncDir != "" {
+		n, serr := ag.SyncDir(ctx, syncDir, "/content/work")
 		if serr != nil {
-			fs.finish(idx, "failed", serr.Error(), 1, time.Since(start))
-			return serr
+			return nil, false, serr
 		}
 		fs.appendLog(idx, fmt.Sprintf("synced %d files -> /content/work", n))
 	}
-	return runFleetCommand(ctx, cl, rt, ag, o, idx, id, gpu, world, start, logW, fs)
+	return ag, true, nil
 }
 
-func runFleetCommand(ctx context.Context, cl *colab.Client, rt colab.Runtime, ag *colab.ExecAgent, o execJobOpts, idx int, id, gpu string, world int, start time.Time, logW io.Writer, fs *fleetState) error {
+func runFleetCommand(ctx context.Context, cl *colab.Client, rt colab.Runtime, ag *colab.ExecAgent, o execJobOpts, idx int, id, gpu string, world int, start time.Time, logW io.Writer, fs *fleetState, userStopped *atomic.Bool) error {
 	jobCtx, cancelJob := context.WithCancel(ctx)
 	defer cancelJob()
-	jobID, stoppedByUser := colab.NewJobID(), false
+	jobID := colab.NewJobID()
 	var stopOnce sync.Once
 	fs.setStopFn(idx, func() {
 		stopOnce.Do(func() {
-			stoppedByUser = true
+			userStopped.Store(true)
 			fs.appendLog(idx, "sending SIGINT for checkpoint save...")
 			kctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			ag.Refresh(kctx, cl, rt, colab.DefaultAgentPort)
@@ -81,7 +104,7 @@ func runFleetCommand(ctx context.Context, cl *colab.Client, rt colab.Runtime, ag
 	})
 	fs.setPhase(idx, "pulling", "final checkpoint pull...")
 	finalPull()
-	if stoppedByUser {
+	if userStopped.Load() {
 		fs.finish(idx, "stopped", "stopped", rc, time.Since(start))
 		return nil
 	}

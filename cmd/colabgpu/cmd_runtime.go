@@ -50,7 +50,7 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, opts.runtimeName, opts.gpuMode, opts.forceNew)
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
 	if !reused {
-		rt, gpu, shape, err = provisionWithWait(ctx, cl, opts.gpuMode, st, 1, opts.wait, 30*time.Second, errOut, nil)
+		rt, gpu, shape, err = provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, 1, opts.wait, 0, healthPath(), errOut, nil, nil)
 		if err != nil {
 			return computeRuntime{}, exitError{code: 4, err: err}
 		}

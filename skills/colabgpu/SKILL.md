@@ -28,11 +28,13 @@ git diff | colabgpu unsloth/Qwen3.8-27B-GGUF "Find concurrency bugs"
 colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < in.jsonl > out.jsonl
 
 # Deploy PQC TLS 1.3 HTTPS endpoint, always-on lazy-wake daemon, configure pi agent, or keep warm (--keep)
-colabgpu unsloth/Qwen3.8-27B-GGUF --serve --pi --keep --ttl 30m --idle 15m --json
+colabgpu unsloth/Qwen3.8-27B-GGUF --serve --pi --ctx 32768 --keep --ttl 30m --idle 15m --json
 colabgpu daemon --pi --idle 15m --json
-# Remote RL / fine-tuning / interactive GPU shell
-colabgpu init grpo
-colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 -- uv run train_grpo.py
+# Remote RL / fine-tuning / rank-sharded evals / interactive GPU shell
+colabgpu init grpo   # or: colabgpu init eval (auto-shards by COLABGPU_RANK)
+colabgpu exec -g A100 --sync . --pull ./out --max-cu 15 --wait -- uv run train_grpo.py
+colabgpu exec -g 2xrtx6000,1xA100 --sync . --pull ./out --max-cu 40 --wait -- uv run train_grpo.py
+colabgpu exec -g rtx6000 -n 2 --new --sync . --pull ./out -- uv run eval_model.py
 colabgpu shell -g A100 --sync . --port 6006
 colabgpu stop
 ```

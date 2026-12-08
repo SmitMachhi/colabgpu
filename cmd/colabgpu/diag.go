@@ -124,7 +124,7 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 		return Diagnostic{
 			Code: "E0304", Category: "oom_or_disk", ExitCode: code, Retryable: true,
 			Message: "model exceeds GPU VRAM or Colab VM memory/disk", Cause: raw,
-			Help: "pin a smaller quant (`:Q3_K_M` or `:IQ2_XS`) or target `-g G4`",
+			Help: "pin a smaller quant (`:Q3_K_M` or `:IQ2_XS`) or target `-g rtx6000`",
 			NextCommand: serveCmd(repo+":Q3_K_M", "-g auto --serve --json"),
 		}
 	}

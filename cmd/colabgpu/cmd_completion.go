@@ -29,7 +29,7 @@ func cmdCompletion(args []string, out io.Writer) error {
 const bashCompletion = `_colabgpu_complete() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local cmds="exec shell init daemon status stop login logout doctor skill completion version help"
-  local flags="--serve --pi --keep --wait --sync --pull --max-cu --out --force --idle --ttl --port --json --dry-run --reset --all --adc -g --gpu -m -j -e"
+  local flags="--serve --pi --keep --wait --new --sync --pull --max-cu --out --force --idle --ttl --port --ctx --runtime --json --dry-run --reset --all --adc -g --gpu -n --workers -m -j -e"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
     COMPREPLY=( $(compgen -W "${cmds} ${flags}" -- "${cur}") )
     return 0
@@ -61,7 +61,7 @@ _colabgpu() {
     'version:Print version'
     'help:Show usage'
   )
-  flags=('--serve' '--pi' '--keep' '--wait' '--sync' '--pull' '--max-cu' '--out' '--force' '--idle' '--ttl' '--port' '--json' '--dry-run' '--reset' '--all' '--adc' '-g' '--gpu' '-m' '-j' '-e')
+  flags=('--serve' '--pi' '--keep' '--wait' '--new' '--sync' '--pull' '--max-cu' '--out' '--force' '--idle' '--ttl' '--port' '--ctx' '--runtime' '--json' '--dry-run' '--reset' '--all' '--adc' '-g' '--gpu' '-n' '--workers' '-m' '-j' '-e')
   if (( CURRENT == 2 )); then
     _describe 'command' cmds
   elif [[ ${words[2]} == "completion" ]]; then
@@ -77,7 +77,7 @@ const psCompletion = `Register-ArgumentCompleter -Native -CommandName colabgpu -
   param($wordToComplete, $commandAst, $cursorPosition)
   $tokens = $commandAst.CommandElements
   $cmds = @('exec','shell','init','daemon','status','stop','login','logout','doctor','skill','completion','version','help')
-  $flags = @('--serve','--pi','--keep','--wait','--sync','--pull','--max-cu','--out','--force','--idle','--ttl','--port','--json','--dry-run','--reset','--all','--adc','-g','--gpu','-m','-j','-e')
+  $flags = @('--serve','--pi','--keep','--wait','--new','--sync','--pull','--max-cu','--out','--force','--idle','--ttl','--port','--ctx','--runtime','--json','--dry-run','--reset','--all','--adc','-g','--gpu','-n','--workers','-m','-j','-e')
   $pool = if ($tokens.Count -le 2 -and -not $wordToComplete.StartsWith('-')) { $cmds } elseif ($tokens.Count -ge 2 -and $tokens[1].Value -eq 'completion') { @('bash','zsh','powershell') } else { $cmds + $flags }
   $pool | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
 }

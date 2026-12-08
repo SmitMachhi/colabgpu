@@ -22,7 +22,7 @@ import (
 func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("shell", flag.ContinueOnError)
 	vFlags := map[string]bool{"g": true, "gpu": true, "sync": true, "port": true, "runtime": true, "oauth-config": true, "project": true}
-	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
+	gpu := fs.String("g", "auto", "GPU mode or code (auto, rtx6000, H100, A100, L4, T4)")
 	gpuLong := fs.String("gpu", "", "Alias for -g")
 	syncDir := fs.String("sync", "", "Sync local directory to /content/work before opening shell")
 	rport := fs.Int("port", 0, "Forward remote GPU port to PQC HTTPS localhost")

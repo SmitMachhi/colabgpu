@@ -48,6 +48,7 @@ func TestE2EResumeAndDetachProof(t *testing.T) {
 	srvURL = srv.URL
 
 	t.Setenv("APPDATA", cli.appDir)
+	t.Setenv("HOME", cli.appDir)
 	t.Setenv("XDG_CONFIG_HOME", cli.appDir)
 	jPath := colab.DefaultJournalPath()
 	_ = colab.RecordLease(jPath, colab.Lease{RuntimeName: "runtimes/kept", GPU: "T4", Model: "m", Port: 19991, Detached: true})

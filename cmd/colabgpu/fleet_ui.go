@@ -92,6 +92,17 @@ func (s *fleetState) stopSelected() {
 	}
 }
 
+func (s *fleetState) hasRunningWorkers() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, w := range s.view.Workers {
+		if w.State == "running" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *fleetState) stopAllWorkers() {
 	s.mu.Lock()
 	s.view.Stopping = true

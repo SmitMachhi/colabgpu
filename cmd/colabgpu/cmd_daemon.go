@@ -24,7 +24,7 @@ import (
 func cmdDaemon(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
 	vFlags := map[string]bool{"g": true, "gpu": true, "port": true, "idle": true, "oauth-config": true, "project": true}
-	gpu := fs.String("g", "auto", "GPU mode or code (auto, A100, G4, H100, L4, T4)")
+	gpu := fs.String("g", "auto", "GPU mode or code (auto, rtx6000, H100, A100, L4, T4)")
 	gpuLong := fs.String("gpu", "", "Alias for -g")
 	port := fs.Int("port", 18100, "Fixed PQC HTTPS port")
 	idle := fs.Duration("idle", 15*time.Minute, "Idle time before deleting GPU back to 0 CU/hr")
@@ -109,7 +109,7 @@ func wakeLazyRuntime(ctx context.Context, opts upOptions, model string, progress
 			return colab.WakeTarget{}, exitError{code: 4, err: err}
 		}
 	}
-	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: model, Port: opts.port, CreatedAt: time.Now()})
+	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: model, Port: opts.port, PID: os.Getpid(), CreatedAt: time.Now()})
 	rModel, bootCmd := colab.BuildBootCommand(model, hf.ResolveToken(), 0)
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: cfg.HTTPClient, PortConn: portConn, WantModel: rModel, Progress: progress})

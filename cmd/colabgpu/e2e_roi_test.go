@@ -89,6 +89,7 @@ func TestE2ESmartVRAMGPUOrderAndQuantPicker(t *testing.T) {
 func TestE2EHotSwapModelAndLiveCostMeter(t *testing.T) {
 	cli := buildCLI(t)
 	t.Setenv("APPDATA", cli.appDir)
+	t.Setenv("HOME", cli.appDir)
 	t.Setenv("XDG_CONFIG_HOME", cli.appDir)
 
 	var mu sync.Mutex

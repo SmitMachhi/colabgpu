@@ -117,7 +117,10 @@ func formatFleetStatus(wk FleetWorker) string {
 		}
 		return "\x1b[2m" + sanitizeFleetLine(firstNonEmpty(wk.Detail, "dialing Colab..."), 34) + "\x1b[0m"
 	case "done":
-		return fmt.Sprintf("\x1b[32mdone\x1b[0m \x1b[2m· %s · %d pulled\x1b[0m", formatElapsed(wk.Duration), wk.PulledFiles)
+		if wk.PullDst != "" {
+			return fmt.Sprintf("\x1b[32mdone\x1b[0m \x1b[2m· %s · %d pulled\x1b[0m", formatElapsed(wk.Duration), wk.PulledFiles)
+		}
+		return fmt.Sprintf("\x1b[32mdone\x1b[0m \x1b[2m· %s\x1b[0m", formatElapsed(wk.Duration))
 	case "failed":
 		return fmt.Sprintf("\x1b[31mexit %d\x1b[0m \x1b[2m· %s\x1b[0m", wk.ExitCode, sanitizeFleetLine(wk.Detail, 26))
 	case "stopped":
@@ -141,7 +144,7 @@ func writeFleetLogCard(b *bytes.Buffer, fv FleetView) {
 		lines = append(lines, sanitizeFleetLine(l, 68))
 	}
 	if len(lines) == 0 {
-		lines = append(lines, "\x1b[2m"+sanitizeFleetLine(firstNonEmpty(wk.Detail, "waiting for output..."), 64)+"\x1b[0m", "", "")
+		lines = []string{"\x1b[2m" + sanitizeFleetLine(firstNonEmpty(wk.Detail, "waiting for output..."), 64) + "\x1b[0m", "", ""}
 	}
 	writeCardBox(b, title, lines)
 }
@@ -185,13 +188,4 @@ func sanitizeFleetLine(s string, maxW int) string {
 		}
 	}
 	return truncName(strings.TrimSpace(out.String()), maxW)
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
