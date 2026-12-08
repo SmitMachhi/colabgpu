@@ -34,17 +34,30 @@ type LazyConfig struct {
 	OnStatus     func(string)
 }
 
+type lazyPhase int
+
+const (
+	phaseSleeping lazyPhase = iota
+	phaseWarm
+	phaseClosed
+)
+
+type proxyConn struct {
+	ConnectionInfo
+	UseSubpath bool
+}
+
 type lazyState struct {
 	mu         sync.Mutex
 	rootCtx    context.Context
 	cfg        LazyConfig
 	cancelAll  context.CancelFunc
 	baseInfo   ProxyInfo
-	warm       bool
+	phase      lazyPhase
 	inFlight   int
 	target     WakeTarget
 	wakeCancel context.CancelFunc
-	connPtr    atomic.Pointer[ConnectionInfo]
+	connPtr    atomic.Pointer[proxyConn]
 	lastAct    atomic.Int64
 }
 
@@ -94,7 +107,7 @@ func (s *lazyState) buildMux() http.Handler {
 			if cur == nil {
 				return
 			}
-			pURL, err := resolveTargetURL(cur.URL, 8000, s.target.Info.UseSubpathProxy)
+			pURL, err := resolveTargetURL(cur.URL, 8000, cur.UseSubpath)
 			if err != nil {
 				return
 			}
@@ -118,23 +131,25 @@ func (s *lazyState) buildMux() http.Handler {
 }
 
 func (s *lazyState) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	s.mu.Lock()
 	info := s.baseInfo
-	if s.warm {
-		info = s.target.Info
+	if s.mu.TryLock() {
+		if s.phase == phaseWarm {
+			info = s.target.Info
+		}
+		s.mu.Unlock()
 	}
-	s.mu.Unlock()
 	info.APIKey = ""
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(info)
 }
 
 func (s *lazyState) handleStop(w http.ResponseWriter, _ *http.Request) {
-	s.mu.Lock()
-	s.sleepLocked()
-	s.mu.Unlock()
-	w.WriteHeader(http.StatusOK)
 	if s.cancelAll != nil {
 		s.cancelAll()
 	}
+	s.mu.Lock()
+	s.phase = phaseClosed
+	s.sleepLocked()
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
 }

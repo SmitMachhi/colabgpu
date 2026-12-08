@@ -22,7 +22,9 @@ def ensure_llama_server(mount, cache_dir="", gh_base="https://api.github.com"):
         os.makedirs(bin_root, exist_ok=True)
         for idx, a in enumerate(assets, 1):
             tgz = os.path.join(bin_root, a["name"])
-            download_file(a["browser_download_url"], tgz, a["size"], "", "runtime", idx, len(assets), cache_dir)
+            digest = a.get("digest", "")
+            want_sha = digest.split(":", 1)[1] if digest.startswith("sha256:") else ""
+            download_file(a["browser_download_url"], tgz, a["size"], "", "runtime", idx, len(assets), cache_dir, sha256=want_sha)
             emit("runtime", detail=f"Extracting {a['name']}...")
             with tarfile.open(tgz, "r:gz") as tf: tf.extractall(bin_root, **({"filter": "tar"} if hasattr(tarfile, "tar_filter") else {}))
             os.remove(tgz)
@@ -65,14 +67,16 @@ def supports_flag(srv, env, flag):
     return False
 
 def resolve_mmproj(repo, plan_mmproj, hf_token, hf_base):
-    if plan_mmproj:
-        return plan_mmproj
     meta = http_json(f"{hf_base.rstrip('/')}/api/models/{repo}?blobs=true", hf_token)
-    hits = [s["rfilename"] for s in meta.get("siblings", []) if s.get("size", 0) > 0 and "mmproj" in s.get("rfilename", "").lower() and s.get("rfilename", "").lower().endswith(".gguf")]
+    sibs = {s.get("rfilename", ""): int(s.get("size") or 0) for s in meta.get("siblings", [])}
+    if plan_mmproj:
+        return plan_mmproj, sibs.get(plan_mmproj, 0), sibs
+    hits = [fn for fn, sz in sibs.items() if sz > 0 and "mmproj" in fn.lower() and fn.lower().endswith(".gguf")]
     for pref in ("bf16", "f16", "q8_0"):
         for h in sorted(hits):
-            if pref in h.lower(): return h
-    return sorted(hits)[0] if hits else ""
+            if pref in h.lower(): return h, sibs[h], sibs
+    pick = sorted(hits)[0] if hits else ""
+    return pick, sibs.get(pick, 0), sibs
 
 def start_llama_server(srv, pid_file, model_path, model_id, ctx_len, port, parallel, total_size, vram_bytes, env, fixed=False, mmproj_path=""):
     emit("load", detail="Loading model weights into GPU...")
@@ -98,30 +102,36 @@ def start_llama_server(srv, pid_file, model_path, model_id, ctx_len, port, paral
         rc = proc.wait()
         txt = "\n".join(tail).lower()
         bad_file = rc != 0 and (time.monotonic() - t0) < 15 and "unknown model architecture" not in txt and "out of memory" not in txt and "alloc" not in txt and ("key not found in model" in txt or "failed to load model" in txt)
-        if rc == 0 or bad_file or (time.monotonic() - t0) >= 90:
+        if rc <= 0 or bad_file or (time.monotonic() - t0) >= 90:
             break
     return rc, tail, bad_file
 
 def boot(plan_json):
+    kill_old_boot()
     plan = json.loads(plan_json)
-    repo_arg, ctx_len, port = plan["repo"].strip(), int(plan.get("ctx") or 131072), int(plan.get("port") or 8000)
-    fixed, parallel = bool(plan.get("fixed_ctx")), int(plan.get("parallel") or 1)
+    repo_arg, parallel, port = plan["repo"].strip(), max(1, int(plan.get("parallel") or 1)), int(plan.get("port") or 8000)
+    fixed, ctx_len = bool(plan.get("fixed_ctx")), int(plan.get("ctx") or 131072) * max(1, int(plan.get("parallel") or 1))
     hf_base, gh_base = plan.get("hf_base_url") or "https://huggingface.co", plan.get("gh_base_url") or "https://api.github.com"
     repo, quant = (repo_arg.split(":", 1) + [""])[:2]
     hf_token, cache_dir = os.environ.get("HF_TOKEN", "").strip(), detect_cache_root()
     stop_existing_server(port, PID_FILE, "llama-server")
     vram_bytes, mem_avail, mount, free_disk = detect_hardware()
-    cands = pick_gguf_candidates(repo, quant, vram_bytes, mem_avail, free_disk, hf_token, hf_base)
+    models_dir = pathlib.Path(mount, "colabgpu_models")
+    if models_dir.is_dir():
+        free_disk += sum(f.stat().st_size for f in models_dir.rglob("*.gguf") if f.is_file())
+    mm_fn, mm_sz, sibs = resolve_mmproj(repo, plan.get("mmproj") or "", hf_token, hf_base)
+    pfiles = [fn for fn in (plan.get("files") or []) if fn in sibs and sibs[fn] > 0]
+    cands = [([(fn, sibs[fn]) for fn in pfiles], sum(sibs[fn] for fn in pfiles))] if pfiles else pick_gguf_candidates(repo, quant, vram_bytes, mem_avail, free_disk, hf_token, hf_base)
     mem_lim = max(0, vram_bytes + mem_avail - 2_000_000_000) if mem_avail > 0 else 0
     fit_cands = [(fs, sz) for fs, sz in cands if sz <= free_disk - 2_000_000_000 and (mem_lim <= 0 or sz <= mem_lim)]
     if not fit_cands:
         fatal(f"GGUF size ({cands[0][1]/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {mem_lim/1e9:.1f} GB usable mem)")
     srv, libs = ensure_llama_server(mount, cache_dir, gh_base)
     env = {**os.environ, **({"LD_LIBRARY_PATH": ":".join(libs) + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")} if libs else {})}
-    mm_fn, mm_path = resolve_mmproj(repo, plan.get("mmproj") or "", hf_token, hf_base), ""
+    mm_path = ""
     if mm_fn:
         mm_path = os.path.join(mount, "colabgpu_models", mm_fn)
-        download_file(f"{hf_base.rstrip('/')}/{repo}/resolve/main/" + urllib.parse.quote(mm_fn, safe="/"), mm_path, 0, hf_token, "download", 1, 1, cache_dir)
+        download_file(f"{hf_base.rstrip('/')}/{repo}/resolve/main/" + urllib.parse.quote(mm_fn, safe="/"), mm_path, mm_sz, hf_token, "download", 1, 1, cache_dir)
     for cidx, (files, total_size) in enumerate(fit_cands):
         more = not quant and cidx + 1 < len(fit_cands)
         emit("select", file=files[0][0], total=total_size, of=len(files))

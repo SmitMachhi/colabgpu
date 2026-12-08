@@ -104,11 +104,14 @@ func StopLocalProxy(ctx context.Context, dir string, port int) bool {
 		req.Header.Set("Authorization", "Bearer "+sess.APIKey)
 	}
 	stopped := false
-	if resp, err := c.Do(req); err == nil {
+	resp, doErr := c.Do(req)
+	if doErr == nil {
 		stopped = resp.StatusCode >= 200 && resp.StatusCode < 300
 		resp.Body.Close()
 	}
-	removeSession(dir)
+	if stopped || doErr != nil {
+		removeSession(dir)
+	}
 	return stopped
 }
 

@@ -15,7 +15,10 @@ def http_json(url, token=""):
         with urllib.request.urlopen(urllib.request.Request(url, headers=hdrs), timeout=30) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        fatal(f"HTTP {e.code} for {url}" + (" (gated repo — set HF_TOKEN)" if e.code in (401, 403) else ""))
+        hint = " (gated repo — set HF_TOKEN)" if e.code in (401, 403) and (token or "huggingface.co" in url) else ""
+        fatal(f"HTTP {e.code} for {url}{hint}")
+    except urllib.error.URLError as e:
+        fatal(f"network error for {url}: {e.reason}")
 
 def detect_cache_root():
     env = os.environ.get("COLABGPU_CACHE_DIR", "").strip()
@@ -61,7 +64,7 @@ def parallel_range_fetch(url, dest, total, hdrs, stage, idx, of, start=0):
 
 def resume_or_stream_fetch(url, part, expected_bytes, hdrs):
     start = os.path.getsize(part) if os.path.isfile(part) else 0
-    if expected_bytes > 0 and start > expected_bytes:
+    if expected_bytes > 0 and start >= expected_bytes:
         start = 0
     req_hdrs = {**hdrs, **({"Range": f"bytes={start}-"} if start > 0 else {})}
     try:
@@ -114,6 +117,15 @@ def detect_hardware():
     free_disk = shutil.disk_usage(best_mount).free
     emit("hardware", gpu=gpu_name, vram_gb=round(vram_bytes/1e9, 1), ram_gb=round(mem_avail/1e9, 1), disk_gb=round(free_disk/1e9, 1))
     return vram_bytes, mem_avail, best_mount, free_disk
+
+def kill_old_boot():
+    boot_pid = "/tmp/colabgpu_boot.pid"
+    with contextlib.suppress(OSError, ValueError):
+        old = int(pathlib.Path(boot_pid).read_text().strip())
+        if old != os.getpid():
+            os.kill(old, signal.SIGTERM); time.sleep(0.3)
+    with contextlib.suppress(OSError):
+        pathlib.Path(boot_pid).write_text(str(os.getpid()))
 
 def stop_existing_server(port, pid_file, bin_name="llama-server"):
     killed = subprocess.call(["pkill", "-f", f"{bin_name}.*--port {port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0 if shutil.which("pkill") else False

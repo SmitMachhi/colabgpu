@@ -14,17 +14,19 @@ import (
 
 func (s *lazyState) handleProxy(rp *httputil.ReverseProxy, w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/models") {
-		s.mu.Lock()
-		warm := s.warm
-		s.mu.Unlock()
-		if !warm {
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"object": "list",
-				"data":   []map[string]string{{"id": s.baseInfo.Model, "object": "model"}},
-			})
-			return
+		modelID := s.baseInfo.Model
+		if s.mu.TryLock() {
+			if s.phase == phaseWarm && s.target.Info.Model != "" {
+				modelID = s.target.Info.Model
+			}
+			s.mu.Unlock()
 		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"object": "list",
+			"data":   []map[string]string{{"id": modelID, "object": "model"}},
+		})
+		return
 	}
 	reqModel := peekModelFromBody(r)
 	if err := s.acquireWarm(r.Context(), reqModel); err != nil {
@@ -38,10 +40,16 @@ func (s *lazyState) handleProxy(rp *httputil.ReverseProxy, w http.ResponseWriter
 func (s *lazyState) acquireWarm(ctx context.Context, wantModel string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.phase == phaseClosed || s.rootCtx.Err() != nil {
+		return context.Canceled
+	}
 	if wantModel == "" {
 		wantModel = s.baseInfo.Model
+		if s.phase == phaseWarm && s.target.Info.Model != "" {
+			wantModel = s.target.Info.Model
+		}
 	}
-	if s.warm && strings.EqualFold(s.target.Info.Model, wantModel) {
+	if s.phase == phaseWarm && strings.EqualFold(s.target.Info.Model, wantModel) {
 		s.inFlight++
 		s.lastAct.Store(time.Now().UnixNano())
 		return nil
@@ -49,18 +57,33 @@ func (s *lazyState) acquireWarm(ctx context.Context, wantModel string) error {
 	if s.cfg.OnStatus != nil {
 		s.cfg.OnStatus("waking GPU for " + wantModel)
 	}
-	wt, err := s.cfg.Wake(ctx, wantModel)
+	wctx, stop := context.WithCancel(ctx)
+	defer stop()
+	stopRoot := context.AfterFunc(s.rootCtx, stop)
+	defer stopRoot()
+	wt, err := s.cfg.Wake(wctx, wantModel)
 	if err != nil {
 		return err
 	}
+	if s.phase == phaseClosed || s.rootCtx.Err() != nil {
+		if s.cfg.Sleep != nil {
+			s.cfg.Sleep(wt)
+		}
+		return context.Canceled
+	}
+	return s.commitWakeLocked(wt)
+}
+
+func (s *lazyState) commitWakeLocked(wt WakeTarget) error {
 	if s.wakeCancel != nil {
 		s.wakeCancel()
 	}
 	wt.Info.LocalURL, wt.Info.BaseURL = s.baseInfo.LocalURL, s.baseInfo.BaseURL
 	wt.Info.APIKey, wt.Info.CACertPath, wt.Info.PQCGroup = s.baseInfo.APIKey, s.baseInfo.CACertPath, s.baseInfo.PQCGroup
-	s.target, s.warm = wt, true
+	s.target, s.phase = wt, phaseWarm
 	s.inFlight++
-	s.connPtr.Store(&wt.Conn)
+	pc := proxyConn{ConnectionInfo: wt.Conn, UseSubpath: wt.Info.UseSubpathProxy}
+	s.connPtr.Store(&pc)
 	wCtx, wCancel := context.WithCancel(s.rootCtx)
 	s.wakeCancel = wCancel
 	go refreshLoop(wCtx, wt.Client, wt.Info.RuntimeName, 8000, wt.Info.UseSubpathProxy, &s.connPtr)
@@ -79,7 +102,11 @@ func (s *lazyState) releaseWarm() {
 }
 
 func (s *lazyState) sleepLocked() {
-	if !s.warm {
+	wasWarm := s.phase == phaseWarm
+	if s.phase != phaseClosed {
+		s.phase = phaseSleeping
+	}
+	if !wasWarm {
 		return
 	}
 	if s.wakeCancel != nil {
@@ -89,9 +116,11 @@ func (s *lazyState) sleepLocked() {
 	if s.cfg.Sleep != nil {
 		s.cfg.Sleep(s.target)
 	}
-	s.warm, s.target = false, WakeTarget{}
+	s.target = WakeTarget{}
 	s.connPtr.Store(nil)
-	saveSession(s.cfg.StateDir, s.baseInfo)
+	if s.phase != phaseClosed {
+		saveSession(s.cfg.StateDir, s.baseInfo)
+	}
 	if s.cfg.OnStatus != nil {
 		s.cfg.OnStatus("idle sleep — GPU freed (0 CU/hr)")
 	}
@@ -108,6 +137,7 @@ func (s *lazyState) reapLoop(ctx context.Context, srv *http.Server) {
 		select {
 		case <-ctx.Done():
 			s.mu.Lock()
+			s.phase = phaseClosed
 			s.sleepLocked()
 			s.mu.Unlock()
 			removeSession(s.cfg.StateDir)
@@ -120,7 +150,7 @@ func (s *lazyState) reapLoop(ctx context.Context, srv *http.Server) {
 				continue
 			}
 			s.mu.Lock()
-			if s.warm && s.inFlight == 0 && time.Since(time.Unix(0, s.lastAct.Load())) >= s.cfg.Idle {
+			if s.phase == phaseWarm && s.inFlight == 0 && time.Since(time.Unix(0, s.lastAct.Load())) >= s.cfg.Idle {
 				s.sleepLocked()
 			}
 			s.mu.Unlock()
@@ -146,25 +176,17 @@ func peekModelFromBody(r *http.Request) string {
 
 func extractModelKey(head []byte) string {
 	dec := json.NewDecoder(bytes.NewReader(head))
-	tok, err := dec.Token()
-	if err != nil || tok != json.Delim('{') {
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return ""
 	}
 	for dec.More() {
 		kTok, err := dec.Token()
-		if err != nil {
-			return ""
-		}
-		key, ok := kTok.(string)
-		if !ok {
-			return ""
-		}
 		var val any
-		if dec.Decode(&val) != nil {
+		if err != nil || dec.Decode(&val) != nil {
 			return ""
 		}
-		if key == "model" {
-			if s, ok := val.(string); ok && strings.Contains(s, "/") {
+		if key, _ := kTok.(string); key == "model" {
+			if s, _ := val.(string); strings.Contains(s, "/") {
 				return strings.TrimSpace(s)
 			}
 			return ""

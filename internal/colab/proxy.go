@@ -42,8 +42,9 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	info.APIKey, info.CACertPath, info.PQCGroup = apiKey, caPath, "X25519MLKEM768 (PQC)"
 	saveSession(stateDir, info)
 
-	var connPtr atomic.Pointer[ConnectionInfo]
-	connPtr.Store(&rt.ConnectionInfo)
+	var connPtr atomic.Pointer[proxyConn]
+	pc := proxyConn{ConnectionInfo: rt.ConnectionInfo, UseSubpath: info.UseSubpathProxy}
+	connPtr.Store(&pc)
 	var lastAct, inFlight atomic.Int64
 	lastAct.Store(time.Now().UnixNano())
 
@@ -69,13 +70,15 @@ func secureMiddleware(apiKey string, next http.Handler) http.Handler {
 	})
 }
 
-func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct, inFlight *atomic.Int64, info ProxyInfo, cancelAll context.CancelFunc) http.Handler {
-	rp := &httputil.ReverseProxy{
-		Transport:     envTransport(),
-		FlushInterval: -1,
+func newProxyHandler(connPtr *atomic.Pointer[proxyConn], remotePort int) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
+		Transport: envTransport(), FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			cur := connPtr.Load()
-			pURL, err := resolveTargetURL(cur.URL, info.RemotePort, info.UseSubpathProxy)
+			if cur == nil {
+				return
+			}
+			pURL, err := resolveTargetURL(cur.URL, remotePort, cur.UseSubpath)
 			if err != nil {
 				return
 			}
@@ -91,6 +94,10 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct, inFlight *a
 			}
 		},
 	}
+}
+
+func buildProxyMux(connPtr *atomic.Pointer[proxyConn], lastAct, inFlight *atomic.Int64, info ProxyInfo, cancelAll context.CancelFunc) http.Handler {
+	rp := newProxyHandler(connPtr, info.RemotePort)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/_colabgpu/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -105,7 +112,11 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct, inFlight *a
 		}
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		inFlight.Add(1)
+		if inFlight.Add(1) <= 0 {
+			inFlight.Add(-1)
+			http.Error(w, "shutting down", http.StatusServiceUnavailable)
+			return
+		}
 		lastAct.Store(time.Now().UnixNano())
 		defer func() {
 			lastAct.Store(time.Now().UnixNano())
@@ -116,7 +127,7 @@ func buildProxyMux(connPtr *atomic.Pointer[ConnectionInfo], lastAct, inFlight *a
 	return mux
 }
 
-func refreshLoop(ctx context.Context, client *Client, rtName string, rport int, subpath bool, ptr *atomic.Pointer[ConnectionInfo]) {
+func refreshLoop(ctx context.Context, client *Client, rtName string, rport int, subpath bool, ptr *atomic.Pointer[proxyConn]) {
 	if client == nil || rtName == "" {
 		return
 	}
@@ -124,22 +135,25 @@ func refreshLoop(ctx context.Context, client *Client, rtName string, rport int, 
 		rport = 8000
 	}
 	for {
-		wait := refreshDelay(ptr.Load().ExpireTime)
+		old := ptr.Load()
+		if old == nil {
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(refreshDelay(old.ExpireTime)):
 		}
-		cur := *ptr.Load()
 		if !subpath {
-			if pc, err := client.FetchPortProxyToken(ctx, Runtime{Name: rtName, ConnectionInfo: cur}, rport); err == nil && pc.Token != "" {
-				ptr.Store(&pc)
+			if pc, err := client.FetchPortProxyToken(ctx, Runtime{Name: rtName, ConnectionInfo: old.ConnectionInfo}, rport); err == nil && pc.Token != "" {
+				next := proxyConn{ConnectionInfo: pc, UseSubpath: old.UseSubpath}
+				ptr.CompareAndSwap(old, &next)
 				continue
 			}
 		}
 		if rt, err := client.getRuntime(ctx, rtName); err == nil && rt.ConnectionInfo.Token != "" {
-			ci := rt.ConnectionInfo
-			ptr.Store(&ci)
+			next := proxyConn{ConnectionInfo: rt.ConnectionInfo, UseSubpath: old.UseSubpath}
+			ptr.CompareAndSwap(old, &next)
 		}
 	}
 }
@@ -149,6 +163,7 @@ func refreshDelay(expireRFC3339 string) time.Duration {
 		if d := time.Until(t) - 5*time.Minute; d > time.Minute {
 			return d
 		}
+		return time.Minute
 	}
 	return 45 * time.Minute
 }
@@ -170,7 +185,7 @@ func watchDeadlines(ctx context.Context, srv *http.Server, stateDir string, last
 				cancelAll()
 			}
 			last := time.Unix(0, lastAct.Load())
-			if idle > 0 && inFlight.Load() == 0 && time.Since(last) >= idle && cancelAll != nil {
+			if idle > 0 && time.Since(last) >= idle && inFlight.CompareAndSwap(0, -1<<40) && cancelAll != nil {
 				cancelAll()
 			}
 		}

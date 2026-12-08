@@ -49,7 +49,7 @@ type LaunchPlan struct {
 // EngineForFile maps a model artifact filename to its execution engine by extension.
 func EngineForFile(name string) (EngineKind, bool) {
 	low := strings.ToLower(strings.TrimSpace(name))
-	if strings.HasSuffix(low, ".ninfer") || strings.Contains(low, ".ninfer.") {
+	if strings.HasSuffix(low, ".ninfer") || strings.Contains(low, ".ninfer.") || strings.Contains(low, ".ninfer-") {
 		return EngineNinfer, true
 	}
 	if strings.HasSuffix(low, ".gguf") {

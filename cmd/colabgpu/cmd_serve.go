@@ -18,6 +18,8 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
+	"net/http"
+	"strings"
 )
 
 func runServe(ctx context.Context, opts upOptions, out io.Writer) error {
@@ -103,11 +105,30 @@ func printPiNotes(w io.Writer, info colab.ProxyInfo, piPath string) {
 	}
 }
 
+func resolveAndValidateBoot(ctx context.Context, client *http.Client, opts *upOptions, gpuOverride string, eligible []string) (catalog.ModelFit, error) {
+	fit, art, targetGPU, err := hf.ResolveArtifact(ctx, client, hf.DefaultAPIURL, opts.model, opts.gpuMode, eligible, nil)
+	if err != nil {
+		return catalog.ModelFit{}, err
+	}
+	if fit.Model.Gated && strings.TrimSpace(hf.ResolveToken()) == "" {
+		return catalog.ModelFit{}, fmt.Errorf("%s is gated on Hugging Face: set HF_TOKEN", fit.Model.ID)
+	}
+	opts.artifact = &art
+	if gpuOverride != "" {
+		targetGPU = gpuOverride
+	}
+	if _, _, _, err := buildBootForOptions(*opts, targetGPU); err != nil {
+		return catalog.ModelFit{}, err
+	}
+	return fit, nil
+}
+
 func buildBootForOptions(opts upOptions, gpu string) (string, string, colab.LaunchPlan, error) {
 	tok := hf.ResolveToken()
+	normRepo := hf.NormalizeRepoInput(opts.model)
 	if opts.artifact != nil && len(opts.artifact.Files) > 0 {
 		art := colab.Artifact{
-			Repo: opts.model, Files: opts.artifact.Files, MMProj: opts.artifact.MMProj,
+			Repo: normRepo, Files: opts.artifact.Files, MMProj: opts.artifact.MMProj,
 			Bytes: opts.artifact.Bytes, Vision: opts.artifact.Vision, Spec: opts.artifact.Spec, DraftToks: opts.artifact.DraftToks,
 		}
 		plan, err := colab.NewLaunchPlan(art, gpu, opts.ctxLen)
@@ -117,6 +138,6 @@ func buildBootForOptions(opts upOptions, gpu string) (string, string, colab.Laun
 		rm, cmd, err := colab.BuildPlanCommand(plan, tok)
 		return rm, cmd, plan, err
 	}
-	rm, cmd := colab.BuildBootCommand(opts.model, tok, opts.ctxLen)
+	rm, cmd := colab.BuildBootCommand(normRepo, tok, opts.ctxLen)
 	return rm, cmd, colab.LaunchPlan{Engine: colab.EngineLlama, Parallel: 1}, nil
 }

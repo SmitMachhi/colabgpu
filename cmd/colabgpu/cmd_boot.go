@@ -61,11 +61,14 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if strings.TrimSpace(opts.model) == "" {
 		return runtimeHandles{}, errors.New("model repo required")
 	}
+	if opts.ctxLen != 0 && (opts.ctxLen < 8192 || opts.ctxLen > 524288) {
+		return runtimeHandles{}, fmt.Errorf("context %d out of bounds [8192, 524288]", opts.ctxLen)
+	}
 	if rt, ready, found := findReusableRuntime(ctx, cl, st.ActiveRuntimes, opts.model, opts.gpuMode, opts.runtimeName); found {
 		if ready {
 			return attachLiveRuntime(ctx, cancelAll, cl, rt, opts, progress)
 		}
-		if _, err := preflightModel(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, hf.ResolveToken()); err != nil {
+		if _, err := resolveAndValidateBoot(ctx, cfg.HTTPClient, &opts, rt.RuntimeSpec.Accelerator, st.EligibleGPUs); err != nil {
 			return runtimeHandles{}, err
 		}
 		return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape, cfg.HTTPClient, progress, true)
@@ -73,14 +76,10 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 	if opts.OnStage != nil {
 		opts.OnStage(0, "Checking Hugging Face model...")
 	}
-	fit, art, _, err := hf.ResolveArtifact(ctx, cfg.HTTPClient, hf.DefaultAPIURL, opts.model, opts.gpuMode, st.EligibleGPUs, nil)
+	fit, err := resolveAndValidateBoot(ctx, cfg.HTTPClient, &opts, "", st.EligibleGPUs)
 	if err != nil {
 		return runtimeHandles{}, err
 	}
-	if fit.Model.Gated && strings.TrimSpace(hf.ResolveToken()) == "" {
-		return runtimeHandles{}, fmt.Errorf("%s is gated on Hugging Face: set HF_TOKEN", fit.Model.ID)
-	}
-	opts.artifact = &art
 	wait := opts.wait || isAutoGPU(opts.gpuMode)
 	rt, pickedGPU, pickedShape, err := provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, wait, 0, healthPath(), progress, opts.OnStage, opts.OnProvision)
 	if err != nil {
@@ -93,6 +92,7 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{RuntimeName: rt.Name, GPU: gpu, Model: opts.model, Port: opts.port, PID: os.Getpid(), CreatedAt: time.Now()})
 	rModel, bootCmd, plan, err := buildBootForOptions(opts, gpu)
 	if err != nil {
+		cleanupFailedRuntime(cl, rt.Name, reused)
 		return runtimeHandles{}, err
 	}
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
@@ -102,12 +102,7 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	fmt.Fprintf(progress, "  Deploying %s (%s) on %s (%s)...\n", opts.model, plan.Engine, catalog.ChipDisplayName(gpu), shape)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: httpClient, PortConn: portConn, WantModel: rModel, Progress: progress, OnEvent: opts.OnEvent})
 	if err != nil {
-		if !reused {
-			cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
-			_ = cl.DeleteRuntime(cctx, rt.Name)
-			c()
-			_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
-		}
+		cleanupFailedRuntime(cl, rt.Name, reused)
 		return runtimeHandles{}, err
 	}
 	if !subpath && portConn.URL != "" {
@@ -123,9 +118,20 @@ func finalizeManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, c
 	}
 	info, err = colab.StartProxy(ctx, cl, rt, info, auth.DefaultDir(), opts.port, opts.idle, opts.ttl, cancelAll)
 	if err != nil {
+		cleanupFailedRuntime(cl, rt.Name, reused)
 		return runtimeHandles{}, err
 	}
 	return makeRuntimeHandles(cl, cancelAll, info, reused), nil
+}
+
+func cleanupFailedRuntime(cl *colab.Client, rtName string, reused bool) {
+	if reused {
+		return
+	}
+	cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
+	_ = cl.DeleteRuntime(cctx, rtName)
+	c()
+	_ = colab.RemoveLease(colab.DefaultJournalPath(), rtName)
 }
 
 type gpuAttempt struct{ gpu, shape string }

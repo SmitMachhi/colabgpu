@@ -3,40 +3,52 @@ EXTENDS Integers, FiniteSets
 
 CONSTANTS MaxRuntimes, SkipCancelDelete, LocalOnlyReconcile
 
-VARIABLES phase, serverRuntimes, localLeases, unrecorded
+VARIABLES phase, pendingAssign, serverRuntimes, localLeases, unrecorded
 
-vars == <<phase, serverRuntimes, localLeases, unrecorded>>
+vars == <<phase, pendingAssign, serverRuntimes, localLeases, unrecorded>>
 RuntimeIds == 1..MaxRuntimes
 
 TypeOK ==
-    /\ phase \in {"idle", "assigning", "running", "agent", "stopping", "crashed", "reconciled", "done"}
+    /\ phase \in {"idle", "assigning", "running", "agent", "sleeping", "stopping", "crashed", "reconciled", "done"}
+    /\ pendingAssign \in BOOLEAN
     /\ serverRuntimes \subseteq RuntimeIds
     /\ localLeases \subseteq RuntimeIds
     /\ unrecorded \subseteq RuntimeIds
 
 Init ==
     /\ phase = "idle"
+    /\ pendingAssign = FALSE
     /\ serverRuntimes = {}
     /\ localLeases = {}
     /\ unrecorded = {}
 
 StartAssign ==
-    /\ phase \in {"idle", "reconciled"}
+    /\ phase \in {"idle", "sleeping", "reconciled"}
+    /\ ~pendingAssign
     /\ Cardinality(serverRuntimes) < MaxRuntimes
     /\ phase' = "assigning"
+    /\ pendingAssign' = TRUE
     /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
 
 AssignSucceed ==
-    /\ phase = "assigning"
+    /\ pendingAssign
     /\ \E r \in RuntimeIds \ serverRuntimes :
         /\ serverRuntimes' = serverRuntimes \cup {r}
         /\ unrecorded' = unrecorded \cup {r}
-        /\ phase' = "running"
+        /\ pendingAssign' = FALSE
+        /\ phase' = IF phase = "stopping" THEN "stopping" ELSE "running"
         /\ UNCHANGED localLeases
 
 AssignRetryBusy ==
     /\ phase = "assigning"
+    /\ pendingAssign
     /\ UNCHANGED vars
+
+AssignFailStop ==
+    /\ pendingAssign
+    /\ pendingAssign' = FALSE
+    /\ phase' = "stopping"
+    /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
 
 RecordLease ==
     /\ phase = "running"
@@ -44,24 +56,40 @@ RecordLease ==
     /\ \E r \in unrecorded :
         /\ localLeases' = localLeases \cup {r}
         /\ unrecorded' = unrecorded \ {r}
-        /\ UNCHANGED <<phase, serverRuntimes>>
+        /\ UNCHANGED <<phase, pendingAssign, serverRuntimes>>
 
 LaunchAgent ==
     /\ phase = "running"
     /\ unrecorded = {}
     /\ serverRuntimes /= {}
     /\ phase' = "agent"
-    /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
+    /\ UNCHANGED <<pendingAssign, serverRuntimes, localLeases, unrecorded>>
+
+IdleSleep ==
+    /\ phase \in {"running", "agent"}
+    /\ unrecorded = {}
+    /\ serverRuntimes = {}
+    /\ phase' = "sleeping"
+    /\ UNCHANGED <<pendingAssign, serverRuntimes, localLeases, unrecorded>>
+
+SleepDeleteRuntime ==
+    /\ phase \in {"running", "agent"}
+    /\ serverRuntimes /= {}
+    /\ \E r \in serverRuntimes :
+        /\ serverRuntimes' = serverRuntimes \ {r}
+        /\ localLeases' = localLeases \ {r}
+        /\ unrecorded' = unrecorded \ {r}
+        /\ UNCHANGED <<phase, pendingAssign>>
 
 ExitAgentOrError ==
-    /\ phase \in {"running", "agent"}
+    /\ phase \in {"running", "agent", "sleeping"}
     /\ phase' = "stopping"
-    /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
+    /\ UNCHANGED <<pendingAssign, serverRuntimes, localLeases, unrecorded>>
 
 CancelAssigning ==
     /\ phase = "assigning"
     /\ phase' = "stopping"
-    /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
+    /\ UNCHANGED <<pendingAssign, serverRuntimes, localLeases, unrecorded>>
 
 StopDeleteOne ==
     /\ phase = "stopping"
@@ -71,17 +99,19 @@ StopDeleteOne ==
         /\ serverRuntimes' = serverRuntimes \ {r}
         /\ localLeases' = localLeases \ {r}
         /\ unrecorded' = unrecorded \ {r}
-        /\ UNCHANGED phase
+        /\ UNCHANGED <<phase, pendingAssign>>
 
 StopFinish ==
     /\ phase = "stopping"
+    /\ ~pendingAssign
     /\ (SkipCancelDelete \/ serverRuntimes = {})
     /\ phase' = "done"
-    /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
+    /\ UNCHANGED <<pendingAssign, serverRuntimes, localLeases, unrecorded>>
 
 HardKill ==
-    /\ phase \in {"assigning", "running", "agent", "stopping"}
+    /\ phase \in {"assigning", "running", "agent", "sleeping", "stopping"}
     /\ phase' = "crashed"
+    /\ pendingAssign' = FALSE
     /\ UNCHANGED <<serverRuntimes, localLeases, unrecorded>>
 
 NextStartReconcile ==
@@ -94,13 +124,17 @@ NextStartReconcile ==
        ELSE /\ serverRuntimes' = {}
             /\ localLeases' = {}
             /\ unrecorded' = {}
+    /\ UNCHANGED pendingAssign
 
 Next ==
     \/ StartAssign
     \/ AssignSucceed
     \/ AssignRetryBusy
+    \/ AssignFailStop
     \/ RecordLease
     \/ LaunchAgent
+    \/ IdleSleep
+    \/ SleepDeleteRuntime
     \/ ExitAgentOrError
     \/ CancelAssigning
     \/ StopDeleteOne
