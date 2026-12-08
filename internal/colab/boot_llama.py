@@ -58,9 +58,9 @@ def is_runnable_gguf(path):
     with open(path, "rb") as f: head = f.read(8192)
     return head[:4] == b"GGUF" and not any(t in head for t in (b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00adapter", b"general.type\x08\x00\x00\x00\x07\x00\x00\x00\x00\x00\x00\x00imatrix"))
 
-def start_llama_server(srv, pid_file, model_path, repo, ctx_len, port, total_size, vram_bytes, env, fixed=False):
+def start_llama_server(srv, pid_file, model_path, model_id, ctx_len, port, parallel, total_size, vram_bytes, env, fixed=False):
     emit("load", detail="Loading model weights into GPU...")
-    base = [srv, "-m", model_path, "--alias", repo, "--host", "127.0.0.1", "--port", str(port), "--jinja", "-np", "1"]
+    base = [srv, "-m", model_path, "--alias", model_id, "--host", "127.0.0.1", "--port", str(port), "--jinja", "-np", str(max(1, parallel))]
     kv = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
     profiles = (lambda ps: [ps[1]] if fixed else ps)([["-ngl", "999", "-c", "0"] + kv, ["-ngl", "999", "-c", str(ctx_len)] + kv, ["-ngl", "999", "-c", "65536"] + kv, ["-ngl", "999", "-c", "32768"] + kv, ["-ngl", "999", "-c", "8192"]] if vram_bytes > 0 and total_size <= vram_bytes * 0.85 else [["-ngl", "999", "--cpu-moe", "-c", "0"] + kv, ["-ngl", "999", "--cpu-moe", "-c", str(ctx_len)] + kv, ["-ngl", "999", "--cpu-moe", "-c", "65536"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "32768"] + kv, ["-ngl", "999", "--cpu-moe", "-c", "8192"], ["-ngl", "32", "-c", "8192"], ["-ngl", "0", "-c", "4096"]])
     rc, tail, bad_file = 1, collections.deque(maxlen=40), False
@@ -80,30 +80,32 @@ def start_llama_server(srv, pid_file, model_path, repo, ctx_len, port, total_siz
             break
     return rc, tail, bad_file
 
-def main():
-    repo_arg, ctx_len, port, fixed = sys.argv[1].strip().strip("'\""), int(sys.argv[2]), int(sys.argv[3]), len(sys.argv) > 4 and sys.argv[4] == "fixed"
+def boot(plan_json):
+    plan = json.loads(plan_json)
+    repo_arg, ctx_len, port = plan["repo"].strip(), int(plan.get("ctx") or 131072), int(plan.get("port") or 8000)
+    fixed, parallel = bool(plan.get("fixed_ctx")), int(plan.get("parallel") or 1)
+    hf_base, gh_base = plan.get("hf_base_url") or "https://huggingface.co", plan.get("gh_base_url") or "https://api.github.com"
     repo, quant = (repo_arg.split(":", 1) + [""])[:2]
     hf_token, cache_dir = os.environ.get("HF_TOKEN", "").strip(), detect_cache_root()
     stop_existing_server(port, PID_FILE, "llama-server")
     vram_bytes, mem_avail, mount, free_disk = detect_hardware()
-    cands = pick_gguf_candidates(repo, quant, vram_bytes, mem_avail, free_disk, hf_token)
+    cands = pick_gguf_candidates(repo, quant, vram_bytes, mem_avail, free_disk, hf_token, hf_base)
     mem_lim = max(0, vram_bytes + mem_avail - 2_000_000_000) if mem_avail > 0 else 0
     fit_cands = [(fs, sz) for fs, sz in cands if sz <= free_disk - 2_000_000_000 and (mem_lim <= 0 or sz <= mem_lim)]
     if not fit_cands:
         fatal(f"GGUF size ({cands[0][1]/1e9:.1f} GB) exceeds VM limits ({free_disk/1e9:.1f} GB disk, {mem_lim/1e9:.1f} GB usable mem)")
-    srv, libs = ensure_llama_server(mount, cache_dir)
+    srv, libs = ensure_llama_server(mount, cache_dir, gh_base)
     env = {**os.environ, **({"LD_LIBRARY_PATH": ":".join(libs) + (":" + os.environ["LD_LIBRARY_PATH"] if os.environ.get("LD_LIBRARY_PATH") else "")} if libs else {})}
     for cidx, (files, total_size) in enumerate(fit_cands):
         more = not quant and cidx + 1 < len(fit_cands)
         emit("select", file=files[0][0], total=total_size, of=len(files))
         local_files = [os.path.join(mount, "colabgpu_models", fn) for fn, _ in files]
         for idx, ((fn, sz), dest) in enumerate(zip(files, local_files), 1):
-            download_file(f"https://huggingface.co/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, sz, hf_token, "download", idx, len(files), cache_dir)
+            download_file(f"{hf_base.rstrip('/')}/{repo}/resolve/main/" + urllib.parse.quote(fn, safe="/"), dest, sz, hf_token, "download", idx, len(files), cache_dir)
         if not is_runnable_gguf(local_files[0]):
             if more: emit("load", detail=f"Self-healing: skipping non-model GGUF {os.path.basename(local_files[0])}, trying next..."); continue
             fatal(f"{os.path.basename(local_files[0])} is not a runnable LLM GGUF")
-        rc, tail, bad_file = start_llama_server(srv, PID_FILE, local_files[0], repo, ctx_len, port, total_size, vram_bytes, env, fixed)
+        rc, tail, bad_file = start_llama_server(srv, PID_FILE, local_files[0], repo_arg, ctx_len, port, parallel, total_size, vram_bytes, env, fixed)
         if rc == 0: return
         if bad_file and more: emit("load", detail=f"Self-healing: {os.path.basename(local_files[0])} failed to load, trying next quant..."); continue
         fatal("llama-server exited " + str(rc) + "\n" + "\n".join(tail), rc)
-main()

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -127,12 +128,23 @@ func TestE2EPerformancePreviewAutoAndExplicit(t *testing.T) {
 	if act, _ := tui.ConfirmModelPreview(strings.NewReader("\x1b"), &sink, sum, est, 0); act != tui.PreviewEditModel {
 		t.Fatalf("Confirm Esc = %v, want PreviewEditModel", act)
 	}
-	if _, fixedCmd := colab.BuildBootCommand("org/m", "", 32768); !strings.Contains(fixedCmd, " 32768 8000 fixed") {
+	if _, fixedCmd := colab.BuildBootCommand("org/m", "", 32768); !strings.Contains(decodeBootPy(t, fixedCmd), `"ctx":32768`) || !strings.Contains(decodeBootPy(t, fixedCmd), `"fixed_ctx":true`) {
 		t.Fatalf("fixed BuildBootCommand mismatch: %s", fixedCmd)
 	}
-	if _, autoCmd := colab.BuildBootCommand("org/m", "", 0); !strings.Contains(autoCmd, " 131072 8000") || strings.Contains(autoCmd, " fixed") {
+	if _, autoCmd := colab.BuildBootCommand("org/m", "", 0); !strings.Contains(decodeBootPy(t, autoCmd), `"ctx":131072`) || strings.Contains(decodeBootPy(t, autoCmd), `"fixed_ctx":true`) {
 		t.Fatalf("auto BuildBootCommand mismatch: %s", autoCmd)
 	}
+}
+
+func decodeBootPy(t *testing.T, cmd string) string {
+	t.Helper()
+	i := strings.Index(cmd, "b64decode('") + len("b64decode('")
+	j := strings.Index(cmd[i:], "'") + i
+	raw, err := base64.StdEncoding.DecodeString(cmd[i:j])
+	if err != nil {
+		t.Fatalf("decode BuildBootCommand: %v", err)
+	}
+	return strings.ReplaceAll(string(raw), `\"`, `"`)
 }
 
 type sliceReader struct{ chunks []string }

@@ -75,7 +75,7 @@ func TestE2EProgressTelemetryAndTUIStates(t *testing.T) {
 
 	_, bootCmd := colab.BuildBootCommand("unsloth/Qwen3.8-27B-GGUF", "hf_abc", 0)
 	wrapped := colab.WrapBootShell(bootCmd)
-	if strings.Contains(wrapped, `"'unsloth/`) || !strings.Contains(wrapped, `'unsloth/Qwen3.8-27B-GGUF'`) || !strings.Contains(wrapped, `HF_TOKEN='hf_abc'`) {
+	if strings.Contains(wrapped, `"'unsloth/`) || !strings.Contains(decodeBootPy(t, wrapped), `"repo":"unsloth/Qwen3.8-27B-GGUF"`) || !strings.Contains(wrapped, `HF_TOKEN='hf_abc'`) {
 		t.Fatalf("WrapBootShell corrupted shell quotes:\n%s", wrapped)
 	}
 }

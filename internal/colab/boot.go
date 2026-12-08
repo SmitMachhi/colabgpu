@@ -19,15 +19,6 @@ var bootFetchPy []byte
 //go:embed boot_llama.py
 var bootLlamaPy []byte
 
-// CombinedBootLlamaPy returns the concatenated boot_fetch.py + boot_llama.py runner script.
-func CombinedBootLlamaPy() []byte {
-	out := make([]byte, 0, len(bootFetchPy)+1+len(bootLlamaPy))
-	out = append(out, bootFetchPy...)
-	out = append(out, '\n')
-	out = append(out, bootLlamaPy...)
-	return out
-}
-
 type BootConfig struct {
 	HTTP         *http.Client
 	PortConn     ConnectionInfo
@@ -38,22 +29,51 @@ type BootConfig struct {
 	OnEvent      func(BootEvent)
 }
 
-// BuildBootCommand resolves a Hugging Face repo ID to a loopback-only llama.cpp Colab command.
+// BuildBootCommand resolves a Hugging Face repo ID to a loopback-only LaunchPlan Colab command.
 func BuildBootCommand(modelID, hfToken string, ctxLen int) (remoteModel, cmd string) {
-	fixedSuffix := " fixed"
-	if ctxLen <= 0 {
-		ctxLen, fixedSuffix = 131072, ""
-	}
 	id := strings.TrimSpace(modelID)
-	b64 := base64.StdEncoding.EncodeToString(CombinedBootLlamaPy())
-	escID := strings.ReplaceAll(id, "'", `'"'"'`)
+	repo, _, _ := strings.Cut(id, ":")
+	p, err := NewLaunchPlan(Artifact{Repo: id, Files: []string{repo + ".gguf"}}, "", ctxLen)
+	if err != nil {
+		return id, ""
+	}
+	rm, c, _ := BuildPlanCommand(p, hfToken)
+	return rm, c
+}
+
+// BuildPlanCommand serializes a LaunchPlan into a single-concatenate Python command with zero shell quoting bugs.
+func BuildPlanCommand(p LaunchPlan, hfToken string) (remoteModel, cmd string, err error) {
+	src, err := bootSource(p)
+	if err != nil {
+		return "", "", err
+	}
+	b64 := base64.StdEncoding.EncodeToString([]byte(src))
 	prefix := ""
 	if tok := strings.TrimSpace(hfToken); tok != "" {
 		escTok := strings.ReplaceAll(tok, "'", `'"'"'`)
 		prefix = fmt.Sprintf("HF_TOKEN='%s' ", escTok)
 	}
-	c := fmt.Sprintf("%spython3 -u -c \"import base64,sys; exec(base64.b64decode('%s'))\" '%s' %d 8000%s", prefix, b64, escID, ctxLen, fixedSuffix)
-	return id, c
+	c := fmt.Sprintf("%spython3 -u -c \"import base64; exec(base64.b64decode('%s'))\"", prefix, b64)
+	return p.Repo, c, nil
+}
+
+func bootSource(p LaunchPlan) (string, error) {
+	var engine []byte
+	switch p.Engine {
+	case EngineLlama:
+		engine = bootLlamaPy
+	default:
+		return "", fmt.Errorf("launch plan: unknown engine %q", p.Engine)
+	}
+	rawPlan, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	lit, err := json.Marshal(string(rawPlan))
+	if err != nil {
+		return "", err
+	}
+	return string(bootFetchPy) + "\n" + string(engine) + "\nboot(" + string(lit) + ")\n", nil
 }
 
 // Bootstrap launches remoteCmd in Colab (terminal or kernel fallback) and waits for /v1/models readiness.
