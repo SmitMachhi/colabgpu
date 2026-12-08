@@ -80,6 +80,55 @@ colabgpu shell -g A100 --sync . --port 6006
 
 During `exec`, live VRAM and GPU utilization print to `stderr` so `stdout` stays clean for pipes. Pressing `Ctrl+C` gives your script 10s to flush checkpoints before pulling `--pull` files.
 
+## What you can run
+
+**1. Evaluate LLM engines and benchmarks**
+
+```sh
+# Fast parallel JSONL eval on a single GPU
+colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < prompts.jsonl > results.jsonl
+
+# Multi-GPU rank-sharded eval (splits prompts via COLABGPU_RANK / COLABGPU_WORLD_SIZE)
+colabgpu init eval
+colabgpu exec -g 2xrtx6000,1xA100 --sync . --pull ./out --wait -- uv run eval_model.py
+
+# Plug lm-eval, inspect-ai, or promptfoo into a live OpenAI/Anthropic endpoint
+colabgpu unsloth/Qwen3.8-27B-GGUF --serve --keep --ctx 32768
+```
+
+**2. Train chess engines, RL agents, and self-play sweeps**
+
+```sh
+# Run 3 independent GPU workers; outputs mirror locally into ./out/w1, ./out/w2, ./out/w3
+colabgpu exec -g 2xrtx6000,1xA100 --sync . --pull ./out --max-cu 40 --wait -- uv run train_chess.py
+```
+
+Seed each worker from `COLABGPU_RANK` to run parallel self-play games, NNUE/AlphaZero sweeps, or hyperparameter grids with live logs, VRAM telemetry, and automatic checkpoint pulling every 2 minutes.
+
+**3. Fine-tune open models (GRPO, SFT, QLoRA)**
+
+```sh
+colabgpu init grpo
+colabgpu exec -g rtx6000 --sync . --pull ./out --max-cu 20 --wait -- uv run train_grpo.py
+```
+
+**4. Synthetic data generation and private code audits**
+
+```sh
+git diff origin/master | colabgpu unsloth/Qwen3.8-27B-GGUF --ctx 32768 "Find bugs and edge cases"
+colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < raw_docs.jsonl > labeled.jsonl
+```
+
+**5. Interactive GPU lab and 0 CU/hr coding agent**
+
+```sh
+# 0 CU/hr background daemon: boots a GPU on first prompt, tears down after 15m idle
+colabgpu daemon --pi --idle 15m
+
+# Interactive bash shell on a 96GB RTX PRO 6000 with TensorBoard forwarded over local HTTPS
+colabgpu shell -g rtx6000 --sync . --port 6006
+```
+
 ## Security and limits
 
 - Binds to `127.0.0.1` over TLS 1.3 (`X25519MLKEM768`), a local ECDSA P-384 CA, and per-session 256-bit Bearer and `x-api-key` tokens.
