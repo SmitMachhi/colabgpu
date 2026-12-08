@@ -6,16 +6,16 @@ uv tool install colabgpu
 uvx colabgpu
 ```
 
-Turn your Google AI Pro or Ultra subscription into a private local OpenAI and Anthropic endpoint, a vanilla [`pi`](https://pi.dev) coding session, or a remote training shell on RTX PRO 6000 (96GB), H100 (80GB), A100 (80GB), L4 (24GB), and T4 (16GB) GPUs. One Go binary runs on Windows, macOS, and Linux ([MIT](LICENSE)).
+Turn your Google AI Pro or Ultra subscription into a private local OpenAI and Anthropic endpoint, a **Claude Code**, **Codex**, or **Pi** session, or a remote training shell on RTX PRO 6000 (96GB), H100 (80GB), A100 (80GB), L4 (24GB), and T4 (16GB) GPUs. One Go binary runs on Windows, macOS, and Linux ([MIT](LICENSE)).
 
-![Interactive TUI, single-screen context picker, and vanilla pi launch](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo-tui-pi.gif)
+![Interactive TUI, 512K NInfer Turbo preview, live warmup, and Claude Code launch](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo-tui-pi.gif)
 
 ## Comparison with google-colab-cli
 
 | Capability | `colabgpu` | [`google-colab-cli`](https://github.com/googlecolab/google-colab-cli) |
 |---|---|---|
-| Hugging Face GGUF weights to local LLM API | Yes (live quant and VRAM fit) | No |
-| Vanilla `pi` agent setup with context sync | Yes (installs `pi` if absent) | No |
+| Hugging Face `.ninfer` & `.gguf` weights to local LLM API | Yes (live quant, vision, & VRAM fit) | No |
+| One-click Claude Code, Codex, & Pi handoff | Yes (zero global Claude/Codex edits) | No |
 | `0 CU/hr` daemon waking on first prompt | Yes | No |
 | Remote Python and `uv` runs with `--pull` and `--max-cu` | Yes | Yes (`colab run` / `exec`) |
 | `.ipynb` notebooks, TPUs (`v5e1` / `v6e1`), Drive mount | No | Yes |
@@ -27,35 +27,41 @@ Turn your Google AI Pro or Ultra subscription into a private local OpenAI and An
 colabgpu
 ```
 
-1. Check your live Compute Units balance, resume a running GPU, or pick `Auto`.
-2. Browse live Hugging Face `Trending` models or tab across top trending families (`Qwen`, `Inkling`, `MiniCPM`, `DeepSeek`, `Kimi`, etc.) to inspect all community forks, or paste any GGUF repo (`repo:Q4_K_M`, with `HF_TOKEN` for gated models).
-3. Review the Hardware fit card and pick a concrete context size (`8K`, `32K`, `64K`, or `128K`). The cursor pre-selects the largest window fitting your free VRAM and flags sizes apt to OOM.
-4. Select `Connect & launch pi agent (vanilla)` to write `~/.pi/agent/models.json`, trust the local CA via `NODE_EXTRA_CA_CERTS`, and start `pi --no-extensions --no-skills --no-prompt-templates --thinking off` (or press Enter again to install `pi` from `pi.dev`). You can also chat right inside the terminal (`/bench`, `/stats`, `/system`, `/clear`, `/quit`).
+1. Check your live Compute Units balance, resume a running GPU, or pick `Auto` / a specific GPU.
+2. Browse live Hugging Face `Trending` models (`.ninfer` models marked `⚡ Turbo` appear automatically when RTX PRO 6000 is eligible) or tab across model families, or press `/` to search or paste any HF repo (`repo:Q4_K_M`, with `HF_TOKEN` for gated repos). Hovering prefetches metadata in the background so previews open right away.
+3. Review the Hardware fit card (`vision`, parallel slot count, free KV VRAM) and pick a context size: `64K`–`512K` on NInfer Turbo (G4) or `8K`–`128K` on GGUF. Picking a `.ninfer` model on a non-G4 GPU opens a 3-row menu to switch to RTX PRO 6000, search the GGUF build, or go back.
+4. Once live, a quiet 64-token warmup measures real `tok/s` while keys stay responsive. Pick `Launch agent >` for **Pi**, **Claude Code**, or **Codex**, or chat right inside the terminal (`/bench`, `/stats`, `/system`, `/clear`, `/quit`).
 
 ## Auto-retry when GPUs fill up
 
-![Optimistic GPU retry loop, live pause countdown, and busy GPU prompt](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo-selfheal.gif)
+![Optimistic GPU retry loop, live pause countdown, NInfer deploy stages, and non-G4 sheet](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo-selfheal.gif)
 
-- Selecting `Auto` loops across eligible GPUs on 8s, 15s, 25s, and 30s pauses until Colab grants a VM.
+- Selecting `Auto` loops across eligible GPUs on 8s, 15s, 25s, and 30s pauses until Colab grants a VM; selecting a `.ninfer` model on `Auto` routes directly to RTX PRO 6000 (`G4`).
 - Each busy line names the next hardware target, a spinner tracks the active attempt, and pause frames show a live second countdown toward the next round.
 - `colabgpu` writes recent busy streaks and successes to `gpu_health.json`, rotating away from full tiers and cooling penalties after 15 minutes.
 - Picking a specific GPU (`T4`, `L4`, `A100`, `H100`, or `rtx6000`) tries once, then asks whether to keep trying that GPU until available, switch to `Auto`, or pick another card.
 
-## Prompts, pipes, and 0 CU/hr daemon
+## Prompts, agents, and 0 CU/hr daemon
 
 ```sh
 colabgpu status [query] [--json]
+colabgpu neroued/Qwen4-35B-A3B-NInfer -g rtx6000 --serve --claude
+colabgpu unsloth/Qwen4-35B-A3B-GGUF -g L4 --serve --codex
 colabgpu unsloth/Qwen3.8-27B-GGUF "Explain this stack trace"
 git diff | colabgpu unsloth/Qwen3.8-27B-GGUF --ctx 32768 "Find bugs"
 colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < tasks.jsonl > out.jsonl
-colabgpu unsloth/Qwen3.8-27B-GGUF --serve --pi --ctx 65536 --keep --ttl 30m
-colabgpu daemon [hf-repo] --pi --idle 15m
+colabgpu daemon [hf-repo] --claude --idle 15m
 colabgpu stop [--all]
 ```
 
-![In-terminal chat, Unix pipe review, and 0 CU/hr lazy daemon](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo-chat.gif)
+![Agent CLI launch, Unix pipe review, and 0 CU/hr lazy daemon](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo-chat.gif)
 
-`llama.cpp` boots single-slot (`-np 1`) with Flash Attention and Q8_0 KV cache at your chosen `--ctx` or steps down from native context until VRAM fits. The local proxy serves `/v1/chat/completions` (`Authorization: Bearer`) and `/v1/messages` (`x-api-key`). Run `colabgpu daemon --pi` to keep `GET /v1/models` responsive at `0 CU/hr`, boot a GPU on your first prompt, hot-swap models on demand, and tear down the VM after `--idle`.
+Two remote engines cover every GPU automatically:
+
+- **NInfer Turbo (`.ninfer` on RTX PRO 6000):** downloads a SHA-256 verified CUDA 13 `ninfer-serve` binary and wires `nvfp4` KV cache, `fp8` SWA KV, `fp32` linear state, DFlash2 speculative decoding (`artifact-manifest.json`), vision, prefix reuse, up to 512K context, and 12 parallel slots.
+- **`llama.cpp` (`.gguf` on T4, L4, A100, H100, G4):** auto-wires companion `--mmproj` vision projectors, enables `--cache-reuse`, and scales concurrency (`-np 1` on T4, `2` on L4/A100/H100, `4` on G4) with Flash Attention and quantized KV cache.
+
+Both `--claude` and `--codex` pass endpoints and additive CA trust (`NODE_EXTRA_CA_CERTS`, `CODEX_CA_CERTIFICATE`) strictly via child process environment and flags — leaving `~/.claude/settings.json`, `~/.codex/config.toml`, and your system `SSL_CERT_FILE` untouched, while scrubbing OAuth and `ANTHROPIC_API_KEY`. Run `colabgpu daemon` to keep `/v1/models` responsive at `0 CU/hr`, boot a GPU on the first request, hot-swap models on demand, and sleep the VM after `--idle`.
 
 ## Remote scripts and GPU shell
 
@@ -67,7 +73,7 @@ colabgpu exec -g A100 --keep -- uv run eval_model.py
 colabgpu shell -g A100 --sync . --port 6006
 ```
 
-![Live GPU status and remote exec workflow](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo.gif)
+![Live status with Turbo models and remote exec workflow](https://raw.githubusercontent.com/SmitMachhi/colabgpu/master/assets/demo.gif)
 
 | Flag | Effect |
 |---|---|
@@ -93,7 +99,7 @@ colabgpu init eval
 colabgpu exec -g 2xrtx6000,1xA100 --sync . --pull ./out --wait -- uv run eval_model.py
 
 # Plug lm-eval, inspect-ai, or promptfoo into a live OpenAI/Anthropic endpoint
-colabgpu unsloth/Qwen3.8-27B-GGUF --serve --keep --ctx 32768
+colabgpu neroued/Qwen4-35B-A3B-NInfer -g rtx6000 --serve --keep --ctx 131072
 ```
 
 **2. Train chess engines, RL agents, and self-play sweeps**
@@ -123,7 +129,7 @@ colabgpu unsloth/Qwen3.8-27B-GGUF -j 4 --json < raw_docs.jsonl > labeled.jsonl
 
 ```sh
 # 0 CU/hr background daemon: boots a GPU on first prompt, tears down after 15m idle
-colabgpu daemon --pi --idle 15m
+colabgpu daemon --claude --idle 15m
 
 # Interactive bash shell on a 96GB RTX PRO 6000 with TensorBoard forwarded over local HTTPS
 colabgpu shell -g rtx6000 --sync . --port 6006
@@ -132,10 +138,11 @@ colabgpu shell -g rtx6000 --sync . --port 6006
 ## Security and limits
 
 - Binds to `127.0.0.1` over TLS 1.3 (`X25519MLKEM768`), a local ECDSA P-384 CA, and per-session 256-bit Bearer and `x-api-key` tokens.
-- Uses zero third-party Go dependencies ([go.mod](go.mod)) and talks to Google Colab and Hugging Face servers.
-- Deletes fresh GPUs on exit or failed boots, cleans stale leases, and blocks `FREE` accounts.
-- Needs a paid Google AI Pro, Google AI Ultra, or Colab Pro or Pro+ plan.
-- Headless Colab VMs omit Google Drive mounts, so pass `--pull ./out` to save artifacts to disk.
+- Uses zero third-party Go dependencies ([go.mod](go.mod)) and talks only to Google Colab, Hugging Face, and GitHub Releases (NInfer binary checksum verification).
+- Streams request bodies larger than 1MB end-to-end and tracks atomic in-flight request counts so idle timeouts never cut an active response or count background probes/warmups.
+- Verified with `go run ./cmd/check`: formatting, AST size limits, Python bytecode check, TLA+/TLC formal specs ([Lifecycle](spec/Lifecycle.tla) and [IdleSleep](spec/IdleSleep.tla)), and end-to-end tests.
+- Deletes fresh GPUs on exit or failed boots, cleans stale leases, blocks `FREE` accounts, and needs a paid Google AI Pro, Google AI Ultra, or Colab Pro/Pro+ plan.
+- Headless Colab VMs omit Google Drive mounts, so pass `--pull ./out` to save training outputs to disk.
 
 <details>
 <summary>Sign-in, Go source install, completions, and exit codes</summary>
