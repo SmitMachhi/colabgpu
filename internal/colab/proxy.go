@@ -87,6 +87,7 @@ func newProxyHandler(connPtr *atomic.Pointer[proxyConn], remotePort int) *httput
 				pr.Out.Host = target.Host
 				pr.Out.Header.Del("Authorization")
 				pr.Out.Header.Del("x-api-key")
+				pr.Out.Header.Del(InternalWarmupHeader)
 				pr.Out.Header.Set("X-Colab-Client-Agent", "colab-cli")
 				if cur.Token != "" {
 					pr.Out.Header.Set("X-Colab-Runtime-Proxy-Token", cur.Token)
@@ -117,9 +118,14 @@ func buildProxyMux(connPtr *atomic.Pointer[proxyConn], lastAct, inFlight *atomic
 			http.Error(w, "shutting down", http.StatusServiceUnavailable)
 			return
 		}
-		lastAct.Store(time.Now().UnixNano())
-		defer func() {
+		warmup := isWarmupReq(r)
+		if !warmup {
 			lastAct.Store(time.Now().UnixNano())
+		}
+		defer func() {
+			if !warmup {
+				lastAct.Store(time.Now().UnixNano())
+			}
 			inFlight.Add(-1)
 		}()
 		rp.ServeHTTP(w, r)

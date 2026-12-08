@@ -112,61 +112,6 @@ func RenderScreen(w io.Writer, sum ComputeSummary, fits []catalog.ModelFit, quer
 	fmt.Fprintln(w, "  \x1b[2mRun \"colabgpu\" for the 3-step interactive setup, or \"colabgpu <hf-repo> --serve\".\x1b[0m")
 }
 
-// RenderDeployed draws Step 3 of 3: hairline credential card + 5-action menu.
-func RenderDeployed(w io.Writer, info colab.ProxyInfo, cursor int, openCodeNote, envCmd string) {
-	var b bytes.Buffer
-	b.WriteByte('\n')
-	writeCardBox(&b, fmt.Sprintf("%s · %s", truncName(info.Model, 44), catalog.ChipDisplayName(info.GPU)), deployedCardLines(info))
-	b.WriteByte('\n')
-	opt0 := "Launch agent > (pi · claude · codex)"
-	if msg, ok := strings.CutPrefix(openCodeNote, "install:pi|"); ok {
-		fmt.Fprintf(&b, "  \x1b[32mConnected:\x1b[0m %s\n  \x1b[32mTrust CA:\x1b[0m  %s\n  \x1b[33mPress Enter again to install pi now (pi.dev)\x1b[0m\n\n", msg, envCmd)
-		opt0 = "Install & launch pi agent now"
-	} else if openCodeNote != "" {
-		fmt.Fprintf(&b, "  \x1b[33m%s\x1b[0m\n\n", openCodeNote)
-	}
-	opts := []string{opt0, "Chat right here", "Switch model on this GPU", "Close app & keep GPU warm", "Stop & delete GPU"}
-	for i, lbl := range opts {
-		ptr := "  "
-		if i == cursor {
-			ptr = "\x1b[1;36m> \x1b[0m"
-			lbl = "\x1b[1m" + lbl + "\x1b[0m"
-		} else if i >= 2 {
-			lbl = "\x1b[2m" + lbl + "\x1b[0m"
-		}
-		fmt.Fprintf(&b, "  %s%s\n", ptr, lbl)
-	}
-	fmt.Fprint(&b, "\n  \x1b[2mUp/Down · Enter · Esc keep warm · Ctrl+C delete GPU\x1b[0m\n")
-	flushInteractiveFrame(w, b.String())
-}
-
-func deployedCardLines(info colab.ProxyInfo) []string {
-	pqc := info.PQCGroup
-	if pqc == "" {
-		pqc = "TLS 1.3"
-	}
-	lines := []string{
-		"\x1b[2mBase URL:\x1b[0m  \x1b[36m" + info.BaseURL + "\x1b[0m",
-		"\x1b[2mAPI Key:\x1b[0m   " + info.APIKey,
-		"\x1b[2mCA Cert:\x1b[0m   \x1b[2m" + info.CACertPath + "\x1b[0m",
-		fmt.Sprintf("\x1b[2mTLS:\x1b[0m       \x1b[36mTLS 1.3 · %s · ECDSA P-384 · 30m idle / 2h max\x1b[0m", pqc),
-	}
-	if info.ContextSize > 0 {
-		lines = append(lines, fmt.Sprintf("\x1b[2mContext:\x1b[0m   \x1b[32m%d tokens\x1b[0m", info.ContextSize))
-	}
-	if info.LastTPS > 0 {
-		sp := formatSparkline(info.TPSHistory)
-		if sp != "" {
-			sp += " "
-		}
-		lines = append(lines, "\x1b[2mSpeed:\x1b[0m     "+sp+formatTPSBar(info.LastTPS))
-	}
-	if cost := formatCUFuel(info.Balance, info.BurnRate); cost != "" {
-		lines = append(lines, "\x1b[2mCost:\x1b[0m      "+cost)
-	}
-	return lines
-}
-
 func writeHeader(w io.Writer, sum ComputeSummary) {
 	tier := sum.TierLabel
 	if tier == "" {
@@ -186,6 +131,13 @@ func writeHeader(w io.Writer, sum ComputeSummary) {
 
 func formatModelRow(w io.Writer, ptr, gpu string, f catalog.ModelFit, selected bool) {
 	badge, fitText := formatFitCell(f, gpu)
+	if f.Model.IsNinfer {
+		if gpu == "G4" {
+			fitText += " \x1b[33m⚡ Turbo\x1b[0m"
+		} else {
+			fitText += " \x1b[2m⚡ Turbo · G4\x1b[0m"
+		}
+	}
 	if f.Model.Gated {
 		fitText += " \x1b[33m[gated]\x1b[0m"
 	}

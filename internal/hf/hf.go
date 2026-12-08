@@ -32,7 +32,7 @@ type apiModel struct {
 
 // SearchCategory queries a live Hugging Face category, family fork list, or explicit search.
 func SearchCategory(ctx context.Context, client *http.Client, apiURL, categoryID, query string, eligible []string, bench map[string]float64, limit int) ([]catalog.ModelFit, error) {
-	items, apiURL, client, limit, err := fetchCategoryItems(ctx, client, apiURL, categoryID, query, limit)
+	items, apiURL, client, limit, err := fetchCategoryItems(ctx, client, apiURL, categoryID, query, eligible, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func SearchCategory(ctx context.Context, client *http.Client, apiURL, categoryID
 
 // FetchTrendingWithFamilies fetches live trending GGUFs, discovers top model families, and dedupes Trending.
 func FetchTrendingWithFamilies(ctx context.Context, client *http.Client, apiURL string, eligible []string, bench map[string]float64, limit, maxFamilies int) ([]catalog.ModelFit, []Category, error) {
-	items, apiURL, client, limit, err := fetchCategoryItems(ctx, client, apiURL, "trending", "", limit)
+	items, apiURL, client, limit, err := fetchCategoryItems(ctx, client, apiURL, "trending", "", eligible, limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -54,7 +54,7 @@ func FetchTrendingWithFamilies(ctx context.Context, client *http.Client, apiURL 
 	return fits, families, nil
 }
 
-func fetchCategoryItems(ctx context.Context, client *http.Client, apiURL, categoryID, query string, limit int) ([]apiModel, string, *http.Client, int, error) {
+func fetchCategoryItems(ctx context.Context, client *http.Client, apiURL, categoryID, query string, eligible []string, limit int) ([]apiModel, string, *http.Client, int, error) {
 	apiURL, client, limit = normalizeArgs(apiURL, client, limit)
 	raw, err := getJSON(ctx, client, categoryQueryURL(apiURL, categoryID, query))
 	if err != nil {
@@ -64,7 +64,35 @@ func fetchCategoryItems(ctx context.Context, client *http.Client, apiURL, catego
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, "", nil, 0, fmt.Errorf("decode huggingface response: %w", err)
 	}
+	if eligibleHasG4(eligible) {
+		if nURL := ninferQueryURL(apiURL, categoryID, query); nURL != "" {
+			items = mergeNinferItems(ctx, client, nURL, items)
+		}
+	}
 	return items, apiURL, client, limit, nil
+}
+
+func mergeNinferItems(ctx context.Context, client *http.Client, nURL string, items []apiModel) []apiModel {
+	raw, err := getJSON(ctx, client, nURL)
+	if err != nil {
+		return items
+	}
+	var nItems []apiModel
+	if json.Unmarshal(raw, &nItems) != nil || len(nItems) == 0 {
+		return items
+	}
+	seen := make(map[string]bool, len(items))
+	for _, it := range items {
+		seen[it.ID] = true
+	}
+	var merged []apiModel
+	for _, it := range nItems {
+		if isNinferID(it.ID) && !seen[it.ID] {
+			seen[it.ID] = true
+			merged = append(merged, it)
+		}
+	}
+	return append(merged, items...)
 }
 
 func resolveFilterMode(categoryID, query string) string {
@@ -82,10 +110,15 @@ func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, l
 	if len(eligible) > 0 {
 		gpu = eligible[0]
 	}
+	nonBlackwell := !hasBlackwell(eligible)
 	seen := make(map[string]bool)
 	var out []catalog.ModelFit
 	for _, it := range items {
 		if !isLLM(it) {
+			continue
+		}
+		m := toCatalogModel(it)
+		if nonBlackwell && m.IsNinfer {
 			continue
 		}
 		if mode == "trending" {
@@ -97,7 +130,6 @@ func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, l
 		} else if mode == "family" && isAdapterOrEmpty(it) {
 			continue
 		}
-		m := toCatalogModel(it)
 		out = append(out, catalog.ModelFit{Model: m, BestGPU: gpu, MeasuredTPS: bench[it.ID+"@"+gpu]})
 		if len(out) >= limit {
 			break
@@ -111,7 +143,7 @@ func isLLM(it apiModel) bool {
 	if tag == "text-generation" || tag == "image-text-to-text" {
 		return true
 	}
-	if tag != "" || it.GGUF == nil || it.GGUF.Total < 500_000_000 {
+	if tag != "" || (!isNinferID(it.ID) && (it.GGUF == nil || it.GGUF.Total < 500_000_000)) {
 		return false
 	}
 	low := strings.ToLower(it.ID)
@@ -142,7 +174,7 @@ func toCatalogModel(it apiModel) catalog.Model {
 	}
 	return catalog.Model{
 		ID: it.ID, HFRepo: it.ID, Gated: isGated(it.Gated),
-		PipelineTag: it.PipelineTag, Params: params,
+		IsNinfer: isNinferID(it.ID), PipelineTag: it.PipelineTag, Params: params,
 		Downloads: it.Downloads, Likes: it.Likes,
 	}
 }

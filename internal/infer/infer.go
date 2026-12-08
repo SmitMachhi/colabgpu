@@ -33,10 +33,24 @@ func ChatStreamStats(ctx context.Context, client *http.Client, baseURL, apiKey, 
 
 // ChatMessagesStats streams full multi-turn messages with optional dim reasoning separation.
 func ChatMessagesStats(ctx context.Context, client *http.Client, baseURL, apiKey, model string, msgs []Message, out io.Writer, styled bool) (StreamStats, error) {
+	payload := map[string]any{"model": model, "stream": true, "messages": msgs}
+	return streamChatPayload(ctx, client, baseURL, apiKey, "", payload, out, styled)
+}
+
+// WarmupStreamStats runs a quiet bounded-token warmup stream that preserves proxy idle timers.
+func WarmupStreamStats(ctx context.Context, client *http.Client, baseURL, apiKey, model string, maxTokens int) (StreamStats, error) {
+	payload := map[string]any{
+		"model": model, "stream": true, "max_tokens": maxTokens,
+		"messages": []Message{{Role: "user", Content: "Count from 1 to 64."}},
+	}
+	return streamChatPayload(ctx, client, baseURL, apiKey, "warmup", payload, io.Discard, false)
+}
+
+func streamChatPayload(ctx context.Context, client *http.Client, baseURL, apiKey, internalTag string, payload map[string]any, out io.Writer, styled bool) (StreamStats, error) {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Minute}
 	}
-	b, _ := json.Marshal(map[string]any{"model": model, "stream": true, "messages": msgs})
+	b, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/chat/completions", bytes.NewReader(b))
 	if err != nil {
 		return StreamStats{}, err
@@ -44,6 +58,9 @@ func ChatMessagesStats(ctx context.Context, client *http.Client, baseURL, apiKey
 	req.Header.Set("Content-Type", "application/json")
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	if internalTag != "" {
+		req.Header.Set("X-Colabgpu-Internal", internalTag)
 	}
 	start := time.Now()
 	resp, err := client.Do(req)

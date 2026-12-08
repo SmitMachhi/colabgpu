@@ -125,7 +125,7 @@ func main() {
 	badSHA.Store(true)
 	t.Chdir(badWork)
 	cBad := exec.Command(py, badScript)
-	cBad.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost")
+	cBad.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost", "COLABGPU_MOUNT="+badWork)
 	if out, berr := cBad.CombinedOutput(); berr == nil || !strings.Contains(string(out), "sha256 mismatch") {
 		t.Fatalf("bad SHA256 must fail with sha256 mismatch, got (%v, %q)", berr, string(out))
 	}
@@ -140,7 +140,7 @@ func main() {
 	t.Chdir(okWork)
 	t.Cleanup(func() { _ = os.Remove(filepath.Join("/tmp", "colabgpu_models", ninferName)) })
 	cOK := exec.Command(py, okScript)
-	cOK.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost", "NINFER_TOML_OUT="+tomlOut)
+	cOK.Env = append(os.Environ(), "NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost", "COLABGPU_MOUNT="+okWork, "NINFER_TOML_OUT="+tomlOut)
 	if out, oerr := cOK.CombinedOutput(); oerr != nil {
 		t.Fatalf("ninfer boot failed: %v\n%s", oerr, out)
 	}

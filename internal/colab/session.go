@@ -14,6 +14,12 @@ import (
 	"github.com/SmitMachhi/colabgpu/internal/pqc"
 )
 
+const InternalWarmupHeader = "X-Colabgpu-Internal"
+
+func isWarmupReq(r *http.Request) bool {
+	return r != nil && r.Header.Get(InternalWarmupHeader) == "warmup"
+}
+
 type ProxyInfo struct {
 	Model           string     `json:"model"`
 	RemoteModel     string     `json:"remote_model"`
@@ -32,6 +38,7 @@ type ProxyInfo struct {
 	UseSubpathProxy bool       `json:"use_subpath_proxy,omitempty"`
 	RemotePort      int        `json:"remote_port,omitempty"`
 	LastTPS         float64    `json:"last_tps,omitempty"`
+	Warming         bool       `json:"warming,omitempty"`
 	TPSHistory      []float64  `json:"tps_history,omitempty"`
 	Balance         float64    `json:"ccu_balance,omitempty"`
 	BurnRate        float64    `json:"ccu_burn_rate,omitempty"`

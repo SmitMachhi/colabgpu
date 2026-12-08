@@ -16,60 +16,102 @@ import (
 )
 
 type previewResult struct {
-	est   catalog.PerfEstimate
-	gated bool
-	err   error
+	est       catalog.PerfEstimate
+	art       hf.ArtifactInfo
+	targetGPU string
+	gated     bool
+	err       error
 }
 
-func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string) (deploy bool, pickedGPU, pickedRT string, ctxLen int, quit bool, errMsg string) {
+type previewOutcome struct {
+	deploy     bool
+	pickedGPU  string
+	pickedRT   string
+	ctxLen     int
+	searchGGUF string
+	quit       bool
+	errMsg     string
+}
+
+func resolveAndPreviewModel(ctx context.Context, f *os.File, out io.Writer, sum tui.ComputeSummary, rawModel string, pf *previewPrefetcher) previewOutcome {
 	changedGPU := false
+	ctxLen := 0
 	for {
-		pr := fetchPreviewEstimate(ctx, out, sum, rawModel)
+		pr := lookupOrFetchPreview(ctx, out, sum, rawModel, pf)
 		if pr.err != nil {
-			return false, "", "", 0, false, pr.err.Error()
+			return previewOutcome{errMsg: pr.err.Error()}
 		}
-		var act tui.PreviewAction
-		act, ctxLen = tui.ConfirmModelPreview(f, out, sum, pr.est, ctxLen)
+		if pr.art.IsNinfer && !strings.EqualFold(pr.targetGPU, "G4") {
+			act := tui.PickNonG4NinferSheet(f, out, pr.est.ModelID, pr.targetGPU, hasGPUCode(sum.EligibleGPUs, "G4"))
+			switch act {
+			case tui.TurboSwitchG4:
+				sum.SelectedGPU, changedGPU = "G4", true
+				continue
+			case tui.TurboSearchGGUF:
+				return previewOutcome{searchGGUF: ninferBaseSearchQuery(pr.est.ModelID)}
+			default:
+				return previewOutcome{}
+			}
+		}
+		act, pickedCtx := tui.ConfirmModelPreview(f, out, sum, pr.est, ctxLen)
+		ctxLen = pickedCtx
 		switch act {
 		case tui.PreviewDeploy:
-			if !changedGPU {
-				return true, "", "", ctxLen, false, ""
+			gpuOut := ""
+			if changedGPU {
+				gpuOut = sum.SelectedGPU
 			}
-			return true, sum.SelectedGPU, pickedRT, ctxLen, false, ""
+			return previewOutcome{deploy: true, pickedGPU: gpuOut, ctxLen: ctxLen}
 		case tui.PreviewPickGPU:
 			c, cancel, perr := tui.PickGPU(f, out, sum, 0, "Pick hardware for "+pr.est.ModelID, nil)
 			if perr == nil && !cancel {
-				sum.SelectedGPU, pickedRT, changedGPU = c.GPU, c.RuntimeName, true
+				sum.SelectedGPU, changedGPU = c.GPU, true
+				if c.RuntimeName != "" {
+					return previewOutcome{deploy: true, pickedGPU: c.GPU, pickedRT: c.RuntimeName, ctxLen: ctxLen}
+				}
 			}
 		case tui.PreviewEditModel:
-			return false, "", "", 0, false, ""
+			return previewOutcome{}
 		case tui.PreviewQuit:
-			return false, "", "", 0, true, ""
+			return previewOutcome{quit: true}
 		}
 	}
 }
 
-func fetchPreviewEstimate(ctx context.Context, out io.Writer, sum tui.ComputeSummary, rawModel string) previewResult {
+func lookupOrFetchPreview(ctx context.Context, out io.Writer, sum tui.ComputeSummary, rawModel string, pf *previewPrefetcher) previewResult {
+	if pf != nil {
+		if cached, ok := pf.Get(rawModel + "@" + sum.SelectedGPU); ok {
+			return cached
+		}
+	}
 	ch := make(chan previewResult, 1)
-	go func() {
-		client, bench := auth.NewHTTPClient(12*time.Second), catalog.LoadBench(benchPath())
-		fit, targetGPU, qLabel, qBytes, err := hf.ResolveRepoForGPU(ctx, client, hf.DefaultAPIURL, rawModel, sum.SelectedGPU, sum.EligibleGPUs, bench)
-		if err != nil {
-			ch <- previewResult{err: err}
-			return
-		}
-		if qBytes <= 0 {
-			ch <- previewResult{err: fmt.Errorf("no GGUF weights found in %s", fit.Model.ID)}
-			return
-		}
-		if fit.Model.Gated && hf.ResolveToken() == "" {
-			ch <- previewResult{gated: true, err: fmt.Errorf("%s is gated — accept terms on Hugging Face & set HF_TOKEN", fit.Model.ID)}
-			return
-		}
-		est := catalog.EstimatePerf(fit.Model, sum.SelectedGPU, sum.EligibleGPUs, qLabel, qBytes, bench[fit.Model.ID+"@"+targetGPU])
-		ch <- previewResult{est: est}
-	}()
-	return waitWithSpinner(out, "Analyzing hardware fit", "Fetching GGUF quants for "+rawModel+"...", ch)
+	go func() { ch <- resolveArtifactPreview(ctx, sum, rawModel) }()
+	return waitWithSpinner(out, "Analyzing hardware fit", "Fetching artifact metadata for "+rawModel+"...", ch)
+}
+
+func resolveArtifactPreview(ctx context.Context, sum tui.ComputeSummary, rawModel string) previewResult {
+	client, bench := auth.NewHTTPClient(12*time.Second), catalog.LoadBench(benchPath())
+	fit, art, targetGPU, err := hf.ResolveArtifact(ctx, client, hf.DefaultAPIURL, rawModel, sum.SelectedGPU, sum.EligibleGPUs, bench)
+	if err != nil {
+		return previewResult{err: err}
+	}
+	if art.Bytes <= 0 {
+		return previewResult{err: fmt.Errorf("no deployable weights found in %s", fit.Model.ID)}
+	}
+	if fit.Model.Gated && hf.ResolveToken() == "" {
+		return previewResult{gated: true, err: fmt.Errorf("%s is gated — accept terms on Hugging Face & set HF_TOKEN", fit.Model.ID)}
+	}
+	gpuArg := sum.SelectedGPU
+	autoNinfer := art.IsNinfer && (gpuArg == "" || strings.EqualFold(gpuArg, "auto")) && hasGPUCode(sum.EligibleGPUs, "G4")
+	if autoNinfer {
+		targetGPU, gpuArg = "G4", "G4"
+	}
+	est := catalog.EstimatePerf(fit.Model, gpuArg, sum.EligibleGPUs, art.QuantLabel, art.Bytes, bench[fit.Model.ID+"@"+targetGPU])
+	if autoNinfer {
+		est.AutoPicked = true
+	}
+	est.IsNinfer, est.Vision, est.MaxParallel = art.IsNinfer, art.Vision, defaultMaxParallel(art.IsNinfer, targetGPU)
+	return previewResult{est: est, art: art, targetGPU: targetGPU}
 }
 
 func cloneWithBench(src []catalog.ModelFit, sum tui.ComputeSummary) []catalog.ModelFit {

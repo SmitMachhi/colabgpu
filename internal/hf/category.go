@@ -11,6 +11,32 @@ type Category struct {
 	Label string
 }
 
+func eligibleHasG4(eligible []string) bool {
+	for _, g := range eligible {
+		if strings.EqualFold(g, "G4") || strings.EqualFold(g, "rtx6000") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasBlackwell(eligible []string) bool {
+	if len(eligible) == 0 {
+		return true
+	}
+	for _, g := range eligible {
+		if strings.EqualFold(g, "G4") || strings.EqualFold(g, "rtx6000") || strings.EqualFold(g, "auto") {
+			return true
+		}
+	}
+	return false
+}
+
+func isNinferID(id string) bool {
+	low := strings.ToLower(id)
+	return strings.Contains(low, "-ninfer") || strings.Contains(low, "ninfer-")
+}
+
 // Categories returns the initial live Hugging Face Trending tab before families resolve.
 func Categories() []Category { return []Category{{ID: "trending", Label: "Trending"}} }
 
@@ -23,6 +49,22 @@ func categoryQueryURL(apiURL, categoryID, query string) string {
 		return base + "&limit=50&filter=gguf&sort=trendingScore&search=" + url.QueryEscape(fam)
 	}
 	return base + "&limit=100&filter=gguf&sort=trendingScore"
+}
+
+func ninferQueryURL(apiURL, categoryID, query string) string {
+	if strings.TrimSpace(query) != "" {
+		return ""
+	}
+	term := ""
+	if categoryID == "trending" {
+		term = "-NInfer"
+	} else if fam, ok := strings.CutPrefix(strings.TrimSpace(categoryID), "family:"); ok && fam != "" {
+		term = fam + " NInfer"
+	}
+	if term == "" {
+		return ""
+	}
+	return strings.TrimRight(apiURL, "/") + "?direction=-1&limit=15&sort=trendingScore&expand[]=downloads&expand[]=likes&expand[]=pipeline_tag&search=" + url.QueryEscape(term)
 }
 
 func extractTrendingFamilies(items []apiModel, maxFamilies int) []Category {

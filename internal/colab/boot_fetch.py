@@ -113,7 +113,7 @@ def detect_hardware():
     with contextlib.suppress(Exception), open("/proc/meminfo") as f:
         mem_avail = next((int(l.split()[1]) * 1024 for l in f if l.startswith("MemAvailable:")), 0)
     mounts = [p for p in ("/content", "/tmp", os.getcwd()) if os.path.isdir(p)]
-    best_mount = max(mounts, key=lambda p: shutil.disk_usage(p).free)
+    best_mount = os.environ.get("COLABGPU_MOUNT", "").strip() or max(mounts, key=lambda p: shutil.disk_usage(p).free)
     free_disk = shutil.disk_usage(best_mount).free
     emit("hardware", gpu=gpu_name, vram_gb=round(vram_bytes/1e9, 1), ram_gb=round(mem_avail/1e9, 1), disk_gb=round(free_disk/1e9, 1))
     return vram_bytes, mem_avail, best_mount, free_disk

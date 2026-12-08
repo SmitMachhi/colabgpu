@@ -28,16 +28,16 @@ func (s *lazyState) handleProxy(rp *httputil.ReverseProxy, w http.ResponseWriter
 		})
 		return
 	}
-	reqModel := peekModelFromBody(r)
-	if err := s.acquireWarm(r.Context(), reqModel); err != nil {
+	reqModel, touchIdle := peekModelFromBody(r), !isWarmupReq(r)
+	if err := s.acquireWarm(r.Context(), reqModel, touchIdle); err != nil {
 		http.Error(w, "lazy wake failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	defer s.releaseWarm()
+	defer s.releaseWarm(touchIdle)
 	rp.ServeHTTP(w, r)
 }
 
-func (s *lazyState) acquireWarm(ctx context.Context, wantModel string) error {
+func (s *lazyState) acquireWarm(ctx context.Context, wantModel string, touchIdle bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.phase == phaseClosed || s.rootCtx.Err() != nil {
@@ -51,7 +51,9 @@ func (s *lazyState) acquireWarm(ctx context.Context, wantModel string) error {
 	}
 	if s.phase == phaseWarm && strings.EqualFold(s.target.Info.Model, wantModel) {
 		s.inFlight++
-		s.lastAct.Store(time.Now().UnixNano())
+		if touchIdle {
+			s.lastAct.Store(time.Now().UnixNano())
+		}
 		return nil
 	}
 	if s.cfg.OnStatus != nil {
@@ -80,8 +82,7 @@ func (s *lazyState) commitWakeLocked(wt WakeTarget) error {
 	}
 	wt.Info.LocalURL, wt.Info.BaseURL = s.baseInfo.LocalURL, s.baseInfo.BaseURL
 	wt.Info.APIKey, wt.Info.CACertPath, wt.Info.PQCGroup = s.baseInfo.APIKey, s.baseInfo.CACertPath, s.baseInfo.PQCGroup
-	s.target, s.phase = wt, phaseWarm
-	s.inFlight++
+	s.target, s.phase, s.inFlight = wt, phaseWarm, s.inFlight+1
 	pc := proxyConn{ConnectionInfo: wt.Conn, UseSubpath: wt.Info.UseSubpathProxy}
 	s.connPtr.Store(&pc)
 	wCtx, wCancel := context.WithCancel(s.rootCtx)
@@ -92,12 +93,14 @@ func (s *lazyState) commitWakeLocked(wt WakeTarget) error {
 	return nil
 }
 
-func (s *lazyState) releaseWarm() {
+func (s *lazyState) releaseWarm(touchIdle bool) {
 	s.mu.Lock()
 	if s.inFlight > 0 {
 		s.inFlight--
 	}
-	s.lastAct.Store(time.Now().UnixNano())
+	if touchIdle {
+		s.lastAct.Store(time.Now().UnixNano())
+	}
 	s.mu.Unlock()
 }
 

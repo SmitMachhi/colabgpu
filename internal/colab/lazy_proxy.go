@@ -102,7 +102,9 @@ func (s *lazyState) buildMux() http.Handler {
 		Transport:     envTransport(),
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			s.lastAct.Store(time.Now().UnixNano())
+			if !isWarmupReq(pr.In) {
+				s.lastAct.Store(time.Now().UnixNano())
+			}
 			cur := s.connPtr.Load()
 			if cur == nil {
 				return
@@ -116,6 +118,7 @@ func (s *lazyState) buildMux() http.Handler {
 				pr.Out.Host = target.Host
 				pr.Out.Header.Del("Authorization")
 				pr.Out.Header.Del("x-api-key")
+				pr.Out.Header.Del(InternalWarmupHeader)
 				pr.Out.Header.Set("X-Colab-Client-Agent", "colab-cli")
 				if cur.Token != "" {
 					pr.Out.Header.Set("X-Colab-Runtime-Proxy-Token", cur.Token)

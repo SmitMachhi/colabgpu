@@ -9,45 +9,83 @@ import (
 	"os"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
+	"github.com/SmitMachhi/colabgpu/internal/colab"
 	"github.com/SmitMachhi/colabgpu/internal/piagent"
 	"github.com/SmitMachhi/colabgpu/internal/tui"
 )
 
 func runDeployedMenu(ctx context.Context, f *os.File, out io.Writer, stopScreen *func(), c *http.Client, h runtimeHandles, envCmd string, onOC func() string, onTPS func(float64)) error {
+	var updates <-chan colab.ProxyInfo
+	cancelWarmup := func() {}
+	if h.info.LastTPS == 0 {
+		h.info.Warming = true
+		updates, cancelWarmup = startBackgroundWarmup(ctx, c, h.info, func(tps float64) {
+			catalog.SaveBench(benchPath(), h.info.Model, h.info.GPU, tps)
+		})
+	}
+	defer cancelWarmup()
+
 	for {
-		switch tui.WaitDeployedAction(f, out, h.info, envCmd, onOC) {
-		case tui.ActionAgentMenu:
-			runAgentSubmenu(ctx, f, out, c, h)
-		case tui.ActionPi:
-			if perr := launchAgentChild(AgentPi, h.info, f, out, os.Stderr); perr != nil {
-				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
-			}
-		case tui.ActionInstallPi:
-			if ierr := piagent.InstallPi(f, out, os.Stderr); ierr != nil {
-				fmt.Fprintf(os.Stderr, "\n  pi install failed: %v\n", ierr)
-			} else if perr := launchAgentChild(AgentPi, h.info, f, out, os.Stderr); perr != nil {
-				fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
-			}
-		case tui.ActionSwitch:
-			h.detachFn()
-			if s, serr := tui.BeginScreen(f, out); serr == nil {
-				*stopScreen = s
-			}
-			return errSwitchModel{gpu: h.info.GPU, runtimeName: h.info.RuntimeName}
-		case tui.ActionDetach:
-			h.detachFn()
-			fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabgpu  |  Stop billing: colabgpu stop\n", catalog.ChipDisplayName(h.info.GPU), h.info.Model)
-			return nil
-		case tui.ActionStop:
-			h.deleteFn()
-			fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", catalog.ChipDisplayName(h.info.GPU))
-			return nil
-		case tui.ActionChat:
-			if err := tui.ChatLoop(ctx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, onTPS); err != nil || ctx.Err() != nil {
-				h.deleteFn()
-				return err
+		var act tui.DeployedAction
+		act, h.info = tui.WaitDeployedActionWithUpdates(f, out, h.info, envCmd, onOC, updates)
+		updates = nil
+		cancelWarmup()
+		h.info.Warming = false
+		done, err := execDeployedAction(ctx, act, f, out, stopScreen, c, &h, onTPS)
+		if done || err != nil {
+			return err
+		}
+	}
+}
+
+func execDeployedAction(ctx context.Context, act tui.DeployedAction, f *os.File, out io.Writer, stopScreen *func(), c *http.Client, h *runtimeHandles, onTPS func(float64)) (bool, error) {
+	switch act {
+	case tui.ActionAgentMenu:
+		runAgentSubmenu(ctx, f, out, c, *h)
+	case tui.ActionPi:
+		if perr := launchAgentChild(AgentPi, h.info, f, out, os.Stderr); perr != nil {
+			fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
+		}
+	case tui.ActionInstallPi:
+		if ierr := piagent.InstallPi(f, out, os.Stderr); ierr != nil {
+			fmt.Fprintf(os.Stderr, "\n  pi install failed: %v\n", ierr)
+		} else if perr := launchAgentChild(AgentPi, h.info, f, out, os.Stderr); perr != nil {
+			fmt.Fprintf(os.Stderr, "\n  pi failed: %v\n", perr)
+		}
+	case tui.ActionSwitch:
+		h.detachFn()
+		if s, serr := tui.BeginScreen(f, out); serr == nil {
+			*stopScreen = s
+		}
+		return true, errSwitchModel{gpu: h.info.GPU, runtimeName: h.info.RuntimeName}
+	case tui.ActionDetach:
+		h.detachFn()
+		fmt.Fprintf(out, "\n  Kept %s warm with %s on Colab.\n  Resume anytime: colabgpu  |  Stop billing: colabgpu stop\n", catalog.ChipDisplayName(h.info.GPU), h.info.Model)
+		return true, nil
+	case tui.ActionStop:
+		h.deleteFn()
+		fmt.Fprintf(out, "\n  Stopped & deleted %s runtime.\n", catalog.ChipDisplayName(h.info.GPU))
+		return true, nil
+	case tui.ActionChat:
+		chatTPS := func(tps float64) {
+			recordTPS(&h.info, tps)
+			if onTPS != nil {
+				onTPS(tps)
 			}
 		}
+		if err := tui.ChatLoop(ctx, c, h.info.LocalURL, h.info.APIKey, h.info.RemoteModel, f, out, chatTPS); err != nil || ctx.Err() != nil {
+			h.deleteFn()
+			return true, err
+		}
+	}
+	return false, nil
+}
+
+func recordTPS(info *colab.ProxyInfo, tps float64) {
+	info.LastTPS = tps
+	info.TPSHistory = append(info.TPSHistory, tps)
+	if len(info.TPSHistory) > 12 {
+		info.TPSHistory = info.TPSHistory[len(info.TPSHistory)-12:]
 	}
 }
 

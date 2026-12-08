@@ -3,11 +3,8 @@ package tui
 
 import (
 	"io"
-	"os"
-	"strings"
 
 	"github.com/SmitMachhi/colabgpu/internal/catalog"
-	"github.com/SmitMachhi/colabgpu/internal/colab"
 )
 
 // PickGPU runs Step 1 of 3: resume/reuse running compute, pick "auto", or pick a specific GPU.
@@ -52,7 +49,18 @@ type ModelPick struct {
 
 // PickModel runs Step 2 of 3: [Enter Manually] + scrollable category models, Tab category, or Left back.
 func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, searchLabel, notice string) (ModelPick, error) {
+	return PickModelWithHover(in, out, sum, allFits, searchLabel, notice, nil)
+}
+
+// PickModelWithHover runs Step 2 of 3 and notifies onHover whenever cursor highlights a model row.
+func PickModelWithHover(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalog.ModelFit, searchLabel, notice string, onHover func(modelID string)) (ModelPick, error) {
 	cursor, buf, total := 0, make([]byte, 512), 1+len(allFits)
+	notifyHover := func() {
+		if onHover != nil && cursor > 0 && cursor-1 < len(allFits) {
+			onHover(allFits[cursor-1].Model.ID)
+		}
+	}
+	notifyHover()
 	for {
 		if cursor >= total {
 			cursor = 0
@@ -66,8 +74,10 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 		switch k {
 		case KeyUp:
 			cursor = (cursor - 1 + total) % total
+			notifyHover()
 		case KeyDown:
 			cursor = (cursor + 1) % total
+			notifyHover()
 		case KeyTab, KeyRight:
 			if len(sum.Categories) > 1 {
 				return ModelPick{CatDelta: 1}, nil
@@ -90,77 +100,6 @@ func PickModel(in io.Reader, out io.Writer, sum ComputeSummary, allFits []catalo
 				return ModelPick{OpenManual: true}, nil
 			}
 			return ModelPick{OpenManual: true, ManualSeed: appendPrintable("", chunk)}, nil
-		}
-	}
-}
-
-type DeployedAction int
-
-const (
-	ActionChat DeployedAction = iota
-	ActionAgentMenu
-	ActionPi
-	ActionInstallPi
-	ActionSwitch
-	ActionDetach
-	ActionStop
-)
-
-func handleDeployedEnter(cursor int, offerInstall *bool, note *string, onOpenCode func() string) (DeployedAction, bool) {
-	switch cursor {
-	case 0:
-		if *offerInstall {
-			return ActionInstallPi, true
-		}
-		if onOpenCode == nil {
-			return ActionAgentMenu, true
-		}
-		*note = onOpenCode()
-		if *note == "launch:pi" {
-			return ActionPi, true
-		}
-		*offerInstall = strings.HasPrefix(*note, "install:pi|")
-		return 0, false
-	case 1:
-		return ActionChat, true
-	case 2:
-		return ActionSwitch, true
-	case 3:
-		return ActionDetach, true
-	default:
-		return ActionStop, true
-	}
-}
-
-// WaitDeployedAction runs Step 3 of 3: Launch agent, Chat, Switch model, Keep Warm, or Stop.
-func WaitDeployedAction(in *os.File, out io.Writer, info colab.ProxyInfo, envCmd string, onOpenCode func() string) DeployedAction {
-	restore, err := BeginScreen(in, out)
-	if err != nil {
-		return ActionChat
-	}
-	defer restore()
-
-	cursor, note, offerInstall, buf := 0, "", false, make([]byte, 16)
-	for {
-		RenderDeployed(out, info, cursor, note, envCmd)
-		n, rerr := in.Read(buf)
-		if rerr != nil || n == 0 {
-			return ActionDetach
-		}
-		k, _ := DecodeInput(buf[:n])
-		switch k {
-		case KeyUp:
-			cursor = (cursor + 4) % 5
-		case KeyDown:
-			cursor = (cursor + 1) % 5
-		case KeyEnter:
-			if act, done := handleDeployedEnter(cursor, &offerInstall, &note, onOpenCode); done {
-				return act
-			}
-		case KeyEsc:
-			return ActionDetach
-		case KeyQuit:
-			return ActionStop
 		}
 	}
 }

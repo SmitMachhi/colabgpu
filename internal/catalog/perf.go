@@ -12,6 +12,9 @@ type PerfEstimate struct {
 	ModelBytes  int64
 	FitGrade    string
 	FitLabel    string
+	IsNinfer    bool
+	Vision      bool
+	MaxParallel int
 	MeasuredTPS float64
 }
 
@@ -36,6 +39,6 @@ func EstimatePerf(m Model, gpuMode string, eligible []string, quantLabel string,
 	return PerfEstimate{
 		ModelID: m.ID, TargetGPU: targetGPU, AutoPicked: autoPicked, VRAMGB: vram,
 		Quant: quantLabel, ModelBytes: bytes, FitGrade: grade, FitLabel: label,
-		MeasuredTPS: measuredTPS,
+		IsNinfer: m.IsNinfer, MeasuredTPS: measuredTPS,
 	}
 }
