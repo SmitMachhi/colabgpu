@@ -120,7 +120,15 @@ func resolveArtifactPreview(ctx context.Context, sum tui.ComputeSummary, rawMode
 }
 
 func cloneWithBench(src []catalog.ModelFit, sum tui.ComputeSummary) []catalog.ModelFit {
-	out := append([]catalog.ModelFit(nil), src...)
+	hasG4 := hasGPUCode(sum.EligibleGPUs, "G4")
+	allowNinfer := hasG4 && (sum.SelectedGPU == "" || strings.EqualFold(sum.SelectedGPU, "auto") || strings.EqualFold(catalog.NormalizeGPUCode(sum.SelectedGPU), "G4"))
+	out := make([]catalog.ModelFit, 0, len(src))
+	for _, f := range src {
+		if f.Model.IsNinfer && !allowNinfer {
+			continue
+		}
+		out = append(out, f)
+	}
 	gpu := sum.SelectedGPU
 	if (gpu == "" || strings.EqualFold(gpu, "auto")) && len(sum.EligibleGPUs) > 0 {
 		gpu = sum.EligibleGPUs[0]

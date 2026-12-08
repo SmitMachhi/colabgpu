@@ -26,7 +26,13 @@ func TestE2ETurboBadgeAndPreviewLadder(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/artifact-manifest.json"):
 			_, _ = io.WriteString(w, `{"sources":{"dflash2":{}},"conversion":{"recipe_details":{"vision":{}}},"runtime":{"dflash2_draft_tokens":{"recommended":7}}}`)
 		case r.URL.Path == "/models" && r.URL.Query().Get("search") == "-NInfer":
-			_, _ = io.WriteString(w, `[{"id":"neroued/Qwen4-35B-A3B-NInfer","pipeline_tag":"text-generation","downloads":900,"likes":80}]`)
+			_, _ = io.WriteString(w, `[{"id":"neroued/Qwen4-35B-A3B-NInfer","pipeline_tag":"text-generation","downloads":900,"likes":80},{"id":"WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-v3","downloads":500,"likes":10}]`)
+		case r.URL.Path == "/models" && r.URL.Query().Get("search") == "ninfer":
+			if r.URL.Query().Get("filter") == "gguf" {
+				_, _ = io.WriteString(w, `[]`)
+			} else {
+				_, _ = io.WriteString(w, `[{"id":"neroued/Qwen4-35B-A3B-NInfer","pipeline_tag":"image-text-to-text","downloads":900,"likes":80}]`)
+			}
 		case r.URL.Path == "/models":
 			_, _ = io.WriteString(w, `[{"id":"Qwen/Qwen4-35B-A3B-GGUF","pipeline_tag":"text-generation","downloads":800,"likes":50,"gguf":{"total":35000000000}}]`)
 		case strings.HasPrefix(r.URL.Path, "/models/"):
@@ -43,8 +49,17 @@ func TestE2ETurboBadgeAndPreviewLadder(t *testing.T) {
 	defer srv.Close()
 
 	fits, _, err := hf.FetchTrendingWithFamilies(context.Background(), srv.Client(), srv.URL+"/models", []string{"G4", "L4"}, nil, 15, 4)
-	if err != nil || len(fits) < 2 || !fits[0].Model.IsNinfer {
-		t.Fatalf("FetchTrendingWithFamilies G4 NInfer merge failed: fits=%+v err=%v", fits, err)
+	if err != nil || len(fits) != 2 || !fits[0].Model.IsNinfer || fits[0].Model.Q4Bytes != 22_000_000_000 {
+		t.Fatalf("FetchTrendingWithFamilies G4 NInfer merge/size failed: fits=%+v err=%v", fits, err)
+	}
+	searched, err := hf.SearchCategory(context.Background(), srv.Client(), srv.URL+"/models", "trending", "ninfer", []string{"L4"}, nil, 15)
+	if err != nil || len(searched) != 1 || !searched[0].Model.IsNinfer {
+		t.Fatalf("SearchCategory(\"ninfer\") failed: searched=%+v err=%v", searched, err)
+	}
+	autoFiltered := cloneWithBench(fits, tui.ComputeSummary{SelectedGPU: "auto", EligibleGPUs: []string{"G4", "L4"}})
+	l4Filtered := cloneWithBench(fits, tui.ComputeSummary{SelectedGPU: "L4", EligibleGPUs: []string{"G4", "L4"}})
+	if len(autoFiltered) != 2 || len(l4Filtered) != 1 || l4Filtered[0].Model.IsNinfer {
+		t.Fatalf("cloneWithBench G4 filter mismatch: auto=%d l4=%+v", len(autoFiltered), l4Filtered)
 	}
 	var step2Out, prevOut, sheetOut bytes.Buffer
 	sum := tui.ComputeSummary{SelectedGPU: "G4", EligibleGPUs: []string{"G4", "L4"}, Categories: []string{"Trending"}}

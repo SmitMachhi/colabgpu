@@ -33,14 +33,14 @@ func (s *categoryStore) startLiveTrending(ctx context.Context) {
 	s.ch["trending"] = ch
 	go func() {
 		client, bench := auth.NewHTTPClient(12*time.Second), catalog.LoadBench(benchPath())
-		fits, families, err := hf.FetchTrendingWithFamilies(ctx, client, hf.DefaultAPIURL, nil, bench, 15, 4)
+		fits, families, err := hf.FetchTrendingWithFamilies(ctx, client, hf.DefaultAPIURL, []string{"G4"}, bench, 15, 4)
 		res := hfResult{fits, err}
 		s.mu.Lock()
 		s.done["trending"] = res
 		if err == nil && len(families) > 0 {
 			s.cats = append(hf.Categories(), families...)
 			for _, f := range families {
-				s.ch[f.ID] = startHFCategory(ctx, "", f.ID, "", 15)
+				s.ch[f.ID] = startHFCategory(ctx, "G4", f.ID, "", 15)
 			}
 		}
 		s.mu.Unlock()

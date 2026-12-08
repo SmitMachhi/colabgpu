@@ -43,6 +43,9 @@ func ResolveRepoForGPU(ctx context.Context, client *http.Client, apiURL, rawInpu
 	}
 	m := toCatalogModel(it)
 	m.Q4Bytes = smallestQ4Bytes(it)
+	if m.Q4Bytes == 0 && m.IsNinfer {
+		_, m.Q4Bytes, _ = collectNinferFiles(it.Siblings)
+	}
 	targetGPU = catalog.NormalizeGPUCode(gpuMode)
 	if targetGPU == "" || strings.EqualFold(targetGPU, "auto") {
 		if ordered := catalog.OrderGPUsForModel(eligible, m.Q4Bytes); len(ordered) > 0 {

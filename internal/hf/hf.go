@@ -64,15 +64,19 @@ func fetchCategoryItems(ctx context.Context, client *http.Client, apiURL, catego
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, "", nil, 0, fmt.Errorf("decode huggingface response: %w", err)
 	}
-	if eligibleHasG4(eligible) {
+	if eligibleHasG4(eligible) || strings.Contains(strings.ToLower(query), "ninfer") {
 		if nURL := ninferQueryURL(apiURL, categoryID, query); nURL != "" {
-			items = mergeNinferItems(ctx, client, nURL, items)
+			capTrending := 0
+			if categoryID == "trending" && strings.TrimSpace(query) == "" {
+				capTrending = 3
+			}
+			items = mergeNinferItems(ctx, client, nURL, items, capTrending)
 		}
 	}
 	return items, apiURL, client, limit, nil
 }
 
-func mergeNinferItems(ctx context.Context, client *http.Client, nURL string, items []apiModel) []apiModel {
+func mergeNinferItems(ctx context.Context, client *http.Client, nURL string, items []apiModel, maxAdd int) []apiModel {
 	raw, err := getJSON(ctx, client, nURL)
 	if err != nil {
 		return items
@@ -87,9 +91,16 @@ func mergeNinferItems(ctx context.Context, client *http.Client, nURL string, ite
 	}
 	var merged []apiModel
 	for _, it := range nItems {
-		if isNinferID(it.ID) && !seen[it.ID] {
-			seen[it.ID] = true
-			merged = append(merged, it)
+		if !isNinferID(it.ID) || seen[it.ID] || isAdapterOrEmpty(it) {
+			continue
+		}
+		if maxAdd > 0 && isBrowseNoise(it) {
+			continue
+		}
+		seen[it.ID] = true
+		merged = append(merged, it)
+		if maxAdd > 0 && len(merged) >= maxAdd {
+			break
 		}
 	}
 	return append(merged, items...)
@@ -118,7 +129,7 @@ func filterLLMs(items []apiModel, eligible []string, bench map[string]float64, l
 			continue
 		}
 		m := toCatalogModel(it)
-		if nonBlackwell && m.IsNinfer {
+		if nonBlackwell && mode != "search" && m.IsNinfer {
 			continue
 		}
 		if mode == "trending" {

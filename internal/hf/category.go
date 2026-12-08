@@ -57,14 +57,13 @@ func categoryQueryURL(apiURL, categoryID, query string) string {
 }
 
 func ninferQueryURL(apiURL, categoryID, query string) string {
-	if strings.TrimSpace(query) != "" {
-		return ""
-	}
-	term := ""
-	if categoryID == "trending" {
-		term = "-NInfer"
-	} else if fam, ok := strings.CutPrefix(strings.TrimSpace(categoryID), "family:"); ok && fam != "" {
-		term = fam + " NInfer"
+	term := strings.TrimSpace(query)
+	if term == "" {
+		if categoryID == "trending" {
+			term = "-NInfer"
+		} else if fam, ok := strings.CutPrefix(strings.TrimSpace(categoryID), "family:"); ok && fam != "" {
+			term = fam + " NInfer"
+		}
 	}
 	if term == "" {
 		return ""
@@ -153,7 +152,7 @@ func isAdapterOrEmpty(it apiModel) bool {
 		return true
 	}
 	low := strings.ToLower(it.ID)
-	return strings.Contains(low, "-lora") || strings.Contains(low, "_lora")
+	return strings.Contains(low, "-lora") || strings.Contains(low, "_lora") || strings.Contains(low, "adapter") || strings.Contains(low, "ngram-table")
 }
 
 func isBrowseNoise(it apiModel) bool {
