@@ -101,8 +101,8 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 		return Diagnostic{
 			Code: "E0303", Category: "unsupported_arch", ExitCode: code, Retryable: true,
 			Message: fmt.Sprintf("installed llama.cpp does not support `%s` yet", arch),
-			Cause: raw, Note: "Colab runtime cached an older llama.cpp binary or model uses an unreleased arch",
-			Help: "pick a supported model via `colabgpu status --json` or reset VM cache with `colabgpu stop`",
+			Cause:   raw, Note: "Colab runtime cached an older llama.cpp binary or model uses an unreleased arch",
+			Help:        "pick a supported model via `colabgpu status --json` or reset VM cache with `colabgpu stop`",
 			NextCommand: "colabgpu status --json",
 		}
 	}
@@ -116,7 +116,7 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 		return Diagnostic{
 			Code: "E0302", Category: "invalid_gguf", ExitCode: code, Retryable: true,
 			Message: "GGUF file is not a standalone LLM weight file", Location: loc, Cause: cause,
-			Help: "pin an explicit model quant like `:Q4_K_M` or update colabgpu",
+			Help:        "pin an explicit model quant like `:Q4_K_M` or update colabgpu",
 			NextCommand: serveCmd(repo+":Q4_K_M", "-g auto --serve --json"),
 		}
 	}
@@ -124,7 +124,7 @@ func classifyRuntimeFailure(raw, low, repo string, code int) Diagnostic {
 		return Diagnostic{
 			Code: "E0304", Category: "oom_or_disk", ExitCode: code, Retryable: true,
 			Message: "model exceeds GPU VRAM or Colab VM memory/disk", Cause: raw,
-			Help: "pin a smaller quant (`:Q3_K_M` or `:IQ2_XS`) or target `-g rtx6000`",
+			Help:        "pin a smaller quant (`:Q3_K_M` or `:IQ2_XS`) or target `-g rtx6000`",
 			NextCommand: serveCmd(repo+":Q3_K_M", "-g auto --serve --json"),
 		}
 	}

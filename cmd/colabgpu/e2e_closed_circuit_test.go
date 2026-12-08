@@ -86,7 +86,9 @@ func TestE2EFleetCancelWaitingAndNoZeroPulled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	doneCh := make(chan error, 1)
-	go func() { doneCh <- runFleetWorker(ctx, cl, acc, execJobOpts{cmdStr: "true", wait: true, retryWait: time.Second}, 0, "T4", 2, fs) }()
+	go func() {
+		doneCh <- runFleetWorker(ctx, cl, acc, execJobOpts{cmdStr: "true", wait: true, retryWait: time.Second}, 0, "T4", 2, fs)
+	}()
 	time.Sleep(40 * time.Millisecond)
 
 	startStop := time.Now()

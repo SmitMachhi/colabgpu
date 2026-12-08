@@ -124,9 +124,24 @@ func runBootMonitor(ctx context.Context, cancelAll context.CancelFunc, f *os.Fil
 	msgCh, resCh := make(chan deployMsg, 32), make(chan bootResult, 1)
 	opts := upOptions{
 		model: modelID, gpuMode: gpuCode, runtimeName: runtimeName, port: 18100, ctxLen: ctxLen, ttl: 2 * time.Hour, idle: 30 * time.Minute, wait: waitBusy || isAutoGPU(gpuCode),
-		OnStage:     func(st int, note string) { select { case msgCh <- deployMsg{stage: st, note: note}: default: } },
-		OnEvent:     func(ev colab.BootEvent) { select { case msgCh <- deployMsg{isEvent: true, ev: ev}: default: } },
-		OnProvision: func(ev ProvisionEvent) { select { case msgCh <- deployMsg{prov: &ev}: default: } },
+		OnStage: func(st int, note string) {
+			select {
+			case msgCh <- deployMsg{stage: st, note: note}:
+			default:
+			}
+		},
+		OnEvent: func(ev colab.BootEvent) {
+			select {
+			case msgCh <- deployMsg{isEvent: true, ev: ev}:
+			default:
+			}
+		},
+		OnProvision: func(ev ProvisionEvent) {
+			select {
+			case msgCh <- deployMsg{prov: &ev}:
+			default:
+			}
+		},
 	}
 	go func() {
 		h, err := bootManagedRuntime(ctx, cancelAll, opts, io.Discard)

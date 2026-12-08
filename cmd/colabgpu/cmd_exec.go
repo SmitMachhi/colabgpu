@@ -20,7 +20,9 @@ import (
 
 type remoteExitError struct{ code int }
 
-func (e remoteExitError) Error() string { return fmt.Sprintf("remote command exited with status %d", e.code) }
+func (e remoteExitError) Error() string {
+	return fmt.Sprintf("remote command exited with status %d", e.code)
+}
 
 type envList []string
 

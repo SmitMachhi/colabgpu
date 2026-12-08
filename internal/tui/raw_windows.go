@@ -18,12 +18,12 @@ const (
 )
 
 var (
-	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
-	getConsoleMode           = kernel32.NewProc("GetConsoleMode")
-	setConsoleMode           = kernel32.NewProc("SetConsoleMode")
-	peekConsoleInput         = kernel32.NewProc("PeekConsoleInputW")
-	flushConsoleInputBuf     = kernel32.NewProc("FlushConsoleInputBuffer")
-	getConsoleScreenBufInfo  = kernel32.NewProc("GetConsoleScreenBufferInfo")
+	kernel32                = syscall.NewLazyDLL("kernel32.dll")
+	getConsoleMode          = kernel32.NewProc("GetConsoleMode")
+	setConsoleMode          = kernel32.NewProc("SetConsoleMode")
+	peekConsoleInput        = kernel32.NewProc("PeekConsoleInputW")
+	flushConsoleInputBuf    = kernel32.NewProc("FlushConsoleInputBuffer")
+	getConsoleScreenBufInfo = kernel32.NewProc("GetConsoleScreenBufferInfo")
 )
 
 type coord struct{ X, Y int16 }

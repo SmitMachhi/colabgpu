@@ -58,7 +58,9 @@ func runLazyDaemon(ctx context.Context, opts upOptions, out io.Writer) error {
 	}
 	cfg := colab.LazyConfig{
 		StateDir: auth.DefaultDir(), Port: opts.port, DefaultModel: opts.model, Idle: opts.idle,
-		Wake:     func(wctx context.Context, model string) (colab.WakeTarget, error) { return wakeLazyRuntime(wctx, opts, model, logOut) },
+		Wake: func(wctx context.Context, model string) (colab.WakeTarget, error) {
+			return wakeLazyRuntime(wctx, opts, model, logOut)
+		},
 		Sleep:    sleepLazyRuntime,
 		OnStatus: func(msg string) { fmt.Fprintf(logOut, "  [daemon] %s\n", msg) },
 	}

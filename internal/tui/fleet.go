@@ -27,12 +27,12 @@ type FleetWorker struct {
 }
 
 type FleetView struct {
-	Cmd                           string
-	StartedAt                     time.Time
+	Cmd                              string
+	StartedAt                        time.Time
 	StartCU, LiveCU, BurnRate, MaxCU float64
-	Selected, Scroll, Tick        int
-	Stopping                      bool
-	Workers                       []FleetWorker
+	Selected, Scroll, Tick           int
+	Stopping                         bool
+	Workers                          []FleetWorker
 }
 
 // RenderFleet draws the synchronized multi-GPU fleet cockpit into one atomic frame.

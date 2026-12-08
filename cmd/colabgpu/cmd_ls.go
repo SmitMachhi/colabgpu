@@ -18,13 +18,13 @@ import (
 )
 
 type lsPayload struct {
-	Tier         string               `json:"tier"`
-	RawTier      string               `json:"raw_tier"`
-	CCU          *colab.CCUInfo       `json:"ccu,omitempty"`
-	CCUError     string               `json:"ccu_error,omitempty"`
-	Specs        []colab.UnlockedSpec `json:"specs"`
-	EligibleGPUs []string             `json:"eligible_gpus"`
-	EligibleTPUs []string             `json:"eligible_tpus,omitempty"`
+	Tier         string                 `json:"tier"`
+	RawTier      string                 `json:"raw_tier"`
+	CCU          *colab.CCUInfo         `json:"ccu,omitempty"`
+	CCUError     string                 `json:"ccu_error,omitempty"`
+	Specs        []colab.UnlockedSpec   `json:"specs"`
+	EligibleGPUs []string               `json:"eligible_gpus"`
+	EligibleTPUs []string               `json:"eligible_tpus,omitempty"`
 	Models       []catalog.ModelFit     `json:"models"`
 	Runtimes     []colab.Runtime        `json:"runtimes,omitempty"`
 	Running      []colab.RunningRuntime `json:"running,omitempty"`
