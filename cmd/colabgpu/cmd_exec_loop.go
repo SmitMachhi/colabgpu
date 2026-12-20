@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -173,4 +175,16 @@ func shellJoinArgs(args []string) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(out, " "))
+}
+
+func parsePullSpec(spec, workdir string) (remotePath, localDst string) {
+	s := strings.TrimSpace(spec)
+	if s == "" {
+		return "", ""
+	}
+	if idx := strings.Index(s[min(len(s), 2):], ":"); idx >= 0 {
+		split := idx + 2
+		return strings.TrimSpace(s[:split]), strings.TrimSpace(s[split+1:])
+	}
+	return path.Join(workdir, strings.TrimPrefix(filepath.ToSlash(s), "./")), s
 }

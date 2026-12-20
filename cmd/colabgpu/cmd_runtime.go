@@ -1,4 +1,4 @@
-// cmd_runtime.go acquires, reuses, port-forwards, and budget-guards Colab runtimes for exec and shell.
+// cmd_runtime.go acquires, reuses, and budget-guards Colab runtimes for exec and shell.
 package main
 
 import (
@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
@@ -17,8 +16,8 @@ import (
 )
 
 type computeOpts struct {
-	gpuMode, runtimeName, oauthPath, project, label string
-	wait, forceNew                                  bool
+	gpuMode, runtimeName, oauthPath, project, label   string
+	wait, forceNew, noAlloc, shareActive, gpuExplicit bool
 }
 
 type computeRuntime struct {
@@ -40,7 +39,6 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	}
 	cl := newColabClient(cfg, creds)
 	_, _ = colab.ReapStale(ctx, cl, colab.DefaultJournalPath())
-
 	st, err := cl.FetchAccountStatus(ctx)
 	if err != nil {
 		return computeRuntime{}, err
@@ -56,11 +54,20 @@ func acquireComputeWithClient(ctx context.Context, cl *colab.Client, st colab.Ac
 	if wantName != "" && opts.forceNew {
 		return computeRuntime{}, errors.New("--runtime and --new cannot be used together")
 	}
+	if opts.noAlloc && opts.forceNew {
+		return computeRuntime{}, errors.New("--no-alloc and --new cannot be used together")
+	}
 	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, wantName, opts.gpuMode, opts.forceNew)
+	if !reused && opts.shareActive && wantName == "" && !opts.forceNew {
+		rt, tok, reused = matchAnyActiveCompute(st.ActiveRuntimes, opts.gpuMode, auth.DefaultDir())
+	}
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
+	if reused && wantName != "" && opts.gpuExplicit && !isAutoGPU(opts.gpuMode) && !gpuAllowed(gpu, opts.gpuMode) {
+		return computeRuntime{}, fmt.Errorf("runtime %q is %s, not %s", wantName, catalog.ChipDisplayName(gpu), catalog.ChipDisplayName(opts.gpuMode))
+	}
 	if !reused {
-		if wantName != "" {
-			return computeRuntime{}, fmt.Errorf("runtime %q is not active (expired or deleted; omit --runtime to provision a new GPU)", wantName)
+		if err := checkNoImplicitAlloc(st.ActiveRuntimes, opts, auth.DefaultDir(), colab.DefaultJournalPath()); err != nil {
+			return computeRuntime{}, err
 		}
 		var err error
 		rt, gpu, shape, err = provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, 1, opts.wait, 0, healthPath(), errOut, nil, nil)
@@ -70,9 +77,18 @@ func acquireComputeWithClient(ctx context.Context, cl *colab.Client, st colab.Ac
 	} else {
 		fmt.Fprintf(errOut, "  Reusing active %s (%s)...\n", catalog.ChipDisplayName(gpu), shape)
 	}
-	_ = colab.RecordLease(colab.DefaultJournalPath(), colab.Lease{
-		RuntimeName: rt.Name, GPU: gpu, Model: opts.label, PID: os.Getpid(), CreatedAt: time.Now(),
-	})
+	return finishComputeRuntime(cl, st, rt, gpu, shape, tok, opts.label, reused, opts.shareActive), nil
+}
+
+func finishComputeRuntime(cl *colab.Client, st colab.AccountStatus, rt colab.Runtime, gpu, shape, tok, label string, reused, shareActive bool) computeRuntime {
+	jPath := colab.DefaultJournalPath()
+	owner := colab.ActiveLeasePID(jPath, rt.Name)
+	ownsLease := !reused || (!shareActive && (owner == 0 || owner == os.Getpid()))
+	if ownsLease {
+		_ = colab.RecordLease(jPath, colab.Lease{
+			RuntimeName: rt.Name, GPU: gpu, Model: label, PID: os.Getpid(), CreatedAt: time.Now(),
+		})
+	}
 	cr := computeRuntime{cl: cl, rt: rt, gpu: gpu, shape: shape, agentToken: tok, reused: reused}
 	if st.CCU != nil {
 		cr.startCU, cr.rate = st.CCU.CurrentBalance, st.CCU.ConsumptionRateHourly
@@ -81,16 +97,44 @@ func acquireComputeWithClient(ctx context.Context, cl *colab.Client, st colab.Ac
 		cctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = cl.DeleteRuntime(cctx, rt.Name)
-		_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
+		_ = colab.RemoveLease(jPath, rt.Name)
 		removeExecSessionFor(auth.DefaultDir(), rt.Name)
 	}
-	cr.detachFn = func() { _ = colab.MarkDetached(colab.DefaultJournalPath(), rt.Name) }
-	return cr, nil
+	cr.detachFn = func() {
+		if ownsLease {
+			_ = colab.MarkDetached(jPath, rt.Name)
+		}
+	}
+	return cr
+}
+
+func checkNoImplicitAlloc(active []colab.Runtime, opts computeOpts, dir, jPath string) error {
+	if wantName := strings.TrimSpace(opts.runtimeName); wantName != "" {
+		return fmt.Errorf("runtime %q is not active (expired or deleted; omit --runtime to provision a new GPU)", wantName)
+	}
+	if opts.noAlloc {
+		return fmt.Errorf("no active Colab runtime matching %s (omit --no-alloc or pass --new -g <GPU> to provision)", firstNonEmpty(opts.gpuMode, "auto"))
+	}
+	if opts.forceNew || opts.gpuExplicit {
+		return nil
+	}
+	self := os.Getpid()
+	for _, r := range active {
+		if owner := colab.ActiveLeasePID(jPath, r.Name); gpuAllowed(r.RuntimeSpec.Accelerator, opts.gpuMode) && owner > 0 && owner != self {
+			return fmt.Errorf("active %s runtime %q is in use by PID %d (pass --runtime %s to share it, or --new -g <GPU> to provision another)",
+				catalog.ChipDisplayName(r.RuntimeSpec.Accelerator), r.Name, owner, r.Name)
+		}
+	}
+	if latest, ok := loadLatestExecSession(dir); ok {
+		gpuHint := firstNonEmpty(latest.GPU, "auto")
+		return fmt.Errorf("previous %s runtime %q is no longer active (pass --new -g %s to provision a new GPU)",
+			catalog.ChipDisplayName(gpuHint), latest.RuntimeName, gpuHint)
+	}
+	return nil
 }
 
 func matchWarmCompute(active []colab.Runtime, wantName, wantGPU string, forceNew bool) (colab.Runtime, string, bool) {
-	dir, jPath := auth.DefaultDir(), colab.DefaultJournalPath()
-	return matchWarmComputePaths(active, wantName, wantGPU, forceNew, dir, jPath)
+	return matchWarmComputePaths(active, wantName, wantGPU, forceNew, auth.DefaultDir(), colab.DefaultJournalPath())
 }
 
 func matchWarmComputePaths(active []colab.Runtime, wantName, wantGPU string, forceNew bool, dir, jPath string) (colab.Runtime, string, bool) {
@@ -98,10 +142,8 @@ func matchWarmComputePaths(active []colab.Runtime, wantName, wantGPU string, for
 	if wantName != "" {
 		for _, r := range active {
 			if r.Name == wantName {
-				if s, ok := loadExecSessionFor(dir, r.Name); ok {
-					return r, s.AgentToken, true
-				}
-				return r, "", true
+				s, _ := loadExecSessionFor(dir, r.Name)
+				return r, s.AgentToken, true
 			}
 		}
 		return colab.Runtime{}, "", false
@@ -109,77 +151,37 @@ func matchWarmComputePaths(active []colab.Runtime, wantName, wantGPU string, for
 	if forceNew {
 		return colab.Runtime{}, "", false
 	}
+	return selectWarmRuntime(active, wantGPU, dir, jPath, true)
+}
+
+func matchAnyActiveCompute(active []colab.Runtime, wantGPU, dir string) (colab.Runtime, string, bool) {
+	return selectWarmRuntime(active, wantGPU, dir, "", false)
+}
+
+func selectWarmRuntime(active []colab.Runtime, wantGPU, dir, jPath string, checkOwner bool) (colab.Runtime, string, bool) {
 	self := os.Getpid()
-	latest, hasLatest := loadLatestExecSession(dir)
-	if hasLatest {
+	eligible := func(r colab.Runtime) bool {
+		if !gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) {
+			return false
+		}
+		if !checkOwner {
+			return true
+		}
+		owner := colab.ActiveLeasePID(jPath, r.Name)
+		return owner == 0 || owner == self
+	}
+	if latest, ok := loadLatestExecSession(dir); ok {
 		for _, r := range active {
-			owner := colab.ActiveLeasePID(jPath, r.Name)
-			if r.Name == latest.RuntimeName && gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) && (owner == 0 || owner == self) {
+			if r.Name == latest.RuntimeName && eligible(r) {
 				return r, latest.AgentToken, true
 			}
 		}
 	}
 	for _, r := range active {
-		owner := colab.ActiveLeasePID(jPath, r.Name)
-		if gpuAllowed(r.RuntimeSpec.Accelerator, wantGPU) && (owner == 0 || owner == self) {
-			if s, ok := loadExecSessionFor(dir, r.Name); ok {
-				return r, s.AgentToken, true
-			}
-			return r, "", true
+		if eligible(r) {
+			s, _ := loadExecSessionFor(dir, r.Name)
+			return r, s.AgentToken, true
 		}
 	}
 	return colab.Runtime{}, "", false
-}
-
-func startForwardProxy(ctx context.Context, cl *colab.Client, rt colab.Runtime, remotePort int, errOut io.Writer) (colab.ProxyInfo, context.CancelFunc, error) {
-	pctx, cancel := context.WithCancel(ctx)
-	fwdRT := rt
-	subpath := false
-	if pc, err := cl.FetchPortProxyToken(ctx, rt, remotePort); err == nil && pc.URL != "" {
-		fwdRT.ConnectionInfo = pc
-	} else {
-		subpath = true
-	}
-	seed := colab.ProxyInfo{
-		Model: fmt.Sprintf("port:%d", remotePort), GPU: rt.RuntimeSpec.Accelerator, Shape: rt.RuntimeSpec.Shape,
-		RuntimeName: rt.Name, UseSubpathProxy: subpath, RemotePort: remotePort, StartedAt: time.Now(),
-	}
-	info, err := colab.StartProxy(pctx, cl, fwdRT, seed, "", remotePort, 0, 0, cancel)
-	if err != nil {
-		info, err = colab.StartProxy(pctx, cl, fwdRT, seed, "", 0, 0, 0, cancel)
-	}
-	if err != nil {
-		cancel()
-		return colab.ProxyInfo{}, nil, err
-	}
-	fmt.Fprintf(errOut, "  Forward :%d -> %s (TLS 1.3 X25519MLKEM768 · Bearer %s · CA %s)\n", remotePort, info.LocalURL, info.APIKey, info.CACertPath)
-	return info, cancel, nil
-}
-
-func watchMaxCU(ctx context.Context, cl *colab.Client, maxCU, startCU float64, poll time.Duration, onExceeded func(float64)) {
-	if maxCU <= 0 || startCU <= 0 || cl == nil || onExceeded == nil {
-		return
-	}
-	if poll <= 0 {
-		poll = 60 * time.Second
-	}
-	tick := time.NewTicker(poll)
-	defer tick.Stop()
-	var once sync.Once
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			ccu, err := cl.FetchCCUInfo(qctx)
-			cancel()
-			if err == nil && ccu != nil {
-				if spent := startCU - ccu.CurrentBalance; spent >= maxCU {
-					once.Do(func() { onExceeded(spent) })
-					return
-				}
-			}
-		}
-	}
 }

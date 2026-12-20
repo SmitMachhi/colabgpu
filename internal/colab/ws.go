@@ -64,7 +64,7 @@ func dialWSConn(ctx context.Context, u *url.URL) (net.Conn, error) {
 			hostPort += ":80"
 		}
 	}
-	d := &net.Dialer{Timeout: 10 * time.Second}
+	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
 	var conn net.Conn
 	var err error
 	if proxyURL, perr := http.ProxyFromEnvironment(&http.Request{URL: u}); perr == nil && proxyURL != nil {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -72,6 +73,7 @@ func defaultTokenPath() string { return filepath.Join(DefaultDir(), "token.json"
 // NewHTTPClient returns an HTTPS client honoring HTTP(S)_PROXY, SSL_CERT_FILE, and PQC TLS 1.3.
 func NewHTTPClient(timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	tr.TLSClientConfig = pqc.ClientTLSConfig("", "")
 	return &http.Client{Timeout: timeout, Transport: tr}
 }

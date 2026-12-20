@@ -15,9 +15,10 @@ import (
 )
 
 type WSConn struct {
-	conn net.Conn
-	br   *bufio.Reader
-	mu   sync.Mutex
+	conn     net.Conn
+	br       *bufio.Reader
+	mu       sync.Mutex
+	readIdle time.Duration
 }
 
 // DialWS connects and upgrades to relPath on the runtime proxy, retaining any buffered frames.
@@ -55,10 +56,47 @@ func DialTerminalWS(ctx context.Context, connInfo ConnectionInfo, termName strin
 	return DialWS(ctx, connInfo, "/terminals/websocket/"+url.PathEscape(termName))
 }
 
+// SetReadIdle refreshes the underlying read deadline before each frame (including Ping/Pong).
+func (c *WSConn) SetReadIdle(d time.Duration) {
+	c.mu.Lock()
+	c.readIdle = d
+	c.mu.Unlock()
+	if d > 0 {
+		_ = c.conn.SetReadDeadline(time.Now().Add(d))
+	} else {
+		_ = c.conn.SetReadDeadline(time.Time{})
+	}
+}
+
+// StartPingLoop sends periodic WebSocket Ping frames until done closes or a write fails.
+func (c *WSConn) StartPingLoop(done <-chan struct{}, interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			if c.WritePing([]byte("keepalive")) != nil {
+				return
+			}
+		}
+	}
+}
+
 // ReadText reads the next complete text or binary WebSocket message, handling Ping/Pong and Close frames.
 func (c *WSConn) ReadText() ([]byte, error) {
 	var frag []byte
 	for {
+		c.mu.Lock()
+		idle := c.readIdle
+		c.mu.Unlock()
+		if idle > 0 {
+			_ = c.conn.SetReadDeadline(time.Now().Add(idle))
+		}
 		fin, op, payload, err := readWSFrame(c.br)
 		if err != nil {
 			return nil, err

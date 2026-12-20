@@ -18,18 +18,11 @@ func parseGPUSpec(spec string, count int) ([]string, error) {
 	if count == 0 {
 		count = 1
 	}
-	if count < 1 {
-		return nil, fmt.Errorf("invalid worker count %d (must be >= 1)", count)
+	if count < 1 || count > maxFleetWorkers {
+		return nil, fmt.Errorf("invalid worker count %d (must be 1..%d)", count, maxFleetWorkers)
 	}
-	if count > maxFleetWorkers {
-		return nil, fmt.Errorf("too many workers (%d; max %d)", count, maxFleetWorkers)
-	}
-	raw := strings.TrimSpace(spec)
-	if raw == "" {
-		raw = "auto"
-	}
-	hasFleetSyntax := strings.Contains(raw, ",") || hasMultiplierPrefix(raw)
-	if count > 1 && hasFleetSyntax {
+	raw := firstNonEmpty(spec, "auto")
+	if count > 1 && (strings.Contains(raw, ",") || hasMultiplierPrefix(raw)) {
 		return nil, fmt.Errorf("cannot combine -n %d with multi-GPU spec %q", count, spec)
 	}
 	out, err := expandFleetTokens(raw)
@@ -158,7 +151,8 @@ func writeFleetDryRun(specs []string, o execJobOpts, asJSON bool, out io.Writer)
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{
 			"dry_run": true, "mode": "exec", "gpu_mode": o.gpuMode, "workers": rows, "cmd": o.cmdStr,
-			"sync": o.syncDir, "pull": o.pullSpec, "max_cu": o.maxCU, "port": o.rport, "keep": o.keep, "wait": o.wait, "new": o.forceNew,
+			"sync": o.syncDir, "pull": o.pullSpec, "max_cu": o.maxCU, "port": o.ports.firstRemote(), "ports": o.ports.specs(),
+			"keep": o.keep, "wait": o.wait, "new": o.forceNew, "no_alloc": o.noAlloc,
 		})
 	}
 	fmt.Fprintf(out, "[DRY RUN] colabgpu exec fleet (%d GPUs)\n  Cmd: %s\n", len(specs), o.cmdStr)
@@ -176,10 +170,17 @@ func writeExecDryRun(o execJobOpts, asJSON bool, out io.Writer) error {
 	if asJSON {
 		return json.NewEncoder(out).Encode(map[string]any{
 			"dry_run": true, "mode": "exec", "gpu_mode": o.gpuMode, "cmd": o.cmdStr,
-			"sync": o.syncDir, "pull": o.pullSpec, "max_cu": o.maxCU, "port": o.rport, "keep": o.keep, "wait": o.wait, "new": o.forceNew,
+			"sync": o.syncDir, "pull": o.pullSpec, "max_cu": o.maxCU, "port": o.ports.firstRemote(), "ports": o.ports.specs(),
+			"keep": o.keep, "wait": o.wait, "new": o.forceNew, "no_alloc": o.noAlloc,
 		})
 	}
-	fmt.Fprintf(out, "[DRY RUN] colabgpu exec\n  GPU: %s\n  Cmd: %s\n", o.gpuMode, o.cmdStr)
+	fmt.Fprintf(out, "[DRY RUN] colabgpu exec\n  GPU: %s\n", o.gpuMode)
+	if o.cmdStr != "" {
+		fmt.Fprintf(out, "  Cmd: %s\n", o.cmdStr)
+	}
+	for _, m := range o.ports {
+		fmt.Fprintf(out, "  Forward: :%d -> http://127.0.0.1:%d (HTTP loopback · upstream PQC TLS 1.3)\n", m.Remote, m.Local)
+	}
 	if o.wait {
 		fmt.Fprintln(out, "  Wait: retry every 30s if busy")
 	}

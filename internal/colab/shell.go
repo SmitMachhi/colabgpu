@@ -27,6 +27,9 @@ func RunShell(ctx context.Context, client *http.Client, conn ConnectionInfo, in 
 	done := make(chan struct{})
 	defer close(done)
 
+	ws.SetReadIdle(90 * time.Second)
+	go ws.StartPingLoop(done, 30*time.Second)
+
 	lastCols, lastRows := 0, 0
 	if sizeFn != nil {
 		lastCols, lastRows = sizeFn()

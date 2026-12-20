@@ -87,7 +87,7 @@ func (s *lazyState) commitWakeLocked(wt WakeTarget) error {
 	s.connPtr.Store(&pc)
 	wCtx, wCancel := context.WithCancel(s.rootCtx)
 	s.wakeCancel = wCancel
-	go refreshLoop(wCtx, wt.Client, wt.Info.RuntimeName, 8000, wt.Info.UseSubpathProxy, &s.connPtr)
+	go refreshLoop(wCtx, wt.Client, wt.Info.RuntimeName, 8000, wt.Info.UseSubpathProxy, &s.connPtr, nil, true)
 	saveSession(s.cfg.StateDir, wt.Info)
 	s.lastAct.Store(time.Now().UnixNano())
 	return nil
