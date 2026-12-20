@@ -87,7 +87,7 @@ func wakeLazyRuntime(ctx context.Context, opts upOptions, model string, progress
 	if err != nil {
 		return colab.WakeTarget{}, mapAuthErr(err)
 	}
-	cl := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	cl := newColabClient(cfg, creds)
 	_, _ = colab.ReapStale(ctx, cl, colab.DefaultJournalPath())
 	st, err := cl.FetchAccountStatus(ctx)
 	if err != nil {

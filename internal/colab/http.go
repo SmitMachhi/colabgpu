@@ -25,6 +25,15 @@ func envTransport() *http.Transport {
 	return tr
 }
 
+func (c *Client) authToken(ctx context.Context) string {
+	if c.TokenFunc != nil {
+		if fresh, err := c.TokenFunc(ctx); err == nil && strings.TrimSpace(fresh) != "" {
+			return strings.TrimSpace(fresh)
+		}
+	}
+	return c.Token
+}
+
 func (c *Client) doJSON(ctx context.Context, method, path string, payload any) ([]byte, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
 	if base == "" {
@@ -50,7 +59,7 @@ func (c *Client) doURL(ctx context.Context, method, fullURL string, extra map[st
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Authorization", "Bearer "+c.authToken(ctx))
 	req.Header.Set("Accept", "application/json")
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")

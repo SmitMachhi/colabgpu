@@ -1,10 +1,9 @@
-// kernel.go provides Jupyter kernel fallback launching, log tailing, and /v1/models probing.
+// kernel.go provides Jupyter kernel lifecycle helpers, log tailing, and /v1/models probing.
 package colab
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,71 +12,78 @@ import (
 	"time"
 )
 
+func setProxyHeaders(req *http.Request, token string) {
+	req.Header.Set("X-Colab-Client-Agent", "colab-cli")
+	if token != "" {
+		req.Header.Set("X-Colab-Runtime-Proxy-Token", token)
+	}
+}
+
 func startViaKernel(ctx context.Context, client *http.Client, conn ConnectionInfo, shellCmd string) error {
-	base := strings.TrimRight(strings.TrimSpace(conn.URL), "/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/kernels?authuser=0", strings.NewReader(`{"name":"python3"}`))
+	id, err := createKernel(ctx, client, conn)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Colab-Client-Agent", "colab-cli")
-	if conn.Token != "" {
-		req.Header.Set("X-Colab-Runtime-Proxy-Token", conn.Token)
+	py := fmt.Sprintf("import subprocess; subprocess.Popen(['nohup','sh','-c',%q], start_new_session=True)", shellCmd)
+	msg, err := buildKernelExecuteMsg(newUUID(), py)
+	if err != nil {
+		return err
 	}
+	return sendWSFrame(ctx, conn, "/api/kernels/"+url.PathEscape(id)+"/channels", msg)
+}
+
+func createKernel(ctx context.Context, client *http.Client, conn ConnectionInfo) (string, error) {
+	base := strings.TrimRight(strings.TrimSpace(conn.URL), "/")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/kernels?authuser=0", strings.NewReader(`{"name":"python3"}`))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	setProxyHeaders(req, conn.Token)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("create kernel: %w", err)
+		return "", fmt.Errorf("create kernel: %w", err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("POST /api/kernels HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return "", fmt.Errorf("POST /api/kernels HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	var k struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(raw, &k); err != nil || k.ID == "" {
-		return fmt.Errorf("decode kernel id from %q", string(raw))
+	if err := json.Unmarshal(raw, &k); err != nil || strings.TrimSpace(k.ID) == "" {
+		return "", fmt.Errorf("decode kernel id from %q", string(raw))
 	}
-	py := fmt.Sprintf("import subprocess; subprocess.Popen(['nohup','sh','-c',%q], start_new_session=True)", shellCmd)
-	msg, _ := json.Marshal(map[string]any{
-		"header":        map[string]any{"msg_id": newUUID(), "username": "colabgpu", "session": newUUID(), "msg_type": "execute_request", "version": "5.3"},
-		"parent_header": map[string]any{},
-		"metadata":      map[string]any{},
-		"content":       map[string]any{"code": py, "silent": true, "store_history": false, "user_expressions": map[string]any{}, "allow_stdin": false},
-		"channel":       "shell",
-	})
-	return sendWSFrame(ctx, conn, "/api/kernels/"+url.PathEscape(k.ID)+"/channels", msg)
+	return k.ID, nil
 }
 
-func waitReadyAndTail(ctx context.Context, client *http.Client, conn, portConn ConnectionInfo, rport int, poll time.Duration, wantModel string, progress io.Writer, onEvent func(BootEvent)) (bool, error) {
-	portURL, err := portProxyURL(conn.URL, rport)
+func deleteKernel(client *http.Client, conn ConnectionInfo, kernelID string) {
+	if kernelID == "" || strings.TrimSpace(conn.URL) == "" {
+		return
+	}
+	dctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	u := strings.TrimRight(strings.TrimSpace(conn.URL), "/") + "/api/kernels/" + url.PathEscape(kernelID) + "?authuser=0"
+	req, err := http.NewRequestWithContext(dctx, http.MethodDelete, u, http.NoBody)
 	if err != nil {
-		return false, err
+		return
 	}
-	subpathURL := strings.TrimRight(strings.TrimSpace(conn.URL), "/") + fmt.Sprintf("/proxy/%d", rport)
-	printed := 0
-	for {
-		if portConn.URL != "" && probeModelsOK(ctx, client, strings.TrimRight(portConn.URL, "/")+"/v1/models", portConn.Token, wantModel) {
-			return false, nil
-		}
-		if probeModelsOK(ctx, client, strings.TrimRight(portURL, "/")+"/v1/models", conn.Token, wantModel) {
-			return false, nil
-		}
-		if probeModelsOK(ctx, client, subpathURL+"/v1/models", conn.Token, wantModel) {
-			return true, nil
-		}
-		var fatal error
-		printed, fatal = tailRemoteLog(ctx, client, conn, printed, progress, onEvent)
-		if fatal != nil {
-			return false, fatal
-		}
-		select {
-		case <-ctx.Done():
-			return false, errors.New("cancelled waiting for remote model readiness")
-		case <-time.After(poll):
-		}
+	setProxyHeaders(req, conn.Token)
+	if resp, err := client.Do(req); err == nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
 	}
+}
+
+func buildKernelExecuteMsg(sessionID, code string) ([]byte, error) {
+	return json.Marshal(map[string]any{
+		"header":        map[string]any{"msg_id": newUUID(), "username": "colabgpu", "session": sessionID, "msg_type": "execute_request", "version": "5.3"},
+		"parent_header": map[string]any{},
+		"metadata":      map[string]any{},
+		"content":       map[string]any{"code": code, "silent": true, "store_history": false, "user_expressions": map[string]any{}, "allow_stdin": false},
+		"channel":       "shell",
+	})
 }
 
 func probeModelsOK(ctx context.Context, client *http.Client, readyURL, token, wantModel string) bool {
@@ -85,10 +91,7 @@ func probeModelsOK(ctx context.Context, client *http.Client, readyURL, token, wa
 	if err != nil {
 		return false
 	}
-	req.Header.Set("X-Colab-Client-Agent", "colab-cli")
-	if token != "" {
-		req.Header.Set("X-Colab-Runtime-Proxy-Token", token)
-	}
+	setProxyHeaders(req, token)
 	resp, err := client.Do(req)
 	if err != nil {
 		return false
@@ -171,10 +174,7 @@ func readRemoteContents(ctx context.Context, client *http.Client, conn Connectio
 	if err != nil {
 		return ""
 	}
-	req.Header.Set("X-Colab-Client-Agent", "colab-cli")
-	if conn.Token != "" {
-		req.Header.Set("X-Colab-Runtime-Proxy-Token", conn.Token)
-	}
+	setProxyHeaders(req, conn.Token)
 	resp, err := client.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		if resp != nil {

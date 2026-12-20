@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -133,10 +134,7 @@ func createTerminal(ctx context.Context, client *http.Client, conn ConnectionInf
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("X-Colab-Client-Agent", "colab-cli")
-	if conn.Token != "" {
-		req.Header.Set("X-Colab-Runtime-Proxy-Token", conn.Token)
-	}
+	setProxyHeaders(req, conn.Token)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("create terminal: %w", err)
@@ -153,4 +151,34 @@ func createTerminal(ctx context.Context, client *http.Client, conn ConnectionInf
 		return "", fmt.Errorf("decode terminal name from %q", string(raw))
 	}
 	return out.Name, nil
+}
+
+func waitReadyAndTail(ctx context.Context, client *http.Client, conn, portConn ConnectionInfo, rport int, poll time.Duration, wantModel string, progress io.Writer, onEvent func(BootEvent)) (bool, error) {
+	portURL, err := portProxyURL(conn.URL, rport)
+	if err != nil {
+		return false, err
+	}
+	subpathURL := strings.TrimRight(strings.TrimSpace(conn.URL), "/") + fmt.Sprintf("/proxy/%d", rport)
+	printed := 0
+	for {
+		if portConn.URL != "" && probeModelsOK(ctx, client, strings.TrimRight(portConn.URL, "/")+"/v1/models", portConn.Token, wantModel) {
+			return false, nil
+		}
+		if probeModelsOK(ctx, client, strings.TrimRight(portURL, "/")+"/v1/models", conn.Token, wantModel) {
+			return false, nil
+		}
+		if probeModelsOK(ctx, client, subpathURL+"/v1/models", conn.Token, wantModel) {
+			return true, nil
+		}
+		var fatal error
+		printed, fatal = tailRemoteLog(ctx, client, conn, printed, progress, onEvent)
+		if fatal != nil {
+			return false, fatal
+		}
+		select {
+		case <-ctx.Done():
+			return false, errors.New("cancelled waiting for remote model readiness")
+		case <-time.After(poll):
+		}
+	}
 }

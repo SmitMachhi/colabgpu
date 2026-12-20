@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SmitMachhi/colabgpu/internal/auth"
@@ -64,7 +65,23 @@ func authedClient(ctx context.Context, oauthPath, project string) (*colab.Client
 	if err != nil {
 		return nil, mapAuthErr(err)
 	}
-	return &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}, nil
+	return newColabClient(cfg, creds), nil
+}
+
+func newColabClient(cfg auth.Config, creds auth.Credentials) *colab.Client {
+	var mu sync.Mutex
+	return &colab.Client{
+		Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient,
+		TokenFunc: func(ctx context.Context) (string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			fresh, err := auth.GetCredentials(ctx, cfg)
+			if err != nil {
+				return "", err
+			}
+			return fresh.AccessToken, nil
+		},
+	}
 }
 
 func stopManagedLeases(ctx context.Context, cl *colab.Client, jPath string, includeAll bool) int {

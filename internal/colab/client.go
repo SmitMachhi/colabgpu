@@ -20,6 +20,7 @@ const (
 type Client struct {
 	BaseURL, TunnelURL, Token, QuotaProject string
 	HTTP                                    *http.Client
+	TokenFunc                               func(context.Context) (string, error)
 }
 
 // FetchAccountStatus concurrently queries live subscription, specs, active runtimes, and CU balance.

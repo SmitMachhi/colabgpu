@@ -1,4 +1,4 @@
-// ws_conn.go provides a full-duplex RFC 6455 terminal WebSocket client with Ping/Pong and fragmentation.
+// ws_conn.go provides a full-duplex RFC 6455 WebSocket client with Ping/Pong and fragmentation.
 package colab
 
 import (
@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 type WSConn struct {
@@ -19,8 +20,8 @@ type WSConn struct {
 	mu   sync.Mutex
 }
 
-// DialTerminalWS connects and upgrades to /terminals/websocket/<termName> retaining any buffered frames.
-func DialTerminalWS(ctx context.Context, connInfo ConnectionInfo, termName string) (*WSConn, error) {
+// DialWS connects and upgrades to relPath on the runtime proxy, retaining any buffered frames.
+func DialWS(ctx context.Context, connInfo ConnectionInfo, relPath string) (*WSConn, error) {
 	u, err := url.Parse(strings.TrimSpace(connInfo.URL))
 	if err != nil {
 		return nil, err
@@ -29,7 +30,14 @@ func DialTerminalWS(ctx context.Context, connInfo ConnectionInfo, termName strin
 	if err != nil {
 		return nil, err
 	}
-	wsPath := strings.TrimRight(u.Path, "/") + "/terminals/websocket/" + url.PathEscape(termName) + "?authuser=0"
+	if dl, ok := ctx.Deadline(); ok {
+		_ = netConn.SetDeadline(dl)
+	}
+	sep := "?"
+	if strings.Contains(relPath, "?") {
+		sep = "&"
+	}
+	wsPath := strings.TrimRight(u.Path, "/") + relPath + sep + "authuser=0"
 	if connInfo.Token != "" {
 		wsPath += "&colab-runtime-proxy-token=" + url.QueryEscape(connInfo.Token)
 	}
@@ -38,7 +46,13 @@ func DialTerminalWS(ctx context.Context, connInfo ConnectionInfo, termName strin
 		_ = netConn.Close()
 		return nil, err
 	}
+	_ = netConn.SetDeadline(time.Time{})
 	return &WSConn{conn: netConn, br: br}, nil
+}
+
+// DialTerminalWS connects and upgrades to /terminals/websocket/<termName> retaining any buffered frames.
+func DialTerminalWS(ctx context.Context, connInfo ConnectionInfo, termName string) (*WSConn, error) {
+	return DialWS(ctx, connInfo, "/terminals/websocket/"+url.PathEscape(termName))
 }
 
 // ReadText reads the next complete text or binary WebSocket message, handling Ping/Pong and Close frames.
@@ -72,6 +86,11 @@ func (c *WSConn) ReadText() ([]byte, error) {
 // WriteText sends a masked WebSocket text frame safely across goroutines.
 func (c *WSConn) WriteText(payload []byte) error {
 	return c.writeFrame(0x81, payload)
+}
+
+// WritePing sends a masked WebSocket ping frame safely across goroutines.
+func (c *WSConn) WritePing(payload []byte) error {
+	return c.writeFrame(0x89, payload)
 }
 
 // WriteClose sends a masked WebSocket close frame safely across goroutines.

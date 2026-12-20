@@ -41,13 +41,11 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	info.BaseURL = info.LocalURL + "/v1"
 	info.APIKey, info.CACertPath, info.PQCGroup = apiKey, caPath, "X25519MLKEM768 (PQC)"
 	saveSession(stateDir, info)
-
 	var connPtr atomic.Pointer[proxyConn]
 	pc := proxyConn{ConnectionInfo: rt.ConnectionInfo, UseSubpath: info.UseSubpathProxy}
 	connPtr.Store(&pc)
 	var lastAct, inFlight atomic.Int64
 	lastAct.Store(time.Now().UnixNano())
-
 	mux := buildProxyMux(&connPtr, &lastAct, &inFlight, info, cancelAll)
 	srv := &http.Server{Handler: secureMiddleware(apiKey, mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(tls.NewListener(ln, pqc.ServerTLSConfig(leaf))) }()
@@ -140,11 +138,12 @@ func refreshLoop(ctx context.Context, client *Client, rtName string, rport int, 
 	if rport <= 0 {
 		rport = 8000
 	}
-	for {
-		old := ptr.Load()
-		if old == nil {
-			return
-		}
+	old := ptr.Load()
+	if old == nil {
+		return
+	}
+	defer StartKeepAlive(ctx, client, Runtime{Name: rtName, ConnectionInfo: old.ConnectionInfo}, 0)()
+	for ; old != nil; old = ptr.Load() {
 		select {
 		case <-ctx.Done():
 			return

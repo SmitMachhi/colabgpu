@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,7 +38,7 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	if err != nil {
 		return computeRuntime{}, mapAuthErr(err)
 	}
-	cl := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	cl := newColabClient(cfg, creds)
 	_, _ = colab.ReapStale(ctx, cl, colab.DefaultJournalPath())
 
 	st, err := cl.FetchAccountStatus(ctx)
@@ -47,9 +48,21 @@ func acquireComputeRuntime(ctx context.Context, opts computeOpts, errOut io.Writ
 	if st.Tier == "FREE" {
 		return computeRuntime{}, exitError{code: 3, err: errors.New("paid Google AI Pro / Colab Pro subscription required")}
 	}
-	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, opts.runtimeName, opts.gpuMode, opts.forceNew)
+	return acquireComputeWithClient(ctx, cl, st, opts, errOut)
+}
+
+func acquireComputeWithClient(ctx context.Context, cl *colab.Client, st colab.AccountStatus, opts computeOpts, errOut io.Writer) (computeRuntime, error) {
+	wantName := strings.TrimSpace(opts.runtimeName)
+	if wantName != "" && opts.forceNew {
+		return computeRuntime{}, errors.New("--runtime and --new cannot be used together")
+	}
+	rt, tok, reused := matchWarmCompute(st.ActiveRuntimes, wantName, opts.gpuMode, opts.forceNew)
 	gpu, shape := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape
 	if !reused {
+		if wantName != "" {
+			return computeRuntime{}, fmt.Errorf("runtime %q is not active (expired or deleted; omit --runtime to provision a new GPU)", wantName)
+		}
+		var err error
 		rt, gpu, shape, err = provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, 1, opts.wait, 0, healthPath(), errOut, nil, nil)
 		if err != nil {
 			return computeRuntime{}, exitError{code: 4, err: err}
@@ -81,9 +94,7 @@ func matchWarmCompute(active []colab.Runtime, wantName, wantGPU string, forceNew
 }
 
 func matchWarmComputePaths(active []colab.Runtime, wantName, wantGPU string, forceNew bool, dir, jPath string) (colab.Runtime, string, bool) {
-	if forceNew && wantName == "" {
-		return colab.Runtime{}, "", false
-	}
+	wantName = strings.TrimSpace(wantName)
 	if wantName != "" {
 		for _, r := range active {
 			if r.Name == wantName {
@@ -93,6 +104,10 @@ func matchWarmComputePaths(active []colab.Runtime, wantName, wantGPU string, for
 				return r, "", true
 			}
 		}
+		return colab.Runtime{}, "", false
+	}
+	if forceNew {
+		return colab.Runtime{}, "", false
 	}
 	self := os.Getpid()
 	latest, hasLatest := loadLatestExecSession(dir)
