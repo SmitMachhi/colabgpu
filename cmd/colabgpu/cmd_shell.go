@@ -48,6 +48,7 @@ func cmdShell(ctx context.Context, args []string, in io.Reader, out, errOut io.W
 	}
 	keepAfter := false
 	defer func() { teardownCompute(cr, keepAfter, errOut) }()
+	defer colab.StartKeepAlive(runCtx, cr.cl, cr.rt, colab.DefaultKeepAliveInterval)()
 	if *syncDir != "" {
 		if err := syncWorkspace(runCtx, cr, *syncDir, errOut); err != nil {
 			return err

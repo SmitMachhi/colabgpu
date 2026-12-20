@@ -123,6 +123,8 @@ func executeRemoteJob(ctx context.Context, o execJobOpts, out, errOut io.Writer)
 	jobID := colab.NewJobID()
 	stopWatch := startInterruptWatcher(ctx, cr, ag, jobID, o.maxCU, cw, cancelJob)
 	defer stopWatch()
+	stopKA := colab.StartKeepAlive(jobCtx, cr.cl, cr.rt, colab.DefaultKeepAliveInterval)
+	defer stopKA()
 	finalPull := runExecPullLoop(jobCtx, ag, cr.cl, cr.rt, rPath, lDst, 2*time.Minute, cw)
 
 	fmt.Fprintf(cw, "  \x1b[2mRunning on %s (%s):\x1b[0m %s\n", catalog.ChipDisplayName(cr.gpu), cr.shape, o.cmdStr)

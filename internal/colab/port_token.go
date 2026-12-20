@@ -26,7 +26,7 @@ func ExtractEndpoint(conn ConnectionInfo) string {
 		}
 	}
 	if u, err := url.Parse(strings.TrimSpace(conn.URL)); err == nil && u.Host != "" {
-		h := strings.TrimPrefix(strings.TrimPrefix(u.Host, "8080-"), "8000-")
+		h := stripPortPrefix(u.Host)
 		if i := strings.Index(h, "-c."); i > 0 {
 			return h[:i]
 		}
@@ -37,9 +37,22 @@ func ExtractEndpoint(conn ConnectionInfo) string {
 	return ""
 }
 
+func stripPortPrefix(host string) string {
+	i := strings.IndexByte(host, '-')
+	if i <= 0 {
+		return host
+	}
+	for j := 0; j < i; j++ {
+		if host[j] < '0' || host[j] > '9' {
+			return host
+		}
+	}
+	return host[i+1:]
+}
+
 // FetchPortProxyToken requests a Colab runtime proxy token scoped to a non-8080 port (e.g. 8000).
 func (c *Client) FetchPortProxyToken(ctx context.Context, rt Runtime, port int) (ConnectionInfo, error) {
-	if c == nil || c.Token == "" {
+	if c == nil || (c.Token == "" && c.TokenFunc == nil) {
 		return ConnectionInfo{}, fmt.Errorf("missing colab auth token")
 	}
 	ep := ExtractEndpoint(rt.ConnectionInfo)

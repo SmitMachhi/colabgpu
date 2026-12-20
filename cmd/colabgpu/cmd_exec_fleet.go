@@ -23,7 +23,7 @@ func executeFleetJob(ctx context.Context, o execJobOpts, specs []string, in io.R
 	if err != nil {
 		return mapAuthErr(err)
 	}
-	cl := &colab.Client{Token: creds.AccessToken, QuotaProject: creds.QuotaProject, HTTP: cfg.HTTPClient}
+	cl := newColabClient(cfg, creds)
 	_, _ = colab.ReapStale(ctx, cl, colab.DefaultJournalPath())
 
 	st, err := cl.FetchAccountStatus(ctx)

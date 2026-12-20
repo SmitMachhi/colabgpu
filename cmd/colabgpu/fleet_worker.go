@@ -95,6 +95,8 @@ func runFleetCommand(ctx context.Context, cl *colab.Client, rt colab.Runtime, ag
 	})
 
 	rPath, lBase := parsePullSpec(o.pullSpec, "/content/work")
+	stopKA := colab.StartKeepAlive(jobCtx, cl, rt, colab.DefaultKeepAliveInterval)
+	defer stopKA()
 	finalPull := runFleetPullLoop(jobCtx, ag, cl, rt, rPath, workerPullDst(lBase, id, true), 2*time.Minute, idx, fs)
 	fs.setPhase(idx, "running", "running")
 
