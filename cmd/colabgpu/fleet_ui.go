@@ -178,14 +178,14 @@ func (s *fleetState) appendLog(idx int, line string) {
 		return
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	w := &s.view.Workers[idx]
 	w.Logs = appendTail(w.Logs, clean, 60)
-	lbl, emit, out := w.ID, !s.tuiMode, s.errOut
+	lbl := w.ID
 	if w.GPU != "" {
 		lbl += " · " + catalog.ChipDisplayName(w.GPU)
 	}
-	s.mu.Unlock()
-	if emit && out != nil {
-		_, _ = fmt.Fprintf(out, "  [%s] %s\n", lbl, clean)
+	if !s.tuiMode && s.errOut != nil {
+		_, _ = fmt.Fprintf(s.errOut, "  [%s] %s\n", lbl, clean)
 	}
 }

@@ -1,11 +1,10 @@
-// keepalive.go sends periodic Colab Tunnel Frontend keep-alive pings to prevent ~20m idle pruning.
-// Honest limits: keeps a runtime alive only while a local colabgpu process holds it open; once
-// `exec --keep` exits with no local process attached, Colab's backend idle timer resumes.
+// keepalive.go maintains a persistent :8080 Jupyter kernel WebSocket sending silent execute_request
+// ("pass") and Ping frames so Colab's kernel_manager_proxy sees activity and keeps the VM alive.
+// Honest limit: keeps a VM alive only while a local colabgpu process stays attached.
 package colab
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -13,36 +12,20 @@ import (
 	"time"
 )
 
+const DefaultKeepAliveInterval = 60 * time.Second
+
+type keepAliveResult int
+
 const (
-	DefaultKeepAliveInterval = 60 * time.Second
-	keepAlivePingTimeout     = 10 * time.Second
+	kaStopped keepAliveResult = iota
+	kaRotate
+	kaReconnect
 )
 
-// KeepAlive pings Colab's Tunnel Frontend /tun/m/{endpoint}/keep-alive/ to refresh LastActiveTime.
-func (c *Client) KeepAlive(ctx context.Context, rt Runtime) error {
-	if c == nil || (c.Token == "" && c.TokenFunc == nil) {
-		return fmt.Errorf("missing colab auth token")
-	}
-	ep := ExtractEndpoint(rt.ConnectionInfo)
-	if ep == "" {
-		return fmt.Errorf("no endpoint found for %s", rt.Name)
-	}
-	base := strings.TrimRight(c.TunnelURL, "/")
-	if base == "" {
-		base = DefaultTunnelURL
-	}
-	u := fmt.Sprintf("%s/tun/m/%s/keep-alive/", base, url.PathEscape(ep))
-	hdrs := map[string]string{
-		"X-Colab-Tunnel":       "Google",
-		"X-Colab-Client-Agent": "colab-cli",
-	}
-	_, err := c.doURL(ctx, http.MethodGet, u, hdrs, nil, false)
-	return err
-}
-
-// StartKeepAlive sends an immediate keep-alive ping and repeats every interval until ctx or stop.
+// StartKeepAlive opens a self-healing persistent :8080 Jupyter kernel WebSocket and sends silent
+// execute_request ("pass") plus Ping frames every interval until ctx is canceled or stop is called.
 func StartKeepAlive(ctx context.Context, cl *Client, rt Runtime, interval time.Duration) func() {
-	if cl == nil || (cl.Token == "" && cl.TokenFunc == nil) || ExtractEndpoint(rt.ConnectionInfo) == "" {
+	if needsPort8080(rt.ConnectionInfo.URL) && (cl == nil || strings.TrimSpace(rt.Name) == "") {
 		return func() {}
 	}
 	if interval <= 0 {
@@ -52,29 +35,162 @@ func StartKeepAlive(ctx context.Context, cl *Client, rt Runtime, interval time.D
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pingKeepAlive(loopCtx, cl, rt)
-		tick := time.NewTicker(interval)
-		defer tick.Stop()
-		for {
-			select {
-			case <-loopCtx.Done():
-				return
-			case <-tick.C:
-				pingKeepAlive(loopCtx, cl, rt)
+		var hc *http.Client
+		if cl != nil && cl.HTTP != nil {
+			hc = cl.HTTP
+		} else {
+			tr := envTransport()
+			defer tr.CloseIdleConnections()
+			hc = &http.Client{Timeout: 15 * time.Second, Transport: tr}
+		}
+		runKeepAliveLoop(loopCtx, cl, hc, rt, interval)
+	}()
+	return sync.OnceFunc(func() {
+		cancel()
+		<-done
+	})
+}
+
+func runKeepAliveLoop(ctx context.Context, cl *Client, hc *http.Client, rt Runtime, interval time.Duration) {
+	conn, attempt := rt.ConnectionInfo, 0
+	canRefresh := cl != nil && strings.TrimSpace(rt.Name) != ""
+	needRefresh := needsPort8080(conn.URL)
+	for ctx.Err() == nil {
+		if needRefresh && canRefresh {
+			rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			fresh, err := cl.getRuntime(rctx, rt.Name)
+			cancel()
+			if err == nil && strings.TrimSpace(fresh.ConnectionInfo.URL) != "" {
+				conn = fresh.ConnectionInfo
 			}
 		}
-	}()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			cancel()
-			<-done
-		})
+		if needsPort8080(conn.URL) {
+			if !waitKeepAliveBackoff(ctx, interval, attempt) {
+				return
+			}
+			attempt++
+			continue
+		}
+		res, healthy := holdKeepAliveSession(ctx, hc, conn, canRefresh, interval)
+		if healthy {
+			attempt = 0
+		}
+		switch res {
+		case kaStopped:
+			return
+		case kaRotate:
+			needRefresh, attempt = true, 0
+		case kaReconnect:
+			if ctx.Err() != nil || !waitKeepAliveBackoff(ctx, interval, attempt) {
+				return
+			}
+			needRefresh, attempt = true, attempt+1
+		}
 	}
 }
 
-func pingKeepAlive(ctx context.Context, cl *Client, rt Runtime) {
-	pctx, cancel := context.WithTimeout(ctx, keepAlivePingTimeout)
-	defer cancel()
-	_ = cl.KeepAlive(pctx, rt)
+func holdKeepAliveSession(ctx context.Context, hc *http.Client, conn ConnectionInfo, canRefresh bool, interval time.Duration) (keepAliveResult, bool) {
+	dialCtx, cancelDial := context.WithTimeout(ctx, 15*time.Second)
+	kernelID, err := createKernel(dialCtx, hc, conn)
+	if err != nil {
+		cancelDial()
+		return kaReconnect, false
+	}
+	sessionID := newUUID()
+	wsPath := "/api/kernels/" + url.PathEscape(kernelID) + "/channels?session_id=" + url.QueryEscape(sessionID)
+	ws, err := DialWS(dialCtx, conn, wsPath)
+	cancelDial()
+	if err != nil {
+		deleteKernel(hc, conn, kernelID)
+		return kaReconnect, false
+	}
+	defer deleteKernel(hc, conn, kernelID)
+	return pumpKeepAliveWS(ctx, ws, sessionID, conn.ExpireTime, canRefresh, interval)
+}
+
+func pumpKeepAliveWS(ctx context.Context, ws *WSConn, sessionID, expireTime string, canRefresh bool, interval time.Duration) (keepAliveResult, bool) {
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for {
+			if _, err := ws.ReadText(); err != nil {
+				return
+			}
+		}
+	}()
+	defer func() {
+		_ = ws.Close()
+		<-readDone
+	}()
+	if err := sendKeepAliveExec(ws, sessionID); err != nil {
+		return kaReconnect, false
+	}
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	var rotCh <-chan time.Time
+	if _, err := time.Parse(time.RFC3339, expireTime); canRefresh && err == nil {
+		rot := time.NewTimer(refreshDelay(expireTime))
+		defer rot.Stop()
+		rotCh = rot.C
+	}
+	healthy := false
+	for {
+		select {
+		case <-ctx.Done():
+			stopWSGracefully(ws, readDone)
+			return kaStopped, healthy
+		case <-readDone:
+			return kaReconnect, healthy
+		case <-rotCh:
+			stopWSGracefully(ws, readDone)
+			return kaRotate, true
+		case <-tick.C:
+			if sendKeepAliveExec(ws, sessionID) != nil || ws.WritePing([]byte("keepalive")) != nil {
+				return kaReconnect, healthy
+			}
+			healthy = true
+		}
+	}
+}
+
+func sendKeepAliveExec(ws *WSConn, sessionID string) error {
+	msg, err := buildKernelExecuteMsg(sessionID, "pass")
+	if err != nil {
+		return err
+	}
+	return ws.WriteText(msg)
+}
+
+func needsPort8080(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	h := u.Hostname()
+	return stripPortPrefix(h) != h && !strings.HasPrefix(h, "8080-")
+}
+
+func waitKeepAliveBackoff(ctx context.Context, interval time.Duration, attempt int) bool {
+	base, maxWait := 2*time.Second, 15*time.Second
+	if interval < time.Second {
+		base, maxWait = max(interval, 10*time.Millisecond), max(interval*4, 50*time.Millisecond)
+	}
+	t := time.NewTimer(min(base<<min(attempt, 4), maxWait))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+func stopWSGracefully(ws *WSConn, readDone <-chan struct{}) {
+	_ = ws.WriteClose()
+	t := time.NewTimer(50 * time.Millisecond)
+	defer t.Stop()
+	select {
+	case <-readDone:
+	case <-t.C:
+	}
 }
