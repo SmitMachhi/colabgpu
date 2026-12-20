@@ -9,16 +9,27 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 )
 
+var caMu sync.Mutex
+
 // EnsureLocalCA loads or generates a CNSA-aligned ECDSA P-384 SHA-384 CA in dir.
 func EnsureLocalCA(dir string) (caPath string, cert *x509.Certificate, key *ecdsa.PrivateKey, err error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return "", nil, nil, errors.New("CA directory is required")
+	}
+	caMu.Lock()
+	defer caMu.Unlock()
 	caPath = filepath.Join(dir, "ca.pem")
 	keyPath := filepath.Join(dir, "ca.key")
 	if cert, key, err = loadCA(caPath, keyPath); err == nil {
@@ -106,8 +117,20 @@ func writeCAFiles(caPath, keyPath string, der []byte, key *ecdsa.PrivateKey) err
 	}
 	cPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	kPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb})
-	if err := os.WriteFile(keyPath, kPEM, 0600); err != nil {
+	if err := writeFileAtomic(keyPath, kPEM, 0600); err != nil {
 		return err
 	}
-	return os.WriteFile(caPath, cPEM, 0644)
+	return writeFileAtomic(caPath, cPEM, 0644)
+}
+
+func writeFileAtomic(dst string, data []byte, perm os.FileMode) error {
+	tmp := fmt.Sprintf("%s.tmp.%d.%d", dst, os.Getpid(), time.Now().UnixNano())
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return os.WriteFile(dst, data, perm)
+	}
+	return nil
 }

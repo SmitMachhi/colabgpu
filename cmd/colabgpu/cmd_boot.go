@@ -34,13 +34,8 @@ type upOptions struct {
 var errGPUBusy = errors.New("GPU busy on Google Colab")
 
 func warmMatches(warm colab.ProxyInfo, wantModel, wantGPU string) bool {
-	if m := strings.TrimSpace(wantModel); m != "" && !strings.EqualFold(warm.Model, m) {
-		return false
-	}
-	if !gpuAllowed(warm.GPU, wantGPU) {
-		return false
-	}
-	return true
+	m := strings.TrimSpace(wantModel)
+	return (m == "" || strings.EqualFold(warm.Model, m)) && gpuAllowed(warm.GPU, wantGPU)
 }
 
 func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts upOptions, progress io.Writer) (runtimeHandles, error) {
@@ -73,6 +68,9 @@ func bootManagedRuntime(ctx context.Context, cancelAll context.CancelFunc, opts 
 			return runtimeHandles{}, err
 		}
 		return finalizeManagedRuntime(ctx, cancelAll, cl, rt, opts, rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape, cfg.HTTPClient, progress, true)
+	}
+	if name := strings.TrimSpace(opts.runtimeName); name != "" {
+		return runtimeHandles{}, fmt.Errorf("runtime %q is not active (expired or deleted; omit --runtime to provision a new GPU)", name)
 	}
 	if opts.OnStage != nil {
 		opts.OnStage(0, "Checking Hugging Face model...")

@@ -106,6 +106,9 @@ func wakeLazyRuntime(ctx context.Context, opts upOptions, model string, progress
 	}
 	gpu, shape, reused := rt.RuntimeSpec.Accelerator, rt.RuntimeSpec.Shape, found
 	if !found {
+		if name := strings.TrimSpace(opts.runtimeName); name != "" {
+			return colab.WakeTarget{}, fmt.Errorf("runtime %q is not active (expired or deleted; omit --runtime to provision a new GPU)", name)
+		}
 		wait := opts.wait || isAutoGPU(opts.gpuMode)
 		if rt, gpu, shape, err = provisionWithWaitEvents(ctx, cl, opts.gpuMode, st, fit.Model.Q4Bytes, wait, 0, healthPath(), progress, nil, nil); err != nil {
 			return colab.WakeTarget{}, exitError{code: 4, err: err}
@@ -116,12 +119,7 @@ func wakeLazyRuntime(ctx context.Context, opts upOptions, model string, progress
 	portConn, _ := cl.FetchPortProxyToken(ctx, rt, 8000)
 	subpath, err := colab.Bootstrap(ctx, rt.ConnectionInfo, bootCmd, colab.BootConfig{HTTP: cfg.HTTPClient, PortConn: portConn, WantModel: rModel, Progress: progress})
 	if err != nil {
-		if !reused {
-			cctx, c := context.WithTimeout(context.Background(), 15*time.Second)
-			_ = cl.DeleteRuntime(cctx, rt.Name)
-			c()
-			_ = colab.RemoveLease(colab.DefaultJournalPath(), rt.Name)
-		}
+		cleanupFailedRuntime(cl, rt.Name, reused)
 		return colab.WakeTarget{}, err
 	}
 	if !subpath && portConn.URL != "" {

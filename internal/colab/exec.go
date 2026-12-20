@@ -21,13 +21,16 @@ var execAgentPy []byte
 const DefaultAgentPort = 8123
 
 type ExecAgent struct {
-	BaseURL    string
-	Token      string
-	ProxyToken string
-	UseSubpath bool
-	Port       int
-	HTTP       *http.Client
-	mu         sync.RWMutex
+	BaseURL           string
+	Token             string
+	ProxyToken        string
+	UseSubpath        bool
+	Port              int
+	HTTP              *http.Client
+	Client            *Client
+	Runtime           Runtime
+	StreamIdleTimeout time.Duration
+	mu                sync.RWMutex
 }
 
 type AgentHealth struct {
@@ -71,13 +74,13 @@ func ProbeExecAgent(ctx context.Context, cl *Client, rt Runtime, port int, token
 	}
 	hc := clientOrDefault(cl)
 	if pc, err := fetchOptionalPortConn(ctx, cl, rt, port); err == nil && pc.URL != "" {
-		ag := &ExecAgent{BaseURL: strings.TrimRight(pc.URL, "/"), Token: token, ProxyToken: pc.Token, Port: port, HTTP: hc}
+		ag := &ExecAgent{BaseURL: strings.TrimRight(pc.URL, "/"), Token: token, ProxyToken: pc.Token, Port: port, HTTP: hc, Client: cl, Runtime: rt}
 		if h, err := ag.Health(ctx); err == nil && h.OK {
 			return ag, h, nil
 		}
 	}
 	sub := strings.TrimRight(strings.TrimSpace(rt.ConnectionInfo.URL), "/") + fmt.Sprintf("/proxy/%d", port)
-	ag := &ExecAgent{BaseURL: sub, Token: token, ProxyToken: rt.ConnectionInfo.Token, UseSubpath: true, Port: port, HTTP: hc}
+	ag := &ExecAgent{BaseURL: sub, Token: token, ProxyToken: rt.ConnectionInfo.Token, UseSubpath: true, Port: port, HTTP: hc, Client: cl, Runtime: rt}
 	h, err := ag.Health(ctx)
 	if err != nil {
 		return nil, AgentHealth{}, err
@@ -134,12 +137,29 @@ func (a *ExecAgent) Refresh(ctx context.Context, cl *Client, rt Runtime, port in
 			a.mu.Unlock()
 			return
 		}
+		if fresh, err := cl.getRuntime(ctx, rt.Name); err == nil && fresh.ConnectionInfo.URL != "" {
+			if pc, perr := cl.FetchPortProxyToken(ctx, fresh, port); perr == nil && pc.Token != "" {
+				a.mu.Lock()
+				a.BaseURL, a.ProxyToken, a.Runtime = strings.TrimRight(pc.URL, "/"), pc.Token, fresh
+				a.mu.Unlock()
+				return
+			}
+		}
+		return
 	}
 	if fresh, err := cl.getRuntime(ctx, rt.Name); err == nil && fresh.ConnectionInfo.Token != "" {
 		a.mu.Lock()
-		a.ProxyToken = fresh.ConnectionInfo.Token
+		a.BaseURL = strings.TrimRight(strings.TrimSpace(fresh.ConnectionInfo.URL), "/") + fmt.Sprintf("/proxy/%d", port)
+		a.ProxyToken, a.Runtime = fresh.ConnectionInfo.Token, fresh
 		a.mu.Unlock()
 	}
+}
+
+func (a *ExecAgent) runtimeSnapshot() Runtime {
+	a.mu.RLock()
+	rt := a.Runtime
+	a.mu.RUnlock()
+	return rt
 }
 
 // Health fetches remote agent readiness, uv availability, and Google Drive mount status.

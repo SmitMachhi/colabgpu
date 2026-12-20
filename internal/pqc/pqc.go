@@ -55,6 +55,7 @@ func ClientTLSConfig(serverName, extraCAPath string) *tls.Config {
 // ClientHTTP returns an HTTPS client enforcing TLS 1.3 and hybrid PQC key exchange.
 func ClientHTTP(serverName, extraCAPath string, timeout time.Duration) *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	tr.TLSClientConfig = ClientTLSConfig(serverName, extraCAPath)
 	return &http.Client{Timeout: timeout, Transport: tr}
 }

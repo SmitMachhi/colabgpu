@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -21,7 +24,11 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	if port < 0 {
 		port = 18100
 	}
-	caPath, caCert, caKey, err := pqc.EnsureLocalCA(stateDir)
+	caDir := strings.TrimSpace(stateDir)
+	if caDir == "" {
+		caDir = defaultProxyCADir()
+	}
+	caPath, caCert, caKey, err := pqc.EnsureLocalCA(caDir)
 	if err != nil {
 		return ProxyInfo{}, fmt.Errorf("local PQC CA: %w", err)
 	}
@@ -46,12 +53,20 @@ func StartProxy(ctx context.Context, client *Client, rt Runtime, info ProxyInfo,
 	connPtr.Store(&pc)
 	var lastAct, inFlight atomic.Int64
 	lastAct.Store(time.Now().UnixNano())
-	mux := buildProxyMux(&connPtr, &lastAct, &inFlight, info, cancelAll)
+	refreshCh := make(chan struct{}, 1)
+	mux := buildProxyMux(&connPtr, &lastAct, &inFlight, info, refreshCh, cancelAll)
 	srv := &http.Server{Handler: secureMiddleware(apiKey, mux), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(tls.NewListener(ln, pqc.ServerTLSConfig(leaf))) }()
-	go refreshLoop(ctx, client, rt.Name, info.RemotePort, info.UseSubpathProxy, &connPtr)
+	go refreshLoop(ctx, client, rt.Name, info.RemotePort, info.UseSubpathProxy, &connPtr, refreshCh, true)
 	go watchDeadlines(ctx, srv, stateDir, &lastAct, &inFlight, idle, ttl, cancelAll)
 	return info, nil
+}
+
+func defaultProxyCADir() string {
+	if base, err := os.UserConfigDir(); err == nil && strings.TrimSpace(base) != "" {
+		return filepath.Join(base, "colabgpu")
+	}
+	return filepath.Join(os.TempDir(), "colabgpu")
 }
 
 func secureMiddleware(apiKey string, next http.Handler) http.Handler {
@@ -68,7 +83,7 @@ func secureMiddleware(apiKey string, next http.Handler) http.Handler {
 	})
 }
 
-func newProxyHandler(connPtr *atomic.Pointer[proxyConn], remotePort int) *httputil.ReverseProxy {
+func newProxyHandler(connPtr *atomic.Pointer[proxyConn], remotePort int, stripAuth bool, refreshCh chan<- struct{}) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Transport: envTransport(), FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -83,8 +98,10 @@ func newProxyHandler(connPtr *atomic.Pointer[proxyConn], remotePort int) *httput
 			if target, err := url.Parse(pURL); err == nil {
 				pr.SetURL(target)
 				pr.Out.Host = target.Host
-				pr.Out.Header.Del("Authorization")
-				pr.Out.Header.Del("x-api-key")
+				if stripAuth {
+					pr.Out.Header.Del("Authorization")
+					pr.Out.Header.Del("x-api-key")
+				}
 				pr.Out.Header.Del(InternalWarmupHeader)
 				pr.Out.Header.Set("X-Colab-Client-Agent", "colab-cli")
 				if cur.Token != "" {
@@ -92,11 +109,23 @@ func newProxyHandler(connPtr *atomic.Pointer[proxyConn], remotePort int) *httput
 				}
 			}
 		},
+		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+				signalRefresh(refreshCh)
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() == nil {
+				signalRefresh(refreshCh)
+			}
+			http.Error(w, "upstream proxy error: "+err.Error(), http.StatusBadGateway)
+		},
 	}
 }
 
-func buildProxyMux(connPtr *atomic.Pointer[proxyConn], lastAct, inFlight *atomic.Int64, info ProxyInfo, cancelAll context.CancelFunc) http.Handler {
-	rp := newProxyHandler(connPtr, info.RemotePort)
+func buildProxyMux(connPtr *atomic.Pointer[proxyConn], lastAct, inFlight *atomic.Int64, info ProxyInfo, refreshCh chan<- struct{}, cancelAll context.CancelFunc) http.Handler {
+	rp := newProxyHandler(connPtr, info.RemotePort, true, refreshCh)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/_colabgpu/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -129,48 +158,6 @@ func buildProxyMux(connPtr *atomic.Pointer[proxyConn], lastAct, inFlight *atomic
 		rp.ServeHTTP(w, r)
 	})
 	return mux
-}
-
-func refreshLoop(ctx context.Context, client *Client, rtName string, rport int, subpath bool, ptr *atomic.Pointer[proxyConn]) {
-	if client == nil || rtName == "" {
-		return
-	}
-	if rport <= 0 {
-		rport = 8000
-	}
-	old := ptr.Load()
-	if old == nil {
-		return
-	}
-	defer StartKeepAlive(ctx, client, Runtime{Name: rtName, ConnectionInfo: old.ConnectionInfo}, 0)()
-	for ; old != nil; old = ptr.Load() {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(refreshDelay(old.ExpireTime)):
-		}
-		if !subpath {
-			if pc, err := client.FetchPortProxyToken(ctx, Runtime{Name: rtName, ConnectionInfo: old.ConnectionInfo}, rport); err == nil && pc.Token != "" {
-				next := proxyConn{ConnectionInfo: pc, UseSubpath: old.UseSubpath}
-				ptr.CompareAndSwap(old, &next)
-				continue
-			}
-		}
-		if rt, err := client.getRuntime(ctx, rtName); err == nil && rt.ConnectionInfo.Token != "" {
-			next := proxyConn{ConnectionInfo: rt.ConnectionInfo, UseSubpath: old.UseSubpath}
-			ptr.CompareAndSwap(old, &next)
-		}
-	}
-}
-
-func refreshDelay(expireRFC3339 string) time.Duration {
-	if t, err := time.Parse(time.RFC3339, expireRFC3339); err == nil {
-		if d := time.Until(t) - 5*time.Minute; d > time.Minute {
-			return d
-		}
-		return time.Minute
-	}
-	return 45 * time.Minute
 }
 
 func watchDeadlines(ctx context.Context, srv *http.Server, stateDir string, lastAct, inFlight *atomic.Int64, idle, ttl time.Duration, cancelAll context.CancelFunc) {

@@ -45,24 +45,25 @@ func StartKeepAlive(ctx context.Context, cl *Client, rt Runtime, interval time.D
 		}
 		runKeepAliveLoop(loopCtx, cl, hc, rt, interval)
 	}()
-	return sync.OnceFunc(func() {
-		cancel()
-		<-done
-	})
+	return sync.OnceFunc(func() { cancel(); <-done })
 }
 
 func runKeepAliveLoop(ctx context.Context, cl *Client, hc *http.Client, rt Runtime, interval time.Duration) {
 	conn, attempt := rt.ConnectionInfo, 0
-	canRefresh := cl != nil && strings.TrimSpace(rt.Name) != ""
-	needRefresh := needsPort8080(conn.URL)
+	canRefresh, needRefresh := cl != nil && strings.TrimSpace(rt.Name) != "", needsPort8080(rt.ConnectionInfo.URL)
 	for ctx.Err() == nil {
 		if needRefresh && canRefresh {
 			rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			fresh, err := cl.getRuntime(rctx, rt.Name)
 			cancel()
-			if err == nil && strings.TrimSpace(fresh.ConnectionInfo.URL) != "" {
-				conn = fresh.ConnectionInfo
+			if err != nil || strings.TrimSpace(fresh.ConnectionInfo.URL) == "" {
+				if !waitKeepAliveBackoff(ctx, interval, attempt) {
+					return
+				}
+				attempt++
+				continue
 			}
+			conn = fresh.ConnectionInfo
 		}
 		if needsPort8080(conn.URL) {
 			if !waitKeepAliveBackoff(ctx, interval, attempt) {
@@ -109,6 +110,7 @@ func holdKeepAliveSession(ctx context.Context, hc *http.Client, conn ConnectionI
 }
 
 func pumpKeepAliveWS(ctx context.Context, ws *WSConn, sessionID, expireTime string, canRefresh bool, interval time.Duration) (keepAliveResult, bool) {
+	ws.SetReadIdle(max(3*interval, 200*time.Millisecond))
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
@@ -128,7 +130,7 @@ func pumpKeepAliveWS(ctx context.Context, ws *WSConn, sessionID, expireTime stri
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	var rotCh <-chan time.Time
-	if _, err := time.Parse(time.RFC3339, expireTime); canRefresh && err == nil {
+	if canRefresh {
 		rot := time.NewTimer(refreshDelay(expireTime))
 		defer rot.Stop()
 		rotCh = rot.C

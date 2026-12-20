@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ func envTLSConfig(serverName string) *tls.Config {
 
 func envTransport() *http.Transport {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	tr.IdleConnTimeout = 60 * time.Second
+	tr.TLSHandshakeTimeout = 15 * time.Second
 	tr.TLSClientConfig = envTLSConfig("")
 	return tr
 }
