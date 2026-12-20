@@ -155,6 +155,13 @@ func (a *ExecAgent) Refresh(ctx context.Context, cl *Client, rt Runtime, port in
 	}
 }
 
+func (a *ExecAgent) runtimeSnapshot() Runtime {
+	a.mu.RLock()
+	rt := a.Runtime
+	a.mu.RUnlock()
+	return rt
+}
+
 // Health fetches remote agent readiness, uv availability, and Google Drive mount status.
 func (a *ExecAgent) Health(ctx context.Context) (AgentHealth, error) {
 	req, err := a.newRequest(ctx, http.MethodGet, "/health", nil)

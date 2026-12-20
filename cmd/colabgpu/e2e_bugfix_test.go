@@ -713,3 +713,204 @@ func TestE2EBugCNoAccidentalT4Allocation(t *testing.T) {
 		t.Fatalf("unexpected POST /v1beta/runtimes allocations: %d (want 0)", created.Load())
 	}
 }
+
+// Review fixes: concurrent ag.Refresh + ag.Run reattach (-race), initial POST /exec error
+// preservation on /attach 404, Python agent invalid-cwd/FD-reuse/kill safety, and CLI flag checks.
+func TestE2EExecAgentConcurrentRefreshReattachRace(t *testing.T) {
+	var rtVer, attachCalls atomic.Int32
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1beta/projects/p/runtimes/r-race":
+			n := rtVer.Add(1)
+			_ = json.NewEncoder(w).Encode(colab.Runtime{
+				Name:           "projects/p/runtimes/r-race",
+				ConnectionInfo: colab.ConnectionInfo{URL: srv.URL, Token: fmt.Sprintf("rt-tok-%d", n)},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/proxy/8123/exec":
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "no hijack", http.StatusInternalServerError)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n")
+			_, _ = rw.WriteString("{\"seq\":1,\"stream\":\"stdout\",\"data\":\"a\"}\n")
+			_ = rw.Flush()
+			_ = conn.Close()
+		case r.Method == http.MethodGet && r.URL.Path == "/proxy/8123/attach":
+			if attachCalls.Add(1) <= 2 {
+				http.Error(w, "transient gateway error", http.StatusBadGateway)
+				return
+			}
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = io.WriteString(w, "{\"seq\":2,\"stream\":\"stdout\",\"data\":\"b\"}\n{\"exit\":0}\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cl := &colab.Client{BaseURL: srv.URL, TunnelURL: srv.URL, Token: "oauth", HTTP: srv.Client()}
+	rt := colab.Runtime{Name: "projects/p/runtimes/r-race", ConnectionInfo: colab.ConnectionInfo{URL: srv.URL, Token: "rt-tok-0"}}
+	ag := &colab.ExecAgent{
+		BaseURL: srv.URL + "/proxy/8123", Token: "tok", ProxyToken: "rt-tok-0",
+		UseSubpath: true, Port: 8123, HTTP: srv.Client(), Client: cl, Runtime: rt,
+		StreamIdleTimeout: 100 * time.Millisecond,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	stopRefresh := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stopRefresh:
+					return
+				default:
+					ag.Refresh(ctx, cl, rt, 8123)
+				}
+			}
+		}()
+	}
+
+	var stdout bytes.Buffer
+	rc, err := ag.Run(ctx, colab.ExecRequest{ID: "race-job", Cmd: "echo ab"}, &stdout, io.Discard, nil)
+	close(stopRefresh)
+	wg.Wait()
+	if err != nil || rc != 0 || stdout.String() != "ab" {
+		t.Fatalf("concurrent Refresh+Run = (rc=%d, out=%q, err=%v), want (0, ab, nil)", rc, stdout.String(), err)
+	}
+	if rtVer.Load() < 2 {
+		t.Fatalf("expected concurrent Runtime refreshes, got %d", rtVer.Load())
+	}
+}
+
+func TestE2EExecAgentPreservesPostErrorOnAttach404AndCLIFlags(t *testing.T) {
+	// 1. Initial POST /exec fails before reaching agent (502) -> /attach returns 404 -> preserve 502!
+	var postStatus atomic.Int32
+	postStatus.Store(http.StatusBadGateway)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/exec":
+			if postStatus.Load() == http.StatusOK {
+				hj, _ := w.(http.Hijacker)
+				conn, rw, err := hj.Hijack()
+				if err != nil {
+					return
+				}
+				_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n")
+				_ = rw.Flush()
+				_ = conn.Close()
+				return
+			}
+			http.Error(w, "upstream proxy down", http.StatusBadGateway)
+		case r.Method == http.MethodGet && r.URL.Path == "/attach":
+			http.Error(w, `{"error":"job not found"}`, http.StatusNotFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	ag := &colab.ExecAgent{BaseURL: srv.URL, Token: "tok", HTTP: srv.Client(), StreamIdleTimeout: 100 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := ag.Run(ctx, colab.ExecRequest{ID: "never-started", Cmd: "echo hi"}, io.Discard, io.Discard, nil); err == nil || !strings.Contains(err.Error(), "502") || !strings.Contains(err.Error(), "upstream proxy down") {
+		t.Fatalf("expected preserved POST 502 error, got %v", err)
+	}
+	// If POST /exec did receive 200 OK before dropping, /attach 404 is returned.
+	postStatus.Store(http.StatusOK)
+	if _, err := ag.Run(ctx, colab.ExecRequest{ID: "vanished", Cmd: "echo hi"}, io.Discard, io.Discard, nil); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("expected 404 after started stream vanished, got %v", err)
+	}
+
+	// 2. CLI polish: empty --port after valid --port must fail; fleet mode must reject --no-alloc.
+	cli := buildCLI(t)
+	if out, code := cli.run("", "exec", "--port", "8000", "--port", "", "--dry-run"); code == 0 || !strings.Contains(out, "invalid --port") {
+		t.Fatalf("expected error for --port 8000 --port \"\", got (%d): %s", code, out)
+	}
+	if out, code := cli.run("", "exec", "-n", "2", "--no-alloc", "--dry-run", "--", "echo", "hi"); code == 0 || !strings.Contains(out, "--no-alloc") {
+		t.Fatalf("expected error for fleet --no-alloc, got (%d): %s", code, out)
+	}
+}
+
+func TestE2EPythonExecAgentWorkerErrorAndFDReuse(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 not installed")
+	}
+	port := reserveFreeLocalPort(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	workDir := t.TempDir()
+	blockerFile := filepath.Join(workDir, "not-a-dir")
+	if err := os.WriteFile(blockerFile, []byte("x"), 0600); err != nil {
+		t.Fatalf("write blocker file: %v", err)
+	}
+
+	cmd := exec.CommandContext(ctx, py, "-u", filepath.Join("..", "..", "internal", "colab", "exec_agent.py"), strconv.Itoa(port))
+	cmd.Env = append(os.Environ(), "COLABGPU_AGENT_TOKEN=py-err-tok", "COLABGPU_WORKDIR="+workDir)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start exec_agent.py: %v", err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	hc := &http.Client{Timeout: 5 * time.Second}
+	ready := false
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/health", nil)
+		req.Header.Set("X-Colabgpu-Token", "py-err-tok")
+		if resp, rerr := hc.Do(req); rerr == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatal("exec_agent.py did not become ready")
+	}
+
+	ag := &colab.ExecAgent{BaseURL: baseURL, Token: "py-err-tok", HTTP: hc, StreamIdleTimeout: 3 * time.Second}
+
+	// 1. Invalid CWD (a regular file) must NOT hang _stream_job; must return exit 1 + stderr error.
+	var errOut bytes.Buffer
+	rc, err := ag.Run(ctx, colab.ExecRequest{ID: "bad-cwd", CWD: blockerFile, Cmd: "echo nope"}, io.Discard, &errOut, nil)
+	if err != nil || rc != 1 || !strings.Contains(errOut.String(), "exec error") {
+		t.Fatalf("bad cwd job = (rc=%d, stderr=%q, err=%v), want (1, exec error, nil)", rc, errOut.String(), err)
+	}
+
+	// 2. Run multiple sequential jobs to exercise pipe close + FD reuse without EBADF corruption.
+	for i := 0; i < 6; i++ {
+		var out bytes.Buffer
+		rc, err := ag.Run(ctx, colab.ExecRequest{ID: fmt.Sprintf("fd-job-%d", i), CWD: workDir, Cmd: fmt.Sprintf("echo ok-%d", i)}, &out, io.Discard, nil)
+		if err != nil || rc != 0 || strings.TrimSpace(out.String()) != fmt.Sprintf("ok-%d", i) {
+			t.Fatalf("job %d failed: rc=%d out=%q err=%v", i, rc, out.String(), err)
+		}
+	}
+
+	// 3. Killing an already-finished job returns 404 cleanly without crashing the agent.
+	if err := ag.Kill(ctx, "fd-job-0", "INT"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("kill finished job = %v, want HTTP 404", err)
+	}
+	if h, err := ag.Health(ctx); err != nil || !h.OK {
+		t.Fatalf("agent /health after jobs/kill failed: (%+v, %v)", h, err)
+	}
+}

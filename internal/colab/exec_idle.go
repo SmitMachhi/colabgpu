@@ -13,6 +13,14 @@ import (
 	"time"
 )
 
+type streamResult struct {
+	rc      int
+	done    bool
+	started bool
+	sawData bool
+	err     error
+}
+
 type execHTTPError struct {
 	status int
 	body   string
@@ -38,11 +46,12 @@ func isAttachNotFound(err error) bool {
 }
 
 func (a *ExecAgent) runtimeGone(ctx context.Context) bool {
-	if a.Client == nil || strings.TrimSpace(a.Runtime.Name) == "" {
+	rtName := strings.TrimSpace(a.runtimeSnapshot().Name)
+	if a.Client == nil || rtName == "" {
 		return false
 	}
 	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	_, err := a.Client.getRuntime(qctx, a.Runtime.Name)
+	_, err := a.Client.getRuntime(qctx, rtName)
 	cancel()
 	return err != nil && strings.Contains(err.Error(), "HTTP 404")
 }
@@ -112,4 +121,18 @@ func (w *idleReadCloser) Close() error {
 	}
 	w.mu.Unlock()
 	return w.rc.Close()
+}
+
+func clientOrDefault(cl *Client) *http.Client {
+	if cl != nil && cl.HTTP != nil {
+		return cl.HTTP
+	}
+	return &http.Client{Timeout: 15 * time.Second, Transport: envTransport()}
+}
+
+func fetchOptionalPortConn(ctx context.Context, cl *Client, rt Runtime, port int) (ConnectionInfo, error) {
+	if cl == nil || cl.Token == "" {
+		return ConnectionInfo{}, errors.New("no client token")
+	}
+	return cl.FetchPortProxyToken(ctx, rt, port)
 }

@@ -41,6 +41,7 @@ func (p *portList) String() string {
 }
 
 func (p *portList) Set(v string) error {
+	added := 0
 	for _, raw := range strings.Split(v, ",") {
 		tok := strings.TrimSpace(raw)
 		if tok == "" {
@@ -56,8 +57,9 @@ func (p *portList) Set(v string) error {
 			}
 		}
 		*p = append(*p, m)
+		added++
 	}
-	if len(*p) == 0 {
+	if added == 0 {
 		return fmt.Errorf("invalid --port value %q", v)
 	}
 	return nil

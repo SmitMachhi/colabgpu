@@ -24,38 +24,46 @@ func (a *ExecAgent) Run(ctx context.Context, req ExecRequest, stdout, stderr io.
 		return 1, err
 	}
 	var lastSeq int64
-	rc, done, _, err := a.streamEndpoint(ctx, http.MethodPost, "/exec", body, &lastSeq, stdout, stderr, onGPU)
-	if !done && isAuthExecErr(err) && ctx.Err() == nil {
+	res := a.streamEndpoint(ctx, http.MethodPost, "/exec", body, &lastSeq, stdout, stderr, onGPU)
+	if !res.done && isAuthExecErr(res.err) && ctx.Err() == nil {
 		rctx, rcancel := context.WithTimeout(ctx, 15*time.Second)
-		a.Refresh(rctx, a.Client, a.Runtime, a.Port)
+		a.Refresh(rctx, a.Client, a.runtimeSnapshot(), a.Port)
 		rcancel()
-		rc, done, _, err = a.streamEndpoint(ctx, http.MethodPost, "/exec", body, &lastSeq, stdout, stderr, onGPU)
+		res = a.streamEndpoint(ctx, http.MethodPost, "/exec", body, &lastSeq, stdout, stderr, onGPU)
 	}
-	if done || ctx.Err() != nil || strings.TrimSpace(req.ID) == "" || isPermanentExecErr(err) || isAuthExecErr(err) {
-		return rc, err
+	if res.done || ctx.Err() != nil || strings.TrimSpace(req.ID) == "" || isPermanentExecErr(res.err) || isAuthExecErr(res.err) {
+		return res.rc, res.err
 	}
-	return a.reattachLoop(ctx, req.ID, &lastSeq, err, stdout, stderr, onGPU)
+	return a.reattachLoop(ctx, req.ID, &lastSeq, res.started, res.err, stdout, stderr, onGPU)
 }
 
-func (a *ExecAgent) reattachLoop(ctx context.Context, jobID string, lastSeq *int64, lastErr error, stdout, stderr io.Writer, onGPU func(GPUStat)) (int, error) {
+func (a *ExecAgent) reattachLoop(ctx context.Context, jobID string, lastSeq *int64, started bool, initErr error, stdout, stderr io.Writer, onGPU func(GPUStat)) (int, error) {
 	const maxFails = 12
+	lastErr := initErr
 	for fails := 0; fails < maxFails && ctx.Err() == nil; {
 		if !waitAttachBackoff(ctx, a.streamIdle(), fails) {
 			return 1, ctx.Err()
 		}
 		rctx, rcancel := context.WithTimeout(ctx, 15*time.Second)
-		a.Refresh(rctx, a.Client, a.Runtime, a.Port)
+		a.Refresh(rctx, a.Client, a.runtimeSnapshot(), a.Port)
 		rcancel()
 		path := fmt.Sprintf("/attach?id=%s&after=%d", url.QueryEscape(jobID), *lastSeq)
-		rc, done, sawData, err := a.streamEndpoint(ctx, http.MethodGet, path, nil, lastSeq, stdout, stderr, onGPU)
-		if done {
-			return rc, nil
+		res := a.streamEndpoint(ctx, http.MethodGet, path, nil, lastSeq, stdout, stderr, onGPU)
+		if res.done {
+			return res.rc, nil
 		}
-		lastErr = err
-		if isAttachNotFound(err) || a.runtimeGone(ctx) {
-			return 1, err
+		started = started || res.started
+		if isAttachNotFound(res.err) {
+			if !started && initErr != nil {
+				return 1, initErr
+			}
+			return 1, res.err
 		}
-		if sawData {
+		lastErr = res.err
+		if a.runtimeGone(ctx) {
+			return 1, res.err
+		}
+		if res.sawData {
 			fails = 0
 		} else {
 			fails++
@@ -67,14 +75,14 @@ func (a *ExecAgent) reattachLoop(ctx context.Context, jobID string, lastSeq *int
 	return 1, lastErr
 }
 
-func (a *ExecAgent) streamEndpoint(ctx context.Context, method, relPath string, body []byte, lastSeq *int64, stdout, stderr io.Writer, onGPU func(GPUStat)) (int, bool, bool, error) {
+func (a *ExecAgent) streamEndpoint(ctx context.Context, method, relPath string, body []byte, lastSeq *int64, stdout, stderr io.Writer, onGPU func(GPUStat)) streamResult {
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)
 	}
 	httpReq, err := a.newRequest(ctx, method, relPath, rdr)
 	if err != nil {
-		return 1, false, false, err
+		return streamResult{rc: 1, err: err}
 	}
 	if body != nil {
 		httpReq.Header.Set("Content-Type", "application/json")
@@ -82,17 +90,17 @@ func (a *ExecAgent) streamEndpoint(ctx context.Context, method, relPath string, 
 	streamClient := &http.Client{Transport: a.httpClient().Transport}
 	resp, err := streamClient.Do(httpReq)
 	if err != nil {
-		return 1, false, false, err
+		return streamResult{rc: 1, err: err}
 	}
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
-		return 1, false, false, &execHTTPError{status: resp.StatusCode, body: strings.TrimSpace(string(raw))}
+		return streamResult{rc: 1, err: &execHTTPError{status: resp.StatusCode, body: strings.TrimSpace(string(raw))}}
 	}
 	watched := newIdleReadCloser(resp.Body, a.streamIdle())
 	defer watched.Close()
 	rc, sawData, err := scanExecStream(watched, lastSeq, stdout, stderr, onGPU)
-	return rc, err == nil, sawData, err
+	return streamResult{rc: rc, done: err == nil, started: true, sawData: sawData, err: err}
 }
 
 // Kill delivers sig (INT, TERM, or KILL) to the running remote process group id.
@@ -176,18 +184,4 @@ func (a *ExecAgent) httpClient() *http.Client {
 		return a.HTTP
 	}
 	return &http.Client{Timeout: 30 * time.Second, Transport: envTransport()}
-}
-
-func clientOrDefault(cl *Client) *http.Client {
-	if cl != nil && cl.HTTP != nil {
-		return cl.HTTP
-	}
-	return &http.Client{Timeout: 15 * time.Second, Transport: envTransport()}
-}
-
-func fetchOptionalPortConn(ctx context.Context, cl *Client, rt Runtime, port int) (ConnectionInfo, error) {
-	if cl == nil || cl.Token == "" {
-		return ConnectionInfo{}, errors.New("no client token")
-	}
-	return cl.FetchPortProxyToken(ctx, rt, port)
 }

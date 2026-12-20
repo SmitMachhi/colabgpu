@@ -32,6 +32,9 @@ func cmdExec(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 	if err != nil {
 		return err
 	}
+	if len(specs) > 1 && (opts.rtName != "" || len(opts.ports) > 0 || opts.noAlloc) {
+		return errors.New("--runtime, --port, and --no-alloc only support single-GPU exec")
+	}
 	if dryRun {
 		if len(specs) > 1 {
 			return writeFleetDryRun(specs, opts, jsonMode, out)
@@ -39,9 +42,6 @@ func cmdExec(ctx context.Context, args []string, in io.Reader, out, errOut io.Wr
 		return writeExecDryRun(opts, jsonMode, out)
 	}
 	if len(specs) > 1 {
-		if opts.rtName != "" || len(opts.ports) > 0 {
-			return errors.New("--runtime and --port only support single-GPU exec")
-		}
 		return executeFleetJob(ctx, opts, specs, in, errOut)
 	}
 	if opts.cmdStr == "" && len(opts.ports) > 0 {
